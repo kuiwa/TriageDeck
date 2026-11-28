@@ -27,6 +27,10 @@ function toIsoUtc(value: string): string {
   return Number.isNaN(date.getTime()) ? value : date.toISOString();
 }
 
+/**
+ * 活动告警 API 契约（§3 #1）仅支持：severity / source / from / to / page / size。
+ * keyword / clearedBy 仅用于历史告警，不得发送到活动告警端点，防止跨标签污染。
+ */
 export async function fetchAlerts(
   accessToken: string | null,
   params: AlertsQueryParams = {},
@@ -36,7 +40,6 @@ export async function fetchAlerts(
   if (params.size !== undefined) searchParams.set("size", String(params.size));
   if (params.severity) searchParams.set("severity", params.severity);
   if (params.source) searchParams.set("source", params.source);
-  if (params.keyword) searchParams.set("keyword", params.keyword);
   if (params.from) searchParams.set("from", toIsoUtc(params.from));
   if (params.to) searchParams.set("to", toIsoUtc(params.to));
 
