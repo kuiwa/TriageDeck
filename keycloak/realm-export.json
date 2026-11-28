@@ -52,7 +52,7 @@
       "name": "TriageDeck Keycloak audit event collector",
       "enabled": true,
       "clientAuthenticatorType": "client-secret",
-      "secret": "triagedeck-audit-collector-secret",
+      "secret": "${KC_COLLECTOR_SECRET}",
       "publicClient": false,
       "protocol": "openid-connect",
       "standardFlowEnabled": false,
@@ -70,7 +70,7 @@
       "firstName": "Test",
       "lastName": "Admin",
       "emailVerified": true,
-      "credentials": [{ "type": "password", "value": "admin", "temporary": false }],
+      "credentials": [{ "type": "password", "value": "${KC_DEMO_ADMIN_PASSWORD}", "temporary": false }],
       "realmRoles": ["admin"],
       "clientRoles": { "account": ["view-profile", "manage-account"] }
     },
@@ -82,7 +82,7 @@
       "firstName": "Test",
       "lastName": "Operator",
       "emailVerified": true,
-      "credentials": [{ "type": "password", "value": "operator", "temporary": false }],
+      "credentials": [{ "type": "password", "value": "${KC_DEMO_OPERATOR_PASSWORD}", "temporary": false }],
       "realmRoles": ["operator"],
       "clientRoles": { "account": ["view-profile", "manage-account"] }
     },
@@ -93,7 +93,7 @@
       "firstName": "Test",
       "lastName": "Viewer",
       "emailVerified": true,
-      "credentials": [{ "type": "password", "value": "viewer", "temporary": false }],
+      "credentials": [{ "type": "password", "value": "${KC_DEMO_VIEWER_PASSWORD}", "temporary": false }],
       "realmRoles": ["viewer"],
       "clientRoles": { "account": ["view-profile", "manage-account"] }
     },

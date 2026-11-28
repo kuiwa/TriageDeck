@@ -2,10 +2,18 @@
 set -euo pipefail
 
 # ========== Keycloak 配置区 ==========
+# ingest-service 的 client secret 不落仓库：优先取环境变量，其次读取仓库根 .env（.env 已被 Git 忽略）
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if [[ -z "${KEYCLOAK_CLIENT_SECRET:-}" && -f "${SCRIPT_DIR}/.env" ]]; then
+    set -a
+    # shellcheck disable=SC1091
+    source "${SCRIPT_DIR}/.env"
+    set +a
+fi
 KEYCLOAK_URL="${KEYCLOAK_URL:-http://localhost:8081}"
 REALM_NAME="triagedeck"
 CLIENT_ID="ingest-service"
-CLIENT_SECRET="Br772UsZFYYEntsV9Y0yz4lfPFAlP5Jw"
+CLIENT_SECRET="${KEYCLOAK_CLIENT_SECRET:?请设置 KEYCLOAK_CLIENT_SECRET（ingest-service 客户端密钥，见 .env.example）}"
 # =====================================
 
 COUNT=${1:-5}

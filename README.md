@@ -98,6 +98,7 @@ Kafka 单节点 KRaft。容器内 app 连 `kafka:9092`；宿主机工具连 `loc
 
 ```bash
 cp .env.example .env
+# 编辑 .env：把 change-me-* 换成你的值（DB 口令、Keycloak 管理员/演示账号密码、采集器密钥）
 docker compose up -d --build
 docker compose ps                        # 四个容器应 healthy（kafka-init 为 exited 0）
 curl -s localhost:8080/actuator/health   # {"status":"UP"}
@@ -108,11 +109,11 @@ curl -s localhost:8080/actuator/health   # {"status":"UP"}
 | 地址 | 说明 |
 |---|---|
 | http://localhost:8080 | SPA（静态资源已打进 jar，由 app 提供） |
-| http://localhost:8081 | Keycloak（master 管理员 `admin/admin`） |
+| http://localhost:8081 | Keycloak（master 管理员 `admin`，密码见 `.env` 的 `KEYCLOAK_ADMIN_PASSWORD`） |
 | localhost:5432 | PostgreSQL（`triagedeck/triagedeck`） |
 | localhost:19092 | Kafka 对外监听（容器内为 `kafka:9092`） |
 
-首次启动时：Flyway 自动建表；`kafka-init` 显式创建 4 个 topic；Keycloak 导入 `keycloak/realm-export.json`。
+首次启动时：Flyway 自动建表；`kafka-init` 显式创建 4 个 topic；Keycloak 导入 `keycloak/realm-export.json`，其中演示密码与客户端密钥使用 `${KC_...}` 占位符，由 Keycloak 容器环境变量解析。
 
 > 也可以用交互式脚本：`./scripts/start-stack.sh`（可选只启动部分服务、是否重建 app）。
 
@@ -121,6 +122,7 @@ curl -s localhost:8080/actuator/health   # {"status":"UP"}
 ```bash
 ./scripts/start-stack.sh            # 选择 postgres / kafka / keycloak
 ./scripts/create-kafka-topics.sh    # 宿主机 Kafka 场景显式建 4 个 topic
+set -a; source .env; set +a         # 本地 bootRun 读 DB_PASSWORD 等变量（.env 不自动加载）
 ./gradlew :app:bootRun              # 后端 :8080
 ./scripts/start-frontend.sh         # Vite :5173（首次自动 npm ci）
 ```
@@ -144,12 +146,16 @@ VITE_MOCK_MODE=true npm run build   # 产物 frontend/dist，可部署到任意�
 | 变量 | 默认值 | 作用 |
 |---|---|---|
 | `DB_URL` | `jdbc:postgresql://localhost:5432/triagedeck` | 数据库地址 |
-| `DB_USERNAME` / `DB_PASSWORD` | `triagedeck` / `triagedeck` | 数据库账号 |
+| `POSTGRES_PASSWORD` | 必填（示例 `change-me-db`） | Postgres 口令；app 的 `DB_PASSWORD` 复用它 |
+| `DB_USERNAME` | `triagedeck` | 数据库账号 |
 | `KAFKA_BOOTSTRAP_SERVERS` | `localhost:9092` | Kafka（容器内用 `kafka:9092`） |
 | `KEYCLOAK_ISSUER_URI` | `http://localhost:8081/realms/triagedeck` | JWT issuer 校验 |
 | `KEYCLOAK_JWK_SET_URI` | 同上 + `/protocol/openid-connect/certs` | JWKS（容器内用 `keycloak:8080`） |
 | `KC_ADMIN_BASE_URL` | `http://localhost:8081` | 审计采集器访问 Keycloak Admin API（**容器内必须是 `http://keycloak:8080`**） |
-| `KC_COLLECTOR_SECRET` | `triagedeck-audit-collector-secret`（compose 默认） | 采集器客户端密钥；留空则禁用登录/登出采集 |
+| `KC_COLLECTOR_SECRET` | 必填（示例 `change-me-collector`） | 采集器客户端密钥；同时作为 realm 导入占位符 `${KC_COLLECTOR_SECRET}` |
+| `KEYCLOAK_ADMIN_PASSWORD` | 必填（示例 `change-me-kc-admin`） | Keycloak master 管理员密码 |
+| `KC_DEMO_ADMIN_PASSWORD` / `KC_DEMO_OPERATOR_PASSWORD` / `KC_DEMO_VIEWER_PASSWORD` | 必填（示例 `change-me-*`） | 三个演示账号密码，realm 导入时解析 |
+| `KEYCLOAK_CLIENT_SECRET` | 空 | `ingest-service` 客户端密钥，仅 `generate_alerts.sh` 使用 |
 | `AI_BASE_URL` | 空 | OpenAI 兼容网关地址，如 `https://api.openai.com/v1` |
 | `AI_API_KEY` | 空 | 网关 API Key |
 | `AI_MODEL` | `gpt-4o-mini` | 模型名 |
@@ -163,9 +169,11 @@ VITE_MOCK_MODE=true npm run build   # 产物 frontend/dist，可部署到任意�
 
 | 账号 | 密码 | 角色 | 权限（Casbin） |
 |---|---|---|---|
-| `admin` | `admin` | admin | alert read/clear/ingest、audit read/export、ai briefing/query、whoami |
-| `operator` | `operator` | operator | alert read/clear、audit read、ai briefing/query、whoami |
-| `viewer` | `viewer` | viewer | alert read、audit read、ai briefing/query、whoami |
+| `admin` | `KC_DEMO_ADMIN_PASSWORD` | admin | alert read/clear/ingest、audit read/export、ai briefing/query、whoami |
+| `operator` | `KC_DEMO_OPERATOR_PASSWORD` | operator | alert read/clear、audit read、ai briefing/query、whoami |
+| `viewer` | `KC_DEMO_VIEWER_PASSWORD` | viewer | alert read、audit read、ai briefing/query、whoami |
+
+> 密码取自 `.env`（`cp .env.example .env` 后示例值为 `change-me-admin` / `change-me-operator` / `change-me-viewer`）。
 
 - `ingest-service`（confidential client，`service` 角色）用于 `alert:ingest`。
 - `triagedeck-audit-collector`（confidential client + 服务账号）用于读取 Keycloak 事件，角色 `realm-management: view-events / view-realm`。
@@ -206,7 +214,8 @@ VITE_MOCK_MODE=true npm run build   # 产物 frontend/dist，可部署到任意�
 - **Keycloak 26 的事件表示没有 `id` 字段**，因此 `source_event_id` 由 `kc:{type}:{time}:{sessionId|userId|ip}` 生成；
 - 写库统一走 `AuditWriter`，`audit_event.source_event_id` 上有部分唯一索引，重复采集不会重复入库；
 - 游标表 `keycloak_cursor(id='realm-events')`；`dateFrom` 回退 1 天做重叠，`time < 游标` 的旧事件跳过；
-- `LOGOUT` 事件不含 `username`，用同页 `LOGIN` 的 `userId → username` 映射解析（无需额外授 `view-users`）。
+- `LOGOUT` 事件不含 `username`，用同页 `LOGIN` 的 `userId → username` 映射解析（无需额外授 `view-users`）；
+- `keycloak/realm-export.json` 不保存任何明文口令：用 `${KC_DEMO_*}` / `${KC_COLLECTOR_SECRET}` 占位符，由 Keycloak 容器环境变量在导入时解析。
 
 自查 SQL：
 
@@ -260,6 +269,8 @@ docker compose down            # 不要加 -v，保留 PostgreSQL 数据
 | 采集器 `401 invalid_client` | realm 里没有 `triagedeck-audit-collector`，或 secret 不一致；重建 Keycloak 或在线补客户端与角色 |
 | 采集器 `Connection refused` | `KC_ADMIN_BASE_URL` 错：**容器内是 `http://keycloak:8080`**，宿主机是 `http://localhost:8081` |
 | 采集器 `events_disabled` | realm 未启用 events；确认导入的是最新 `keycloak/realm-export.json` |
+| 刚重建 Keycloak 后登录报用户名/密码错误 | `.env` 里 `KC_DEMO_*` 未设置或与实际输入不一致；改完 `.env` 需 `docker compose up -d --force-recreate keycloak` 重新导入 |
+| `docker compose` 报 `POSTGRES_PASSWORD is required` | `.env` 缺少必填变量；按 `.env.example` 补齐 |
 | `audit_event` 没有登录记录 | 同上；另外 Keycloak 只在真实登录/登出动作时产生事件 |
 | 改了 `realm-export.json` 不生效 | Keycloak 无数据卷，`--import-realm` 只在**创建容器**时导入：`docker compose up -d --force-recreate keycloak` |
 | 前端 404 / 界面是旧的 | `app/src/main/resources/static` 仍是旧构建；按第 12 节重新构建并同步 |
@@ -272,6 +283,9 @@ docker compose down            # 不要加 -v，保留 PostgreSQL 数据
 # 1) 后端编译 + 单测
 ./gradlew build
 
+# 0) 确认 .env 已按 .env.example 填好必填变量（DB / Keycloak / 采集器）
+docker compose config -q
+
 # 2) 前端类型检查 + 构建
 cd frontend && npm run typecheck && npm run build
 
@@ -279,22 +293,20 @@ cd frontend && npm run typecheck && npm run build
 rm -rf ../app/src/main/resources/static/assets
 cp -R dist/* ../app/src/main/resources/static/
 
-# 4) compose 语法
-cd .. && docker compose config -q
-
-# 5) 全栈重建 + 健康检查
+# 4) 回到仓库根，全栈重建 + 健康检查
+cd ..
 docker compose up -d --build
 curl -s localhost:8080/actuator/health
 ```
 
 冒烟剧本（约 8 分钟）：
 
-1. `admin/admin` 登录，`whoami` 显示角色与权限；
+1. 用 `admin` 登录（密码取 `.env` 的 `KC_DEMO_ADMIN_PASSWORD`），`whoami` 显示角色与权限；
 2. 活动告警有数据（没有就 `./scripts/send-kafka-alerts.sh --count=5 -y`）；
 3. 点开详情：字段、事件、最新载荷正常；
 4. 清除一条：活动列表减少、历史列表出现；
 5. 审计时间线出现 `ALERT_CLEARED`；退出/重新登录后 ≤15s 出现 `LOGIN` / `LOGOUT`；
-6. `viewer/viewer` 登录后清除按钮不可用；直接调清除接口返回 403 且审计出现 `ACCESS_DENIED`；
+6. 用 `viewer` 登录（密码取 `.env` 的 `KC_DEMO_VIEWER_PASSWORD`）后清除按钮不可用；直接调清除接口返回 403 且审计出现 `ACCESS_DENIED`；
 7. AI 查询「最近一小时的高危告警」有结果；详情页简报能流式输出（未配 LLM 时走规则回退）。
 
 ## 13. 已知限制
