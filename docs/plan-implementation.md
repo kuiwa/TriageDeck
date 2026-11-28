@@ -131,7 +131,7 @@ M1 当前状态：T01 和 CI 完成；CD 已验证推送后端镜像，但尚未
 3. `./gradlew bootJar`
 4. 前端 build，产物拷贝到 `app/src/main/resources/static/`
 5. Docker login GHCR（`secrets.GITHUB_TOKEN`）
-6. `docker/build-push-action` 推送 `ghcr.io/kuiwa/triagedeck:latest`
+6. `docker/build-push-action` 推送 `ghcr.io/<repo-owner>/triagedeck:latest`
 7. 部署 job（self-hosted runner 或手动）：`docker compose pull app && docker compose up -d app`
 
 > 若暂无远程部署机器，第 7 步可先注释，保留“推代码自动构建并推送镜像”即可实现核心价值。

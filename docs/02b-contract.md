@@ -45,7 +45,7 @@
 
 | 项 | 约定 |
 |---|---|
-| Java 包根 | `io.github.wangkui.triagedeck.<module>.<layer>`，layer ∈ `api/service/domain/repo/config` |
+| Java 包根 | `com.triagedeck.<module>.<layer>`，layer ∈ `api/service/domain/repo/config` |
 | DTO | `record`，后缀 `Request` / `View` / `Detail`，放 `api` 包 |
 | 实体 | JPA `@Entity`，放 `domain`，不直接序列化给前端 |
 | JSON 命名 | camelCase；DB 命名 snake_case；两者显式映射（不用隐式策略猜测） |

@@ -44,6 +44,6 @@
 | 数据库迁移 | 唯一副本：`app/src/main/resources/db/migration/V1__init.sql`（Flyway 默认路径） |
 | 人读数据库说明 | `docs/db/schema-v1.md` |
 | 接口契约 | `docs/api/openapi.yaml`；前端类型命令见 `02b-contract.md §7` |
-| Java 包根 | `io.github.wangkui.triagedeck.<module>.<layer>` |
+| Java 包根 | `com.triagedeck.<module>.<layer>` |
 | Gradle 模块 | `:platform` `:security` `:alert` `:audit` `:ai` `:notify` `:app` |
 | 前端 | `frontend/`（独立 npm 工程，构建产物拷贝进 `:app` 的静态资源） |
