@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { userManager } from "./auth/userManager";
 import {
@@ -88,15 +88,9 @@ export function App() {
     [],
   );
 
-  // 稳定 params 对象，避免每次渲染都创建新对象导致 React Query queryKey 变化、查询重复执行
-  const alertsParams = useMemo(
-    () => ({ page: activePage, size: PAGE_SIZE, ...activeFilters }),
-    [activePage, activeFilters],
-  );
-
   const alerts = useAlerts(
     user?.access_token ?? null,
-    alertsParams,
+    { page: activePage, size: PAGE_SIZE, ...activeFilters },
     async () => {
       try {
         const renewedUser = await userManager.signinSilent();
@@ -128,14 +122,9 @@ export function App() {
     [],
   );
 
-  const historyAlertsParams = useMemo(
-    () => ({ page: historyPage, size: PAGE_SIZE, ...historyFilters }),
-    [historyPage, historyFilters],
-  );
-
   const historyAlerts = useHistoryAlerts(
     user?.access_token ?? null,
-    historyAlertsParams,
+    { page: historyPage, size: PAGE_SIZE, ...historyFilters },
     async () => {
       try {
         const renewedUser = await userManager.signinSilent();

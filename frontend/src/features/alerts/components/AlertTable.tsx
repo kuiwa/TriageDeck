@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useMemo, useState } from "react";
 import type { AlertView } from "../../../shared/api/types";
 import type { AlertsQueryParams } from "../../../features/alerts/hooks/useAlerts";
 import { Pagination } from "../../../shared/components/Pagination";
@@ -82,29 +82,22 @@ export function AlertTable({
     alertId: string;
   } | null>(null);
   const [clearError, setClearError] = React.useState<string | null>(null);
-  const [filterSeverity, setFilterSeverity] = useState<string | undefined>();
-  const [filterSource, setFilterSource] = useState<string | undefined>();
-  const [filterFrom, setFilterFrom] = useState<string | undefined>();
-  const [filterTo, setFilterTo] = useState<string | undefined>();
 
-  // 与父组件传入的 filter 同步，切换标签时不丢失过滤条件
-  useEffect(() => {
-    setFilterSeverity(filter?.severity);
-    setFilterSource(filter?.source);
-    setFilterFrom(filter?.from);
-    setFilterTo(filter?.to);
-  }, [filter]);
+  // 受控组件：过滤值直接从父组件传入的 filter 读取，组件内部不再另存一份状态，
+  // 避免「父状态 + 子状态」双份存储导致的切换标签错乱。
+  const filterSeverity = filter?.severity ?? "";
+  const filterSource = filter?.source ?? "";
+  const filterFrom = filter?.from ?? "";
+  const filterTo = filter?.to ?? "";
 
   const hasActiveFilter = useMemo(
-    () =>
-      Boolean(filterSeverity || filterSource || filterFrom || filterTo),
-    [filterSeverity, filterSource, filterFrom, filterTo],
+    () => Boolean(filter?.severity || filter?.source || filter?.from || filter?.to),
+    [filter],
   );
 
   const handleSeverityChange = useCallback(
     (e: React.ChangeEvent<HTMLSelectElement>) => {
       const v = e.target.value;
-      setFilterSeverity(v || undefined);
       onFilterChange?.({ severity: v || undefined });
     },
     [onFilterChange],
@@ -112,7 +105,6 @@ export function AlertTable({
   const handleSourceChange = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
       const v = e.target.value.trim();
-      setFilterSource(v || undefined);
       onFilterChange?.({ source: v || undefined });
     },
     [onFilterChange],
@@ -120,7 +112,6 @@ export function AlertTable({
   const handleFromChange = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
       const v = e.target.value || undefined;
-      setFilterFrom(v);
       onFilterChange?.({ from: v });
     },
     [onFilterChange],
@@ -128,16 +119,11 @@ export function AlertTable({
   const handleToChange = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
       const v = e.target.value || undefined;
-      setFilterTo(v);
       onFilterChange?.({ to: v });
     },
     [onFilterChange],
   );
   const handleReset = useCallback(() => {
-    setFilterSeverity(undefined);
-    setFilterSource(undefined);
-    setFilterFrom(undefined);
-    setFilterTo(undefined);
     onFilterChange?.({ severity: undefined, source: undefined, from: undefined, to: undefined });
   }, [onFilterChange]);
 

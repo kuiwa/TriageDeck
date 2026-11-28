@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useMemo } from "react";
 import type { AlertHistoryView } from "../../../shared/api/types";
 import type { AlertsQueryParams } from "../../../features/alerts/hooks/useAlerts";
 import { Pagination } from "../../../shared/components/Pagination";
@@ -25,40 +25,30 @@ export function HistoryTable({
   filter,
   onFilterChange,
 }: HistoryTableProps) {
-  const [filterSeverity, setFilterSeverity] = useState<string | undefined>();
-  const [filterSource, setFilterSource] = useState<string | undefined>();
-  const [filterClearedBy, setFilterClearedBy] = useState<string | undefined>();
-  const [filterKeyword, setFilterKeyword] = useState<string | undefined>();
-  const [filterFrom, setFilterFrom] = useState<string | undefined>();
-  const [filterTo, setFilterTo] = useState<string | undefined>();
-
-  // 与父组件传入的 filter 同步，切换标签时不丢失过滤条件
-  useEffect(() => {
-    setFilterSeverity(filter?.severity);
-    setFilterSource(filter?.source);
-    setFilterClearedBy(filter?.clearedBy);
-    setFilterKeyword(filter?.keyword);
-    setFilterFrom(filter?.from);
-    setFilterTo(filter?.to);
-  }, [filter]);
+  // 受控组件：过滤值直接从父组件传入的 filter 读取，组件内部不再另存一份状态。
+  const filterSeverity = filter?.severity ?? "";
+  const filterSource = filter?.source ?? "";
+  const filterClearedBy = filter?.clearedBy ?? "";
+  const filterKeyword = filter?.keyword ?? "";
+  const filterFrom = filter?.from ?? "";
+  const filterTo = filter?.to ?? "";
 
   const hasActiveFilter = useMemo(
     () =>
       Boolean(
-        filterSeverity ||
-          filterSource ||
-          filterClearedBy ||
-          filterKeyword ||
-          filterFrom ||
-          filterTo,
+        filter?.severity ||
+          filter?.source ||
+          filter?.clearedBy ||
+          filter?.keyword ||
+          filter?.from ||
+          filter?.to,
       ),
-    [filterSeverity, filterSource, filterClearedBy, filterKeyword, filterFrom, filterTo],
+    [filter],
   );
 
   const handleSeverityChange = useCallback(
     (e: React.ChangeEvent<HTMLSelectElement>) => {
       const v = e.target.value;
-      setFilterSeverity(v || undefined);
       onFilterChange?.({ severity: v || undefined });
     },
     [onFilterChange],
@@ -66,7 +56,6 @@ export function HistoryTable({
   const handleSourceChange = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
       const v = e.target.value.trim();
-      setFilterSource(v || undefined);
       onFilterChange?.({ source: v || undefined });
     },
     [onFilterChange],
@@ -74,7 +63,6 @@ export function HistoryTable({
   const handleClearedByChange = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
       const v = e.target.value.trim();
-      setFilterClearedBy(v || undefined);
       onFilterChange?.({ keyword: undefined, clearedBy: v || undefined });
     },
     [onFilterChange],
@@ -82,7 +70,6 @@ export function HistoryTable({
   const handleKeywordChange = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
       const v = e.target.value.trim();
-      setFilterKeyword(v || undefined);
       onFilterChange?.({ keyword: v || undefined, clearedBy: undefined });
     },
     [onFilterChange],
@@ -90,7 +77,6 @@ export function HistoryTable({
   const handleFromChange = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
       const v = e.target.value || undefined;
-      setFilterFrom(v);
       onFilterChange?.({ from: v });
     },
     [onFilterChange],
@@ -98,18 +84,11 @@ export function HistoryTable({
   const handleToChange = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
       const v = e.target.value || undefined;
-      setFilterTo(v);
       onFilterChange?.({ to: v });
     },
     [onFilterChange],
   );
   const handleReset = useCallback(() => {
-    setFilterSeverity(undefined);
-    setFilterSource(undefined);
-    setFilterClearedBy(undefined);
-    setFilterKeyword(undefined);
-    setFilterFrom(undefined);
-    setFilterTo(undefined);
     onFilterChange?.({
       severity: undefined,
       source: undefined,

@@ -136,8 +136,6 @@ export function useAlerts(
     enabled: !!accessToken && enabled,
     staleTime: 10_000,
     refetchInterval: pollWhileActive ? 30_000 : false,
-    // 翻页时保留上一页数据，避免表格在请求期间闪成空表
-    placeholderData: (previousData) => previousData,
   });
 }
 
@@ -168,8 +166,6 @@ export function useHistoryAlerts(
     enabled: !!accessToken && enabled,
     staleTime: 10_000,
     refetchInterval: pollWhileActive ? 30_000 : false,
-    // 翻页时保留上一页数据，避免表格在请求期间闪成空表
-    placeholderData: (previousData) => previousData,
   });
 }
 
