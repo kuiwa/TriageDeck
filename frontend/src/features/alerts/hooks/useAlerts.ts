@@ -18,6 +18,15 @@ export interface AlertsQueryParams {
   to?: string;
 }
 
+/**
+ * datetime-local 值（如 2026-11-26T21:38，按本地时区解释）→ ISO-8601 UTC（带 Z）。
+ * 已是 ISO 字符串时也会被规范化；解析失败则原样返回。
+ */
+function toIsoUtc(value: string): string {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value : date.toISOString();
+}
+
 export async function fetchAlerts(
   accessToken: string | null,
   params: AlertsQueryParams = {},
@@ -28,8 +37,8 @@ export async function fetchAlerts(
   if (params.severity) searchParams.set("severity", params.severity);
   if (params.source) searchParams.set("source", params.source);
   if (params.keyword) searchParams.set("keyword", params.keyword);
-  if (params.from) searchParams.set("from", params.from);
-  if (params.to) searchParams.set("to", params.to);
+  if (params.from) searchParams.set("from", toIsoUtc(params.from));
+  if (params.to) searchParams.set("to", toIsoUtc(params.to));
 
   const response = await fetch(`/api/alerts/active?${searchParams}`, {
     headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
@@ -86,8 +95,8 @@ async function fetchHistoryAlerts(
   if (params.source) searchParams.set("source", params.source);
   if (params.keyword) searchParams.set("keyword", params.keyword);
   if (params.clearedBy) searchParams.set("clearedBy", params.clearedBy);
-  if (params.from) searchParams.set("from", params.from);
-  if (params.to) searchParams.set("to", params.to);
+  if (params.from) searchParams.set("from", toIsoUtc(params.from));
+  if (params.to) searchParams.set("to", toIsoUtc(params.to));
 
   const response = await fetch(`/api/alerts/history?${searchParams}`, {
     headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
