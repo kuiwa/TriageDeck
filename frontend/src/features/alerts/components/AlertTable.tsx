@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import type { AlertView } from "../../../shared/api/types";
 import type { AlertsQueryParams } from "../../../features/alerts/hooks/useAlerts";
 import { Pagination } from "../../../shared/components/Pagination";
@@ -14,6 +14,8 @@ interface AlertsProps {
   onPageChange: (page: number) => void;
   /** 点击行进入详情页 */
   onRowClick?: (alertId: string) => void;
+  /** 当前生效的过滤条件（用于与内部状态同步，切换标签时不丢失） */
+  filter?: AlertsQueryParams;
   /** 过滤条件变化时回调；不传则不显示过滤栏 */
   onFilterChange?: (next: Partial<AlertsQueryParams>) => void;
 }
@@ -72,6 +74,7 @@ export function AlertTable({
   onClear,
   onPageChange,
   onRowClick,
+  filter,
   onFilterChange,
 }: AlertsProps) {
   const [clearDialog, setClearDialog] = React.useState<{
@@ -83,6 +86,14 @@ export function AlertTable({
   const [filterSource, setFilterSource] = useState<string | undefined>();
   const [filterFrom, setFilterFrom] = useState<string | undefined>();
   const [filterTo, setFilterTo] = useState<string | undefined>();
+
+  // 与父组件传入的 filter 同步，切换标签时不丢失过滤条件
+  useEffect(() => {
+    setFilterSeverity(filter?.severity);
+    setFilterSource(filter?.source);
+    setFilterFrom(filter?.from);
+    setFilterTo(filter?.to);
+  }, [filter]);
 
   const hasActiveFilter = useMemo(
     () =>

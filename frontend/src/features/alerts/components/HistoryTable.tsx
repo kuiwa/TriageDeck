@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import type { AlertHistoryView } from "../../../shared/api/types";
 import type { AlertsQueryParams } from "../../../features/alerts/hooks/useAlerts";
 import { Pagination } from "../../../shared/components/Pagination";
@@ -10,6 +10,8 @@ interface HistoryTableProps {
   page: number;
   size: number;
   onPageChange: (page: number) => void;
+  /** 当前生效的过滤条件（用于与内部状态同步，切换标签时不丢失） */
+  filter?: AlertsQueryParams;
   /** 过滤条件变化时回调；不传则不显示过滤栏 */
   onFilterChange?: (next: Partial<AlertsQueryParams>) => void;
 }
@@ -20,6 +22,7 @@ export function HistoryTable({
   page,
   size,
   onPageChange,
+  filter,
   onFilterChange,
 }: HistoryTableProps) {
   const [filterSeverity, setFilterSeverity] = useState<string | undefined>();
@@ -28,6 +31,16 @@ export function HistoryTable({
   const [filterKeyword, setFilterKeyword] = useState<string | undefined>();
   const [filterFrom, setFilterFrom] = useState<string | undefined>();
   const [filterTo, setFilterTo] = useState<string | undefined>();
+
+  // 与父组件传入的 filter 同步，切换标签时不丢失过滤条件
+  useEffect(() => {
+    setFilterSeverity(filter?.severity);
+    setFilterSource(filter?.source);
+    setFilterClearedBy(filter?.clearedBy);
+    setFilterKeyword(filter?.keyword);
+    setFilterFrom(filter?.from);
+    setFilterTo(filter?.to);
+  }, [filter]);
 
   const hasActiveFilter = useMemo(
     () =>

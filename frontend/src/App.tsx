@@ -424,6 +424,7 @@ export function App() {
             onClear={handleClear}
             onPageChange={setActivePage}
             onRowClick={setDetailId}
+            filter={activeFilters}
             onFilterChange={onActiveFilterChange}
           />
         ) : (
@@ -433,6 +434,7 @@ export function App() {
             page={historyPage}
             size={historyAlerts.data?.size ?? PAGE_SIZE}
             onPageChange={setHistoryPage}
+            filter={historyFilters}
             onFilterChange={onHistoryFilterChange}
           />
         )
