@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { userManager } from "./auth/userManager";
 import {
@@ -8,6 +8,7 @@ import {
 } from "./auth/keycloakUrls";
 import { getWhoami, type WhoAmI } from "./shared/api/apiClient";
 import type { User } from "oidc-client-ts";
+import type { AlertsQueryParams } from "./features/alerts/hooks/useAlerts";
 import { MOCK_WHOAMI } from "./shared/mockData";
 import { AlertTable } from "./features/alerts/components/AlertTable";
 import { HistoryTable } from "./features/alerts/components/HistoryTable";
@@ -59,6 +60,8 @@ export function App() {
   const [activeTab, setActiveTab] = useState<"active" | "history">("active");
   const [activePage, setActivePage] = useState(0);
   const [historyPage, setHistoryPage] = useState(0);
+  const [activeFilters, setActiveFilters] = useState<AlertsQueryParams>({ size: PAGE_SIZE });
+  const [historyFilters, setHistoryFilters] = useState<AlertsQueryParams>({ size: PAGE_SIZE });
   const [clearMessage, setClearMessage] = useState<string | null>(null);
   const [detailId, setDetailId] = useState<string | null>(null);
   const [activeView, setActiveView] = useState<"alerts" | "audit" | "ai" | "ingest">("alerts");
@@ -77,9 +80,17 @@ export function App() {
     return () => { active = false; };
   }, []);
 
+  const onActiveFilterChange = useCallback(
+    (next: Partial<AlertsQueryParams>) => {
+      setActiveFilters((p) => ({ ...p, ...next }));
+      setActivePage(0);
+    },
+    [],
+  );
+
   const alerts = useAlerts(
     user?.access_token ?? null,
-    { page: activePage, size: PAGE_SIZE },
+    { page: activePage, size: PAGE_SIZE, ...activeFilters },
     async () => {
       try {
         const renewedUser = await userManager.signinSilent();
@@ -103,9 +114,17 @@ export function App() {
     }
   }, [alerts.isError, alerts.error]);
 
+  const onHistoryFilterChange = useCallback(
+    (next: Partial<AlertsQueryParams>) => {
+      setHistoryFilters((p) => ({ ...p, ...next }));
+      setHistoryPage(0);
+    },
+    [],
+  );
+
   const historyAlerts = useHistoryAlerts(
     user?.access_token ?? null,
-    { page: historyPage, size: PAGE_SIZE },
+    { page: historyPage, size: PAGE_SIZE, ...historyFilters },
     async () => {
       try {
         const renewedUser = await userManager.signinSilent();
@@ -405,6 +424,7 @@ export function App() {
             onClear={handleClear}
             onPageChange={setActivePage}
             onRowClick={setDetailId}
+            onFilterChange={onActiveFilterChange}
           />
         ) : (
           <HistoryTable
@@ -413,6 +433,7 @@ export function App() {
             page={historyPage}
             size={historyAlerts.data?.size ?? PAGE_SIZE}
             onPageChange={setHistoryPage}
+            onFilterChange={onHistoryFilterChange}
           />
         )
       )}

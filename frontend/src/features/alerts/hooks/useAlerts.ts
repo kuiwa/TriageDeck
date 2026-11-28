@@ -13,6 +13,7 @@ export interface AlertsQueryParams {
   severity?: string;
   source?: string;
   keyword?: string;
+  clearedBy?: string;
   from?: string;
   to?: string;
 }
@@ -84,6 +85,7 @@ async function fetchHistoryAlerts(
   if (params.severity) searchParams.set("severity", params.severity);
   if (params.source) searchParams.set("source", params.source);
   if (params.keyword) searchParams.set("keyword", params.keyword);
+  if (params.clearedBy) searchParams.set("clearedBy", params.clearedBy);
   if (params.from) searchParams.set("from", params.from);
   if (params.to) searchParams.set("to", params.to);
 

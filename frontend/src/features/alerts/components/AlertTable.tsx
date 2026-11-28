@@ -1,7 +1,8 @@
-import React from "react";
+import React, { useCallback, useMemo, useState } from "react";
 import type { AlertView } from "../../../shared/api/types";
+import type { AlertsQueryParams } from "../../../features/alerts/hooks/useAlerts";
 import { Pagination } from "../../../shared/components/Pagination";
-import { severityClass } from "../../../shared/severity";
+import { SEVERITY_LABELS, SEVERITY_ORDER, severityClass } from "../../../shared/severity";
 
 interface AlertsProps {
   items: AlertView[];
@@ -13,6 +14,8 @@ interface AlertsProps {
   onPageChange: (page: number) => void;
   /** 点击行进入详情页 */
   onRowClick?: (alertId: string) => void;
+  /** 过滤条件变化时回调；不传则不显示过滤栏 */
+  onFilterChange?: (next: Partial<AlertsQueryParams>) => void;
 }
 
 interface ClearDialogProps {
@@ -69,12 +72,63 @@ export function AlertTable({
   onClear,
   onPageChange,
   onRowClick,
+  onFilterChange,
 }: AlertsProps) {
   const [clearDialog, setClearDialog] = React.useState<{
     open: boolean;
     alertId: string;
   } | null>(null);
   const [clearError, setClearError] = React.useState<string | null>(null);
+  const [filterSeverity, setFilterSeverity] = useState<string | undefined>();
+  const [filterSource, setFilterSource] = useState<string | undefined>();
+  const [filterFrom, setFilterFrom] = useState<string | undefined>();
+  const [filterTo, setFilterTo] = useState<string | undefined>();
+
+  const hasActiveFilter = useMemo(
+    () =>
+      Boolean(filterSeverity || filterSource || filterFrom || filterTo),
+    [filterSeverity, filterSource, filterFrom, filterTo],
+  );
+
+  const handleSeverityChange = useCallback(
+    (e: React.ChangeEvent<HTMLSelectElement>) => {
+      const v = e.target.value;
+      setFilterSeverity(v || undefined);
+      onFilterChange?.({ severity: v || undefined });
+    },
+    [onFilterChange],
+  );
+  const handleSourceChange = useCallback(
+    (e: React.ChangeEvent<HTMLInputElement>) => {
+      const v = e.target.value.trim();
+      setFilterSource(v || undefined);
+      onFilterChange?.({ source: v || undefined });
+    },
+    [onFilterChange],
+  );
+  const handleFromChange = useCallback(
+    (e: React.ChangeEvent<HTMLInputElement>) => {
+      const v = e.target.value || undefined;
+      setFilterFrom(v);
+      onFilterChange?.({ from: v });
+    },
+    [onFilterChange],
+  );
+  const handleToChange = useCallback(
+    (e: React.ChangeEvent<HTMLInputElement>) => {
+      const v = e.target.value || undefined;
+      setFilterTo(v);
+      onFilterChange?.({ to: v });
+    },
+    [onFilterChange],
+  );
+  const handleReset = useCallback(() => {
+    setFilterSeverity(undefined);
+    setFilterSource(undefined);
+    setFilterFrom(undefined);
+    setFilterTo(undefined);
+    onFilterChange?.({ severity: undefined, source: undefined, from: undefined, to: undefined });
+  }, [onFilterChange]);
 
   const handleClearClick = async (alertId: string) => {
     setClearError(null);
@@ -106,6 +160,58 @@ export function AlertTable({
           </p>
         </div>
       </div>
+
+      {onFilterChange && (
+        <div className="audit-filter">
+          <div className="filter-row">
+            <span className="filter-label">级别</span>
+            <select
+              className="filter-input"
+              value={filterSeverity ?? ""}
+              onChange={handleSeverityChange}
+            >
+              <option value="">全部</option>
+              {SEVERITY_ORDER.map((s) => (
+                <option key={s} value={s}>
+                  {SEVERITY_LABELS[s]} ({s})
+                </option>
+              ))}
+            </select>
+            <span className="filter-label">来源</span>
+            <input
+              className="filter-input"
+              type="text"
+              value={filterSource ?? ""}
+              onChange={handleSourceChange}
+              placeholder="来源系统（精确匹配）"
+            />
+            <span className="filter-label">起</span>
+            <input
+              className="filter-input"
+              type="datetime-local"
+              value={filterFrom ?? ""}
+              onChange={handleFromChange}
+            />
+            <span className="filter-label">止</span>
+            <input
+              className="filter-input"
+              type="datetime-local"
+              value={filterTo ?? ""}
+              onChange={handleToChange}
+            />
+            {hasActiveFilter && (
+              <button
+                type="button"
+                className="button button-quiet button-small"
+                onClick={handleReset}
+              >
+                重置筛选
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       <div className="table-scroll" tabIndex={0} aria-label="告警列表，可横向滚动">
         <table className="alert-table">
           <caption className="sr-only">活动告警列表</caption>
