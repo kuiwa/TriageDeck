@@ -26,9 +26,34 @@ audit 根包残留 .java                    → none
 实库 SQL 形状（psql 等价语句）           → count 与分页查询均可执行
 ```
 
+## 追加：S2-3（同一批次内完成，独立 commit `892fc0a`）
+
+| 改动 | 内容 |
+|---|---|
+| 新增 domain 行模型 | `alert.domain.AlertRow` / `AlertSlice` / `AlertQuery` / `AlertEventRow`、`audit.domain.AuditEventRow` |
+| Repository 只返回 domain | `AlertActiveRepository.findActive(AlertQuery, page, size)` → `AlertSlice`（删掉嵌套 `Page<T>`、未用的 `deleteById`、`MapSqlParameterSource` 入参）；`AlertEventRepository` → `List<AlertEventRow>`；`AuditRepository.findByCriteria` → `List<AuditEventRow>` |
+| api 层负责映射 | `AlertView.from(AlertRow)`、`AlertEventView.from(AlertEventRow)`、`AuditEventView.from(AuditEventRow)`；`AlertView`/`AlertHistoryView` 的手写 Builder 删除 |
+| 调用方调整 | `AlertReadPortImpl`：`AlertFilter` → `AlertQuery`，`AlertRow` → `AlertView`；`AlertDetailService`：事件行 → `AlertEventView`；`AuditController`：两处调用点补映射 |
+
+验证：
+
+```text
+grep 'import ...api.' */repo/                     → none（repo 已零 api 依赖）
+./gradlew build                                  → exit=0
+目录/包名一致性                                   → mismatched: 0
+宿主 jar（新代码）启动                             → Started in 52s，/actuator/health = 200
+/api/alerts/active|history、/api/audit/events     → 401（路由正常、受保护）
+实库 SQL（severity + last_seen_at 区间 + severity_rank 排序） → 可执行并返回数据
+容器栈                                             → app 200 / 全 healthy
+```
+
 ## 未完成（需下一轮或批准）
 
-1. **S2-3 余下**：`AlertActiveRepository`、`AlertEventRepository`、`AuditRepository` 仍返回 `api` DTO（History 已改为 domain 行）。
-2. **S2-4**：`ApiError` / `AlertApiError` / `AiApiError` 三份合一到 `platform`（跨模块，需明确批准）。
-3. **S3**：ArchUnit 分层规则（须在 S2-3 完成后再上，否则规则会红）。
-4. Docker 镜像重建受本机 Docker VM 内存（约 2GB）限制：`gradle :app:bootJar` 在容器内极慢（>7min 未完成，已中止）；需把 Docker Desktop 内存调到 ≥6GB 后再 `docker compose build app`。
+1. **S2-4**：`ApiError` / `AlertApiError` / `AiApiError` 三份合一到 `platform`（跨模块，需明确批准）。
+2. **S2-6（新发现）**：`service` 仍有反向依赖 `api`：
+   - `AlertDetailService` 返回 `AlertDetailView`（含 `MergeFields`/`ClearedInfo`/`AlertEventView`），应改为返回 domain `AlertDetail`，由 `AlertDetailController` 映射；
+   - `AiQueryService` 用 `ai.api.*` 组装响应，应改为返回 domain 结果由 `AiQueryController` 映射；
+   - `AlertReadPortImpl` 与 `ai` 消费的 `alert.api.{AlertFilter,AlertView,AlertPageView}` 属 `alert.api.port` 跨模块只读契约，**保留**（LLD-02 §2 已定义）。
+3. **S3**：ArchUnit 分层规则（须在 S2-6 完成后再上，否则规则会红）。
+4. Docker 镜像重建受本机 Docker VM 内存（约 2GB）限制：`gradle :app:bootJar` 在容器内 >7min 未完成（已中止）；需把 Docker Desktop 内存调到 ≥6GB 后再 `docker compose build app`。
+
