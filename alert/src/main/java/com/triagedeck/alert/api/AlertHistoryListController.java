@@ -1,28 +1,35 @@
 package com.triagedeck.alert.api;
 
-import com.triagedeck.alert.repo.AlertHistoryRepository;
+import com.triagedeck.alert.domain.AlertHistoryQuery;
+import com.triagedeck.alert.domain.AlertHistorySlice;
+import com.triagedeck.alert.domain.Severity;
+import com.triagedeck.alert.service.AlertHistoryService;
 import com.triagedeck.platform.security.RequirePermission;
 import com.triagedeck.platform.trace.TraceIds;
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
 
 import java.time.Instant;
-import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeParseException;
-import java.util.*;
+import java.util.Collections;
+import java.util.List;
 
+/**
+ * 历史告警列表（openapi #2 {@code GET /api/alerts/history}）。
+ * 只做 HTTP 参数 → 查询条件的转换；SQL 与分页在 repo/service。
+ */
 @RestController
 public class AlertHistoryListController {
 
-    private final AlertHistoryRepository historyRepo;
+    private final AlertHistoryService historyService;
     private final TraceIds traceIds;
 
-    public AlertHistoryListController(AlertHistoryRepository historyRepo, TraceIds traceIds) {
-        this.historyRepo = historyRepo;
+    public AlertHistoryListController(AlertHistoryService historyService, TraceIds traceIds) {
+        this.historyService = historyService;
         this.traceIds = traceIds;
     }
 
@@ -47,94 +54,43 @@ public class AlertHistoryListController {
                     .body(new AlertHistoryPage(Collections.emptyList(), 0, page, 0));
         }
 
-        // Build where conditions
-        Map<String, Object> params = new HashMap<>();
-        StringBuilder where = new StringBuilder("WHERE 1=1 ");
-
-        if (severity != null) {
-            where.append("AND severity = :severity ");
-            params.put("severity", severity);
-        }
-        if (source != null) {
-            where.append("AND source = :source ");
-            params.put("source", source);
-        }
-        if (clearedBy != null) {
-            where.append("AND cleared_by = :clearedBy ");
-            params.put("clearedBy", clearedBy);
-        }
-        if (keyword != null) {
-            where.append("AND message LIKE :keyword ");
-            params.put("keyword", "%" + keyword + "%");
-        }
-        // from/to 作用于 clearedAt。必须解析为时间类型再绑定：
-        // 直接把字符串绑定到 timestamptz 列会触发 PostgreSQL 类型错误
-        // （operator does not exist: timestamp with time zone >= character varying → 500）。
-        OffsetDateTime fromDt = null;
-        OffsetDateTime toDt = null;
+        AlertHistoryQuery query;
         try {
-            if (from != null) fromDt = parseInstantTolerant(from);
-            if (to != null) toDt = parseInstantTolerant(to);
+            Instant fromInstant = (from == null || from.isBlank()) ? null : parseInstantTolerant(from).toInstant();
+            Instant toInstant = (to == null || to.isBlank()) ? null : parseInstantTolerant(to).toInstant();
+            query = new AlertHistoryQuery(
+                    parseSeverity(severity),
+                    blankToNull(source),
+                    blankToNull(clearedBy),
+                    blankToNull(keyword),
+                    fromInstant,
+                    toInstant);
         } catch (DateTimeParseException e) {
             return ResponseEntity.badRequest().body(new AlertApiError(
                     "VALIDATION_FAILED",
                     "时间格式不合法，应为 ISO-8601（如 2026-11-26T14:45:00Z）",
                     traceIds.current()));
-        }
-        if (fromDt != null) {
-            where.append("AND cleared_at >= :from ");
-            params.put("from", fromDt);
-        }
-        if (toDt != null) {
-            where.append("AND cleared_at <= :to ");
-            params.put("to", toDt);
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(new AlertApiError(
+                    "VALIDATION_FAILED",
+                    "severity 不合法，取值 CRITICAL/HIGH/MEDIUM/LOW/INFO",
+                    traceIds.current()));
         }
 
-        // Count query - repository 负责拼接 SELECT COUNT(*)
-        String countSql = where.toString();
-        long total = historyRepo.getCount(countSql, params);
-
-        // Data query with pagination
-        int offset = page * size;
-        String dataSql = "SELECT id, severity, source, type, resource_id, event_code, "
-                + "message, first_seen_at, last_seen_at, occurrence_count, fingerprint, "
-                + "cleared_at, cleared_by, cleared_reason, clear_mode "
-                + "FROM alerts_history " + where
-                + "ORDER BY cleared_at DESC, id DESC "
-                + "LIMIT :size OFFSET :offset";
-
-        params.put("size", size);
-        params.put("offset", offset);
-
-        List<Map<String, Object>> rows = historyRepo.query(dataSql, params);
-
-        List<AlertHistoryView> items = new ArrayList<>();
-        for (Map<String, Object> row : rows) {
-            items.add(mapToAlertHistoryView(row));
-        }
-
-        AlertHistoryPage result = new AlertHistoryPage(items, total, page, size);
-        return ResponseEntity.ok(result);
+        AlertHistorySlice slice = historyService.findHistory(query, page, size);
+        List<AlertHistoryView> items = slice.rows().stream().map(AlertHistoryView::from).toList();
+        return ResponseEntity.ok(new AlertHistoryPage(items, slice.total(), page, size));
     }
 
-    private AlertHistoryView mapToAlertHistoryView(Map<String, Object> row) {
-        return AlertHistoryView.builder()
-                .id(UUID.fromString(row.get("id").toString()))
-                .severity(com.triagedeck.alert.domain.Severity.valueOf(row.get("severity").toString()))
-                .source(row.get("source").toString())
-                .type(row.get("type").toString())
-                .resourceId(row.get("resource_id").toString())
-                .eventCode(row.get("event_code").toString())
-                .message(row.get("message").toString())
-                .firstSeenAt(((java.sql.Timestamp) row.get("first_seen_at")).toInstant())
-                .lastSeenAt(((java.sql.Timestamp) row.get("last_seen_at")).toInstant())
-                .occurrenceCount(((Number) row.get("occurrence_count")).longValue())
-                .fingerprint(row.get("fingerprint").toString())
-                .clearedAt(((java.sql.Timestamp) row.get("cleared_at")).toInstant())
-                .clearedBy(row.get("cleared_by").toString())
-                .clearedReason(row.get("cleared_reason") != null ? row.get("cleared_reason").toString() : null)
-                .clearMode(row.get("clear_mode").toString())
-                .build();
+    private static Severity parseSeverity(String severity) {
+        if (severity == null || severity.isBlank()) {
+            return null;
+        }
+        return Severity.valueOf(severity.trim());
+    }
+
+    private static String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value;
     }
 
     /**
@@ -145,15 +101,6 @@ public class AlertHistoryListController {
      * 非法输入抛 {@link DateTimeParseException}，由调用方转 400。
      */
     static OffsetDateTime parseInstantTolerant(String value) {
-        String v = value.trim();
-        try {
-            return OffsetDateTime.parse(v);
-        } catch (DateTimeParseException ignored) {
-            try {
-                return Instant.parse(v).atOffset(ZoneOffset.UTC);
-            } catch (DateTimeParseException ignored2) {
-                return LocalDateTime.parse(v).atOffset(ZoneOffset.UTC);
-            }
-        }
+        return IsoInput.toInstant(value).atOffset(ZoneOffset.UTC);
     }
 }
