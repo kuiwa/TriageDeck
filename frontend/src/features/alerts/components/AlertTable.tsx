@@ -3,6 +3,7 @@ import type { AlertView } from "../../../shared/api/types";
 import type { AlertsQueryParams } from "../../../features/alerts/hooks/useAlerts";
 import { Pagination } from "../../../shared/components/Pagination";
 import { SEVERITY_LABELS, SEVERITY_ORDER, severityClass } from "../../../shared/severity";
+import { formatLocalDateTime } from "../../../shared/datetime";
 
 interface AlertsProps {
   items: AlertView[];
@@ -182,14 +183,14 @@ export function AlertTable({
               onChange={handleSourceChange}
               placeholder="来源系统（精确匹配）"
             />
-            <span className="filter-label">起</span>
+            <span className="filter-label">起（本地）</span>
             <input
               className="filter-input"
               type="datetime-local"
               value={filterFrom ?? ""}
               onChange={handleFromChange}
             />
-            <span className="filter-label">止</span>
+            <span className="filter-label">止（本地）</span>
             <input
               className="filter-input"
               type="datetime-local"
@@ -220,7 +221,7 @@ export function AlertTable({
               <th scope="col">类型</th>
               <th scope="col">资源</th>
               <th scope="col">告警内容</th>
-              <th scope="col">最近发生</th>
+              <th scope="col">最近发生（本地）</th>
               <th scope="col">发生次数</th>
               {canClear && <th scope="col">操作</th>}
             </tr>
@@ -251,7 +252,7 @@ export function AlertTable({
                   <td className="cell-mono">{alert.type}</td>
                   <td className="cell-mono">{alert.resourceId}</td>
                   <td className="cell-message">{alert.message}</td>
-                  <td className="cell-mono">{alert.lastSeenAt}</td>
+                  <td className="cell-mono">{formatLocalDateTime(alert.lastSeenAt)}</td>
                   <td className="cell-mono">{alert.occurrenceCount}</td>
                   {canClear && (
                     <td className="cell-action">

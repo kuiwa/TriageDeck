@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import type { AlertDetailView, BriefingDonePayload } from "../../../shared/api/types";
 import { severityClass } from "../../../shared/severity";
+import { formatLocalDateTime } from "../../../shared/datetime";
 import { streamBriefing } from "../../../shared/api/apiClient";
 
 interface AlertDetailPanelProps {
@@ -115,11 +116,11 @@ export function AlertDetailPanel({
         </div>
         <div className="detail-field">
           <dt>首次出现</dt>
-          <dd className="cell-mono">{detail.firstSeenAt}</dd>
+          <dd className="cell-mono">{formatLocalDateTime(detail.firstSeenAt)}</dd>
         </div>
         <div className="detail-field">
           <dt>最近出现</dt>
-          <dd className="cell-mono">{detail.lastSeenAt}</dd>
+          <dd className="cell-mono">{formatLocalDateTime(detail.lastSeenAt)}</dd>
         </div>
       </div>
 
@@ -242,7 +243,7 @@ export function AlertDetailPanel({
               <tbody>
                 {detail.events.map((ev) => (
                   <tr key={ev.id}>
-                    <td className="cell-mono">{ev.occurredAt}</td>
+                    <td className="cell-mono">{formatLocalDateTime(ev.occurredAt)}</td>
                     <td>
                       <span className={`severity-badge ${severityClass(ev.severity)}`}>
                         {ev.severity}
@@ -265,7 +266,7 @@ export function AlertDetailPanel({
           <div className="detail-grid">
             <div className="detail-field">
               <dt>清除时间</dt>
-              <dd className="cell-mono">{detail.cleared.clearedAt}</dd>
+              <dd className="cell-mono">{formatLocalDateTime(detail.cleared.clearedAt)}</dd>
             </div>
             <div className="detail-field">
               <dt>清除人</dt>
