@@ -119,13 +119,14 @@ curl -s localhost:8080/actuator/health   # {"status":"UP"}
 >
 > - 选「仅 app」时会**自动补齐** `postgres / kafka / keycloak`；若 kafka 是本次新启动的，还会自动跑一次 `kafka-init` 建 topic。
 > - `docker compose up --wait` 失败时，脚本会列出未运行/不健康容器的 `state / exit / oom / health` 与最近 20 行日志，并给出常见原因（Docker 内存不足导致 kafka 被 OOMKill 时 `oom=true`、`exit=137`）。
-> - 四容器同时运行建议 Docker VM 内存 **≥6GB**；不到 4GB 时脚本会先打 `WARN`，并按当前 context 给出扩容命令：
->   - Colima：`colima stop && colima start --memory 8 --cpu 4`（等价于改 `~/.colima/default/colima.yaml` 的 `memory`/`cpu` 后 `colima restart`）
->   - Docker Desktop：Settings → Resources → Memory（调大后 Apply & Restart）
+> - 四容器同时运行建议：**Docker Desktop ≥6GB**；**macOS 本机 Colima 4GB（保守 3GB）、CPU 2**（该机器总共 8GB 内存）。
+>   不到 4GB 时脚本会先打 `WARN`，并同时给出两种运行时的扩容命令：
+>   - Colima：`colima stop && colima start --memory 4 --cpu 2`（改 `~/.colima/default/colima.yaml` 的 `memory`/`cpu` 后 `colima restart` 可持久化）
+>   - Docker Desktop：Settings → Resources → Memory ≥6GB（调大后 Apply & Restart）
 > - 内存不够时最典型的现象：`kafka` 被 OOMKill（`ExitCode 137`、`oom=true`），随后 app 报
 >   `No resolvable bootstrap urls in bootstrap.servers`（不是配置错，是对端容器没起来）。
 > - Colima 若 `ARCH=x86_64`（Apple Silicon 上靠 binfmt 模拟），容器内 JVM 编译会非常慢；
->   可接受重建容器的话，用 `colima delete && colima start --arch aarch64 --memory 8 --cpu 4` 会快很多（镜像需重新拉取）。
+>   可接受重建容器的话，用 `colima delete && colima start --arch aarch64 --memory 4 --cpu 2` 会快很多（镜像需重新拉取）。
 
 ### 5.2 本地开发（依赖用容器，后端/前端跑宿主机）
 

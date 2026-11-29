@@ -18,12 +18,18 @@ fi
 DOCKER_CONTEXT_NAME="$(docker context show 2>/dev/null || echo default)"
 
 print_memory_hint() {
+  echo "      扩容方式（按你的 Docker 运行时二选一）："
   if [[ "$DOCKER_CONTEXT_NAME" == colima* ]]; then
-    echo "      Colima（当前 context: ${DOCKER_CONTEXT_NAME}）:"
-    echo "        colima stop && colima start --memory 8 --cpu 4"
-    echo "        （等价于改 ~/.colima/default/colima.yaml 的 memory/cpu 后 colima restart）"
+    echo "        Colima（macOS 本机，当前 context: ${DOCKER_CONTEXT_NAME}）:"
+    echo "          colima stop && colima start --memory 4 --cpu 2"
+    echo "          （宿主机共 8GB：建议 4GB，保守 3GB；改 ~/.colima/default/colima.yaml 后 colima restart 可持久化）"
+    echo "        Docker Desktop（其他环境）:"
+    echo "          Settings → Resources → Memory ≥6GB，Apply & Restart"
   else
-    echo "      Docker Desktop: Settings → Resources → Memory（调大后 Apply & Restart）"
+    echo "        Docker Desktop（当前 context: ${DOCKER_CONTEXT_NAME}）:"
+    echo "          Settings → Resources → Memory ≥6GB，Apply & Restart"
+    echo "        Colima（macOS 本机）:"
+    echo "          colima stop && colima start --memory 4 --cpu 2"
   fi
 }
 
@@ -129,7 +135,7 @@ fi
 MEM_BYTES="$(docker info --format '{{.MemTotal}}' 2>/dev/null || echo 0)"
 if [[ "$MEM_BYTES" =~ ^[0-9]+$ ]] && [[ "$MEM_BYTES" -lt 4294967296 ]]; then
   echo ""
-  echo "WARN: Docker 可用内存约 $((MEM_BYTES / 1024 / 1024))MB；postgres+kafka+keycloak+app 建议 ≥6GB。"
+  echo "WARN: Docker 可用内存约 $((MEM_BYTES / 1024 / 1024))MB；postgres+kafka+keycloak+app 建议 ≥4GB（Docker Desktop ≥6GB）。"
   echo "      内存不足时 kafka 会被 OOMKill（ExitCode 137），app 随后报 'No resolvable bootstrap urls'。"
   print_memory_hint
 fi

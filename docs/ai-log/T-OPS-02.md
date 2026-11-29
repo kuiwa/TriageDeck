@@ -26,9 +26,19 @@ colima list          → default  Running  x86_64  4  2GiB  100GiB  docker
 ```text
 bash -n scripts/start-stack.sh                         → syntax_exit=0
 printf '2\nN\nN\n' | bash scripts/start-stack.sh       → run_exit=0
-  输出: WARN: Docker 可用内存约 1965MB；…建议 ≥6GB。
-        Colima（当前 context: colima）:
-          colima stop && colima start --memory 8 --cpu 4
-          （等价于改 ~/.colima/default/colima.yaml 的 memory/cpu 后 colima restart）
+  输出: WARN: Docker 可用内存约 1965MB；…建议 ≥4GB（Docker Desktop ≥6GB）。
+        Colima（macOS 本机，当前 context: colima）:
+          colima stop && colima start --memory 4 --cpu 2
+          （宿主机共 8GB：建议 4GB，保守 3GB；改 ~/.colima/default/colima.yaml 后 colima restart 可持久化）
+        Docker Desktop（其他环境）:
+          Settings → Resources → Memory ≥6GB，Apply & Restart
   → "TriageDeck is ready"（仅 postgres，栈保持健康）
 ```
+
+## 修正（用户反馈）
+
+- 脚本是多环境共用的：**Colima 与 Docker Desktop 两条提示都要保留**（不是二选一）。
+- 本机（macOS）只有 8GB 内存，Colima 不能配 8GB；CPU 也只能给 2 →
+  Colima 侧改为 `--memory 4 --cpu 2`，并注明"宿主机共 8GB：建议 4GB，保守 3GB"；Docker Desktop 仍是 ≥6GB。
+- `README.md` 同步改成双运行时说明（Colima 4GB/2CPU；Docker Desktop ≥6GB）。
+
