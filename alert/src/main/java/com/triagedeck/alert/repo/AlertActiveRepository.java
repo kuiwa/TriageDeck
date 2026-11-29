@@ -1,13 +1,16 @@
 package com.triagedeck.alert.repo;
 
-import com.triagedeck.alert.api.AlertView;
+import com.triagedeck.alert.domain.AlertQuery;
+import com.triagedeck.alert.domain.AlertRow;
+import com.triagedeck.alert.domain.AlertSlice;
 import com.triagedeck.alert.domain.Severity;
-
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
 
-import java.time.OffsetDateTime;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Timestamp;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -22,7 +25,7 @@ public class AlertActiveRepository {
 
     private static final String FIND_BY_ID_SQL = FIND_ACTIVE_SQL + "WHERE id = :id";
 
-    private static final String DELETE_BY_ID_SQL = "DELETE FROM alerts_active WHERE id = :id";
+    private static final String COUNT_SQL = "SELECT COUNT(*) FROM alerts_active ";
 
     private final NamedParameterJdbcTemplate jdbc;
 
@@ -30,98 +33,67 @@ public class AlertActiveRepository {
         this.jdbc = jdbc;
     }
 
-    public Page<AlertView> findActive(MapSqlParameterSource params, int page, int size) {
+    /** 活动告警当前页；排序固定 {@code severity_rank DESC, last_seen_at DESC, id DESC}（I-AL-5）。 */
+    public AlertSlice findActive(AlertQuery query, int page, int size) {
+        MapSqlParameterSource params = new MapSqlParameterSource();
+        String where = buildWhere(query, params);
+        Long total = jdbc.queryForObject(COUNT_SQL + where, params, Long.class);
 
-        MapSqlParameterSource searchParams = new MapSqlParameterSource(params.getValues());
-
-        // Build WHERE clause conditions
-        StringBuilder where = new StringBuilder("WHERE 1=1 ");
-        if (params.hasValue("severity")) {
-            where.append("AND severity = :severity ");
-        }
-        if (params.hasValue("source")) {
-            where.append("AND source = :source ");
-        }
-        if (params.hasValue("from")) {
-            // from/to act on lastSeenAt（ISO-8601 UTC）
-            OffsetDateTime from = OffsetDateTime.parse(params.getValue("from").toString());
-            where.append("AND last_seen_at >= :from_dt ");
-            searchParams.addValue("from_dt", from);
-        }
-        if (params.hasValue("to")) {
-            OffsetDateTime to = OffsetDateTime.parse(params.getValue("to").toString());
-            where.append("AND last_seen_at <= :to_dt ");
-            searchParams.addValue("to_dt", to);
-        }
-        if (params.hasValue("keyword")) {
-            where.append("AND message LIKE :keyword ");
-            searchParams.addValue("keyword", "%" + params.getValue("keyword") + "%");
-        }
-
-        // Count query for pagination
-        String countSql = "SELECT COUNT(*) FROM alerts_active " + where;
-        long total = jdbc.queryForObject(countSql, searchParams, Long.class);
-
-        // Data query with pagination
-        int offset = page * size;
-        String dataSql = FIND_ACTIVE_SQL + where + "ORDER BY severity_rank DESC, last_seen_at DESC, id DESC "
-                + "LIMIT :size OFFSET :offset";
-
-        searchParams.addValue("size", size);
-        searchParams.addValue("offset", offset);
-
-        List<AlertView> items = jdbc.query(dataSql, searchParams, (rs, rowNum) -> mapRow(rs));
-
-        return new Page<>(items, total, page, size);
+        params.addValue("size", size);
+        params.addValue("offset", page * size);
+        String dataSql = FIND_ACTIVE_SQL + where
+                + "ORDER BY severity_rank DESC, last_seen_at DESC, id DESC LIMIT :size OFFSET :offset";
+        List<AlertRow> items = jdbc.query(dataSql, params, AlertActiveRepository::mapRow);
+        return new AlertSlice(items, total == null ? 0L : total);
     }
 
-    public Optional<AlertView> findById(UUID id) {
-        List<AlertView> rows = jdbc.query(
-                FIND_BY_ID_SQL, new MapSqlParameterSource("id", id), (rs, rowNum) -> mapRow(rs));
+    public Optional<AlertRow> findById(UUID id) {
+        List<AlertRow> rows = jdbc.query(FIND_BY_ID_SQL,
+                new MapSqlParameterSource("id", id), AlertActiveRepository::mapRow);
         return rows.stream().findFirst();
     }
 
-    public int deleteById(UUID id) {
-        return jdbc.update(DELETE_BY_ID_SQL, new MapSqlParameterSource("id", id));
+    private static String buildWhere(AlertQuery query, MapSqlParameterSource params) {
+        StringBuilder where = new StringBuilder("WHERE 1=1 ");
+        if (query == null) {
+            return where.toString();
+        }
+        if (query.severity() != null) {
+            where.append("AND severity = :severity ");
+            params.addValue("severity", query.severity().name());
+        }
+        if (query.source() != null) {
+            where.append("AND source = :source ");
+            params.addValue("source", query.source());
+        }
+        if (query.keyword() != null) {
+            where.append("AND message LIKE :keyword ");
+            params.addValue("keyword", "%" + query.keyword() + "%");
+        }
+        // from/to 作用于 last_seen_at（契约 #1）
+        if (query.lastSeenFrom() != null) {
+            where.append("AND last_seen_at >= :from ");
+            params.addValue("from", Timestamp.from(query.lastSeenFrom()));
+        }
+        if (query.lastSeenTo() != null) {
+            where.append("AND last_seen_at <= :to ");
+            params.addValue("to", Timestamp.from(query.lastSeenTo()));
+        }
+        return where.toString();
     }
 
-    private AlertView mapRow(java.sql.ResultSet rs) throws java.sql.SQLException {
-        return AlertView.builder()
-                .id(UUID.fromString(rs.getString("id")))
-                .severity(Severity.valueOf(rs.getString("severity")))
-                .source(rs.getString("source"))
-                .type(rs.getString("type"))
-                .resourceId(rs.getString("resource_id"))
-                .eventCode(rs.getString("event_code"))
-                .message(rs.getString("message"))
-                .firstSeenAt(rs.getTimestamp("first_seen_at").toInstant())
-                .lastSeenAt(rs.getTimestamp("last_seen_at").toInstant())
-                .occurrenceCount(rs.getLong("occurrence_count"))
-                .fingerprint(rs.getString("fingerprint"))
-                .build();
-    }
-
-    public static class Page<T> {
-        private final List<T> items;
-        private final long total;
-        private final int page;
-        private final int size;
-
-        public Page(List<T> items, long total) {
-            this(items, total, 0, items.isEmpty() ? 0 : items.size());
-        }
-
-        public Page(List<T> items, long total, int page, int size) {
-            this.items = items;
-            this.total = total;
-            this.page = page;
-            this.size = size;
-        }
-
-        public List<T> getItems() { return items; }
-        public long getTotal() { return total; }
-        public int getPage() { return page; }
-        public int getSize() { return size; }
-        public boolean isEmpty() { return items.isEmpty(); }
+    private static AlertRow mapRow(ResultSet rs, int rowNum) throws SQLException {
+        return new AlertRow(
+                UUID.fromString(rs.getString("id")),
+                Severity.valueOf(rs.getString("severity")),
+                rs.getString("source"),
+                rs.getString("type"),
+                rs.getString("resource_id"),
+                rs.getString("event_code"),
+                rs.getString("message"),
+                rs.getTimestamp("first_seen_at").toInstant(),
+                rs.getTimestamp("last_seen_at").toInstant(),
+                rs.getLong("occurrence_count"),
+                rs.getString("fingerprint"));
     }
 }

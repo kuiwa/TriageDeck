@@ -1,12 +1,11 @@
 package com.triagedeck.alert.repo;
 
-import com.triagedeck.alert.api.AlertEventView;
+import com.triagedeck.alert.domain.AlertEventRow;
 import com.triagedeck.alert.domain.Severity;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
 
-import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
@@ -28,11 +27,12 @@ public class AlertEventRepository {
         this.jdbc = jdbc;
     }
 
-    public List<AlertEventView> findRecentByAlertId(UUID alertId) {
+    /** 某告警最近 20 条事件；repo 只返回 domain 行，视图由上层映射。 */
+    public List<AlertEventRow> findRecentByAlertId(UUID alertId) {
         MapSqlParameterSource params = new MapSqlParameterSource()
                 .addValue("alertId", alertId)
                 .addValue("limit", MAX_EVENTS);
-        return jdbc.query(FIND_EVENTS_SQL, params, (rs, rowNum) -> new AlertEventView(
+        return jdbc.query(FIND_EVENTS_SQL, params, (rs, rowNum) -> new AlertEventRow(
                 UUID.fromString(rs.getString("id")),
                 rs.getTimestamp("occurred_at").toInstant(),
                 Severity.valueOf(rs.getString("severity")),

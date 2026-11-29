@@ -1,5 +1,6 @@
 package com.triagedeck.alert.api;
 
+import com.triagedeck.alert.domain.AlertEventRow;
 import com.triagedeck.alert.domain.Severity;
 import java.time.Instant;
 import java.util.UUID;
@@ -14,4 +15,10 @@ public record AlertEventView(
         String message,
         String ingress // HTTP | KAFKA
 ) {
+
+    /** domain 行 → 对外视图。 */
+    public static AlertEventView from(AlertEventRow row) {
+        return new AlertEventView(
+                row.id(), row.occurredAt(), row.severity(), row.message(), row.ingress());
+    }
 }

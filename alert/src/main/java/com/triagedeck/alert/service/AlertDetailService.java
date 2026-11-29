@@ -67,7 +67,9 @@ public class AlertDetailService {
             return Optional.empty();
         }
         AlertDetailView base = rows.get(0);
-        List<AlertEventView> events = eventRepository.findRecentByAlertId(base.id());
+        List<AlertEventView> events = eventRepository.findRecentByAlertId(base.id()).stream()
+                .map(AlertEventView::from)
+                .toList();
         return Optional.of(new AlertDetailView(
                 base.id(), base.status(), base.severity(), base.source(), base.type(),
                 base.resourceId(), base.eventCode(), base.message(),

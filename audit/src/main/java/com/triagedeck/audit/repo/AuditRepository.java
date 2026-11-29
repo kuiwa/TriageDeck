@@ -1,6 +1,6 @@
 package com.triagedeck.audit.repo;
 
-import com.triagedeck.audit.api.AuditEventView;
+import com.triagedeck.audit.domain.AuditEventRow;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
@@ -24,7 +24,7 @@ public class AuditRepository {
     private static final com.fasterxml.jackson.databind.ObjectMapper JSON =
             new com.fasterxml.jackson.databind.ObjectMapper();
 
-    private static final RowMapper<AuditEventView> ROW_MAPPER = (rs, rowNum) -> new AuditEventView(
+    private static final RowMapper<AuditEventRow> ROW_MAPPER = (rs, rowNum) -> new AuditEventRow(
             UUID.fromString(rs.getString("id")),
             rs.getTimestamp("occurred_at").toInstant(),
             rs.getString("actor"),
@@ -50,7 +50,7 @@ public class AuditRepository {
         }
     }
 
-    public List<AuditEventView> findByCriteria(String from, Instant to, String actor,
+    public List<AuditEventRow> findByCriteria(String from, Instant to, String actor,
                                                List<String> actions, List<String> outcomes,
                                                int page, int size) {
         StringBuilder sql = new StringBuilder(

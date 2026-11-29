@@ -87,7 +87,9 @@ public class AuditController {
         }
 
         String fromNorm = fromInstant.toString();
-        List<AuditEventView> items = auditRepository.findByCriteria(fromNorm, to, actor, actions, outcomes, page, size);
+        List<AuditEventView> items = auditRepository
+                .findByCriteria(fromNorm, to, actor, actions, outcomes, page, size)
+                .stream().map(AuditEventView::from).toList();
         int total = auditRepository.countByCriteria(fromNorm, to, actor, actions, outcomes);
 
         List<Map<String, Object>> sanitizedItems = items.stream()
@@ -161,7 +163,9 @@ public class AuditController {
             return;
         }
 
-        List<AuditEventView> items = auditRepository.findByCriteria(fromNorm, to, actor, actions, outcomes, 0, Integer.MAX_VALUE);
+        List<AuditEventView> items = auditRepository
+                .findByCriteria(fromNorm, to, actor, actions, outcomes, 0, Integer.MAX_VALUE)
+                .stream().map(AuditEventView::from).toList();
 
         response.setStatus(HttpStatus.OK.value());
         response.setContentType("text/csv; charset=utf-8");

@@ -4,11 +4,13 @@ import com.triagedeck.alert.api.AlertFilter;
 import com.triagedeck.alert.api.AlertPageView;
 import com.triagedeck.alert.api.AlertView;
 import com.triagedeck.alert.api.port.AlertReadPort;
+import com.triagedeck.alert.domain.AlertQuery;
+import com.triagedeck.alert.domain.AlertSlice;
 import com.triagedeck.alert.repo.AlertActiveRepository;
 
-import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.stereotype.Service;
 
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -28,33 +30,31 @@ public class AlertReadPortImpl implements AlertReadPort {
 
     @Override
     public AlertView findById(UUID id) {
-        return repository.findById(id).orElse(null);
+        return repository.findById(id).map(AlertView::from).orElse(null);
     }
 
     @Override
     public AlertPageView findAll(AlertFilter filter, int page, int size) {
-        MapSqlParameterSource params = new MapSqlParameterSource();
-        if (filter != null) {
-            if (filter.severity() != null) {
-                params.addValue("severity", filter.severity().name());
-            }
-            if (filter.source() != null && !filter.source().isBlank()) {
-                params.addValue("source", filter.source());
-            }
-            if (filter.keyword() != null && !filter.keyword().isBlank()) {
-                params.addValue("keyword", filter.keyword());
-            }
-            if (filter.occurredAtFrom() != null) {
-                params.addValue("from", filter.occurredAtFrom().toString());
-            }
-            if (filter.occurredAtTo() != null) {
-                params.addValue("to", filter.occurredAtTo().toString());
-            }
-        }
-
         int safePage = Math.max(page, 0);
         int safeSize = Math.min(Math.max(size, 1), MAX_PAGE_SIZE);
-        AlertActiveRepository.Page<AlertView> data = repository.findActive(params, safePage, safeSize);
-        return new AlertPageView(data.getItems(), data.getTotal(), data.getPage(), data.getSize());
+        AlertSlice slice = repository.findActive(toQuery(filter), safePage, safeSize);
+        List<AlertView> items = slice.rows().stream().map(AlertView::from).toList();
+        return new AlertPageView(items, slice.total(), safePage, safeSize);
+    }
+
+    private static AlertQuery toQuery(AlertFilter filter) {
+        if (filter == null) {
+            return new AlertQuery(null, null, null, null, null);
+        }
+        return new AlertQuery(
+                filter.severity(),
+                nullIfBlank(filter.source()),
+                nullIfBlank(filter.keyword()),
+                filter.occurredAtFrom(),
+                filter.occurredAtTo());
+    }
+
+    private static String nullIfBlank(String value) {
+        return value == null || value.isBlank() ? null : value;
     }
 }
