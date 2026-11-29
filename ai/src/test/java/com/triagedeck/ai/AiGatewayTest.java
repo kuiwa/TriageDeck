@@ -12,7 +12,7 @@ class AiGatewayTest {
 
     private static AiGateway gateway(boolean enabled, boolean mock, String baseUrl, String apiKey) {
         return new AiGateway(new ObjectMapper(), enabled, mock, baseUrl, apiKey,
-                "gpt-4o-mini", Duration.ofSeconds(1));
+                "gpt-4o-mini", "Asia/Shanghai", Duration.ofSeconds(1));
     }
 
     @Test

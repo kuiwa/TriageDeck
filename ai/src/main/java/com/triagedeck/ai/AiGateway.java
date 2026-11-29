@@ -13,6 +13,10 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -29,12 +33,28 @@ public class AiGateway {
 
     private static final Logger log = LoggerFactory.getLogger(AiGateway.class);
 
-    private static final String FILTER_SYSTEM = """
+    /**
+     * 过滤解析提示词模板。%1$s=业务时区，%2$s=业务时区当前时间，%3$s=UTC 当前时间。
+     * 注入“当前时间锚点”是必须的：否则模型无法得知“今天”，会把“昨天/今天/最近N天”
+     * 解析到它臆测的日期（实测曾返回 2026-03 而正确应为 2026-11）。
+     */
+    private static final String FILTER_SYSTEM_TEMPLATE = """
             你是告警查询解析器。把用户的中文问题转换为严格的 JSON 对象，仅允许这些键：
             scope(active|history)、from(ISO-8601 UTC)、to(ISO-8601 UTC)、severities(数组，取值 CRITICAL/HIGH/MEDIUM/LOW/INFO)、
             sources(字符串数组)、keyword(字符串)、clearedBy(字符串)。
             规则：只输出 JSON 对象本身，不要任何解释或 Markdown；无法解析时输出 {}。
             禁止输出 sql/orderBy/limit/offset/page/sort 等其它键。
+
+            【当前时间锚点：计算相对时间必须以它为准，严禁臆测日期】
+            业务时区：%1$s
+            现在（业务时区）：%2$s
+            现在（UTC）：%3$s
+
+            【相对时间换算：按业务时区的自然日计算，再换算成 UTC（带 Z）】
+            - “今天”：from = 今天 00:00:00.000 → UTC；to = 今天 23:59:59.999 → UTC
+            - “昨天”：from = 昨天 00:00:00.000 → UTC；to = 昨天 23:59:59.999 → UTC
+            - “最近N天”：from = 现在往前 N×24 小时 → UTC；to = 现在 → UTC
+            from/to 一律输出 ISO-8601 UTC（带 Z），例如 2026-11-28T00:00:00Z。
             """;
 
     private static final String BRIEFING_SYSTEM = """
@@ -52,6 +72,7 @@ public class AiGateway {
     private final String baseUrl;
     private final String apiKey;
     private final String model;
+    private final String businessZone;
     private final Duration timeout;
     private final HttpClient httpClient;
 
@@ -62,6 +83,7 @@ public class AiGateway {
             @Value("${app.ai.base-url:}") String baseUrl,
             @Value("${app.ai.api-key:}") String apiKey,
             @Value("${app.ai.model:gpt-4o-mini}") String model,
+            @Value("${app.business-zone:Asia/Shanghai}") String businessZone,
             @Value("${app.ai.timeout:60s}") Duration timeout) {
         this.objectMapper = objectMapper;
         this.enabled = enabled;
@@ -69,6 +91,7 @@ public class AiGateway {
         this.baseUrl = baseUrl == null ? "" : baseUrl.trim();
         this.apiKey = apiKey == null ? "" : apiKey.trim();
         this.model = model;
+        this.businessZone = businessZone == null || businessZone.isBlank() ? "Asia/Shanghai" : businessZone.trim();
         this.timeout = timeout;
         this.httpClient = HttpClient.newBuilder().connectTimeout(timeout).build();
     }
@@ -91,7 +114,24 @@ public class AiGateway {
         if (!isConfigured()) {
             return Optional.empty();
         }
-        return chat(FILTER_SYSTEM, question);
+        return chat(buildFilterSystem(), question);
+    }
+
+    /**
+     * 组装带“当前时间锚点”的过滤解析提示词：注入业务时区与当前时间（业务时区 + UTC），
+     * 让模型能正确换算“昨天/今天/最近N天”，而不是臆测日期。
+     */
+    private String buildFilterSystem() {
+        ZoneId zone;
+        try {
+            zone = ZoneId.of(businessZone);
+        } catch (Exception e) {
+            zone = ZoneOffset.UTC;
+        }
+        ZonedDateTime nowZoned = ZonedDateTime.now(zone);
+        String nowLocal = nowZoned.format(DateTimeFormatter.ISO_OFFSET_DATE_TIME);
+        String nowUtc = nowZoned.toInstant().toString();
+        return String.format(FILTER_SYSTEM_TEMPLATE, zone.getId(), nowLocal, nowUtc);
     }
 
     /** 生成结构化简报 JSON；未配置/失败返回 empty。 */
