@@ -1,4 +1,4 @@
-package com.triagedeck.audit;
+package com.triagedeck.audit.domain;
 
 import com.triagedeck.platform.audit.ActorType;
 import com.triagedeck.platform.audit.AuditAction;

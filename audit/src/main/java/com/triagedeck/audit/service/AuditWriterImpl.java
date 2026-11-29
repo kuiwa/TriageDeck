@@ -1,4 +1,6 @@
-package com.triagedeck.audit;
+package com.triagedeck.audit.service;
+
+import com.triagedeck.audit.domain.AuditCommand;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;

@@ -1,4 +1,4 @@
-package com.triagedeck.audit;
+package com.triagedeck.audit.domain;
 
 import java.util.HashMap;
 import java.util.HashSet;

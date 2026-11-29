@@ -1,9 +1,9 @@
 package com.triagedeck.audit.api;
 
-import com.triagedeck.audit.AuditDetailSanitizer;
-import com.triagedeck.audit.CollectorState;
+import com.triagedeck.audit.domain.AuditDetailSanitizer;
+import com.triagedeck.audit.service.CollectorState;
 import com.triagedeck.audit.repo.AuditRepository;
-import com.triagedeck.audit.AuditWriter;
+import com.triagedeck.audit.service.AuditWriter;
 import com.triagedeck.platform.audit.ActorType;
 import com.triagedeck.platform.audit.AuditAction;
 import com.triagedeck.platform.audit.Outcome;
@@ -28,7 +28,7 @@ import java.util.*;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
-import static com.triagedeck.audit.AuditDetailSanitizer.sanitize;
+import static com.triagedeck.audit.domain.AuditDetailSanitizer.sanitize;
 
 @RestController
 @RequestMapping("/api/audit")

@@ -1,4 +1,6 @@
-package com.triagedeck.audit;
+package com.triagedeck.audit.config;
+
+import com.triagedeck.audit.service.AuditableAuditAdvice;
 
 import com.triagedeck.platform.audit.Auditable;
 import org.springframework.aop.Advisor;

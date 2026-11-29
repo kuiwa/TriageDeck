@@ -1,4 +1,4 @@
-package com.triagedeck.audit;
+package com.triagedeck.audit.service;
 
 import java.time.Instant;
 import org.springframework.stereotype.Component;
