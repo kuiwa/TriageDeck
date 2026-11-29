@@ -47,13 +47,42 @@ grep 'import ...api.' */repo/                     → none（repo 已零 api 依
 容器栈                                             → app 200 / 全 healthy
 ```
 
-## 未完成（需下一轮或批准）
+## 追加：S2-6（commit `b96a0e6`）
 
-1. **S2-4**：`ApiError` / `AlertApiError` / `AiApiError` 三份合一到 `platform`（跨模块，需明确批准）。
-2. **S2-6（新发现）**：`service` 仍有反向依赖 `api`：
-   - `AlertDetailService` 返回 `AlertDetailView`（含 `MergeFields`/`ClearedInfo`/`AlertEventView`），应改为返回 domain `AlertDetail`，由 `AlertDetailController` 映射；
-   - `AiQueryService` 用 `ai.api.*` 组装响应，应改为返回 domain 结果由 `AiQueryController` 映射；
-   - `AlertReadPortImpl` 与 `ai` 消费的 `alert.api.{AlertFilter,AlertView,AlertPageView}` 属 `alert.api.port` 跨模块只读契约，**保留**（LLD-02 §2 已定义）。
-3. **S3**：ArchUnit 分层规则（须在 S2-6 完成后再上，否则规则会红）。
-4. Docker 镜像重建受本机 Docker VM 内存（约 2GB）限制：`gradle :app:bootJar` 在容器内 >7min 未完成（已中止）；需把 Docker Desktop 内存调到 ≥6GB 后再 `docker compose build app`。
+| 改动 | 内容 |
+|---|---|
+| 新增 domain 类型 | `alert.domain.AlertDetail`、`alert.domain.ClearedRecord`；`MergeFields` 由 `alert.api` 迁入 `alert.domain` |
+| `AlertDetailService` | `findDetail()` 返回 `Optional<AlertDetail>`（事件为 `List<AlertEventRow>`、清除为 `ClearedRecord`）；`AlertDetailView.from(AlertDetail)` 在 api 层完成映射，删除 `AlertDetailView.Builder` |
+| AI 响应组装 | `AiQueryService.query(String question, Integer limit)` 返回 `AiQueryService.AiQueryResult`（service 层 record），不再构造 `AiQueryResponse`；`AiQueryController.toResponse()` 组装 `AiFilter/AiQueryItem/AiQueryResponse` |
+| AI 类型归位 | `Briefing` / `BriefingItem` 从 `ai.api` 迁入 `ai.domain`（它们只是模型 JSON 结构，不对外序列化）；`AiBriefingService` 从根包迁入 `ai.service` |
+
+结果：`service` 层对 `api` 的依赖只剩 `alert.api.port` 契约类型（`AlertReadPort` + `AlertFilter/AlertView/AlertPageView`），符合 LLD-02 §2 的跨模块只读端口定义。
+
+## 追加：S2-4（commit `a69f2be`）
+
+| 改动 | 内容 |
+|---|---|
+| 统一错误类型 | 新增 `platform.error.ApiError(code,message,traceId)`；删除 `security.api.ApiError`、`alert.api.AlertApiError`、`ai.api.AiApiError` 三份同形 record |
+| 引用方 | `security`(2)、`app`(1)、`alert`(5)、`ai`(2)、`audit`(1) 共 11 个文件改为引用 `platform.error.ApiError` |
+| audit 错误响应 | `AuditController.validationError` / `writeJsonError` 改用 `ApiError`，不再手拼 `Map` |
+
+## 本轮验收
+
+```text
+./gradlew build                                   → exit=0（S2-6、S2-4 各一次）
+grep 'record .*ApiError'                          → 仅 1 处定义（platform.error.ApiError）
+grep 'import ...api.' */service/                  → 仅 alert.api.port 契约类型
+grep 'import ...api.' */repo/                     → none
+目录/包名一致性                                    → mismatched: 0
+宿主 jar 启动（新代码）                            → health=200
+  GET /api/alerts/active（无 token）               → 401 {"code":"UNAUTHORIZED","message":"未认证或凭证已失效","traceId":"…"}
+容器栈                                            → app/kafka/keycloak/postgres healthy，:8080 health=200
+```
+
+## 未完成
+
+1. **S3**：各模块 ArchUnit 分层规则（S2 已清完层间倒置，现在上规则才不会红）。
+2. **可选**：`ai` 根包仍有 `AiGateway` / `RelativeTimeResolver` / `QueryFilterMapper(ai.mapper)` 未按层归位；`alert.kafka` / `notify.kafka` 属适配层，需要在 ADR 里明确或收编。
+3. **Docker 镜像重建**：本机 Docker VM 约 2GB，容器内 `gradle :app:bootJar` 长时间不完成（已中止）。需把 Docker Desktop 内存调到 ≥6GB 后 `docker compose build app && docker compose up -d app`，容器才会跑上新代码。
+
 
