@@ -32,15 +32,11 @@ class AuditArchitectureTest {
             .that().resideInAPackage("com.triagedeck.audit.service..")
             .should().dependOnClassesThat().resideInAPackage("com.triagedeck.audit.api..");
 
-    /**
-     * 只有 service 可以直接使用 repository。
-     * 已知例外：{@code AuditController} 仍直连 repo（列表/导出逻辑尚未收进 service），收编后删除该例外。
-     */
+    /** 只有 service 可以直接使用 repository。 */
     @ArchTest
     static final ArchRule only_service_uses_repository = noClasses()
             .that().resideOutsideOfPackage("com.triagedeck.audit.service..")
             .and().resideOutsideOfPackage("com.triagedeck.audit.repo..")
-            .and().doNotHaveSimpleName("AuditController")
             .should().dependOnClassesThat().resideInAPackage("com.triagedeck.audit.repo..");
 
     @ArchTest

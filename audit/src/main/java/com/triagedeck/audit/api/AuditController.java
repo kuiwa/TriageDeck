@@ -1,20 +1,12 @@
 package com.triagedeck.audit.api;
 
-import com.triagedeck.platform.error.ApiError;
-
-import com.triagedeck.audit.domain.AuditDetailSanitizer;
+import com.triagedeck.audit.domain.AuditEventRow;
+import com.triagedeck.audit.service.AuditQueryService;
 import com.triagedeck.audit.service.CollectorState;
-import com.triagedeck.audit.repo.AuditRepository;
-import com.triagedeck.audit.service.AuditWriter;
-import com.triagedeck.platform.audit.ActorType;
-import com.triagedeck.platform.audit.AuditAction;
-import com.triagedeck.platform.audit.Outcome;
-import com.triagedeck.platform.audit.TargetType;
+import com.triagedeck.platform.error.ApiError;
 import com.triagedeck.platform.security.RequirePermission;
 import com.triagedeck.platform.trace.TraceIds;
-import com.triagedeck.platform.security.SecurityContext;
 import jakarta.servlet.http.HttpServletResponse;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -25,9 +17,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeParseException;
-import java.time.temporal.ChronoUnit;
 import java.util.*;
-import java.util.UUID;
 import java.util.stream.Collectors;
 
 import static com.triagedeck.audit.domain.AuditDetailSanitizer.sanitize;
@@ -36,30 +26,16 @@ import static com.triagedeck.audit.domain.AuditDetailSanitizer.sanitize;
 @RequestMapping("/api/audit")
 public class AuditController {
 
-    private static final int MAX_EXPORT_ROWS = 50000;
-    private static final int MAX_SPAN_DAYS = 90;
-    private static final int DEFAULT_PAGE = 0;
-    private static final int DEFAULT_SIZE = 20;
-
-    private final AuditRepository auditRepository;
+    private final AuditQueryService auditQueryService;
     private final CollectorState collectorState;
-    private final AuditWriter auditWriter;
     private final TraceIds traceIds;
-    private final SecurityContext securityContext;
 
-    @Value("${app.business-zone:Asia/Shanghai}")
-    private String businessZone;
-
-    public AuditController(AuditRepository auditRepository,
+    public AuditController(AuditQueryService auditQueryService,
                            CollectorState collectorState,
-                           AuditWriter auditWriter,
-                           TraceIds traceIds,
-                           SecurityContext securityContext) {
-        this.auditRepository = auditRepository;
+                           TraceIds traceIds) {
+        this.auditQueryService = auditQueryService;
         this.collectorState = collectorState;
-        this.auditWriter = auditWriter;
         this.traceIds = traceIds;
-        this.securityContext = securityContext;
     }
 
     @GetMapping("/events")
@@ -73,7 +49,6 @@ public class AuditController {
             @RequestParam(value = "page", defaultValue = "0") int page,
             @RequestParam(value = "size", defaultValue = "20") int size) {
 
-        String traceId = traceIds.current();
         Instant fromInstant;
         Instant to;
         try {
@@ -83,18 +58,10 @@ public class AuditController {
             return validationError("时间格式不合法，应为 ISO-8601（如 2026-11-21T05:54:00Z）");
         }
 
-        Instant maxTo = fromInstant.plus(MAX_SPAN_DAYS, ChronoUnit.DAYS);
-        if (to != null && to.isAfter(maxTo)) {
-            to = maxTo;
-        }
+        AuditQueryService.AuditEventPage data =
+                auditQueryService.list(fromInstant, to, actor, actions, outcomes, page, size);
 
-        String fromNorm = fromInstant.toString();
-        List<AuditEventView> items = auditRepository
-                .findByCriteria(fromNorm, to, actor, actions, outcomes, page, size)
-                .stream().map(AuditEventView::from).toList();
-        int total = auditRepository.countByCriteria(fromNorm, to, actor, actions, outcomes);
-
-        List<Map<String, Object>> sanitizedItems = items.stream()
+        List<Map<String, Object>> sanitizedItems = data.rows().stream()
                 .map(e -> {
                     Map<String, Object> detail = sanitize(e.detail());
                     Map<String, Object> item = new LinkedHashMap<>();
@@ -116,7 +83,7 @@ public class AuditController {
 
         Map<String, Object> response = new LinkedHashMap<>();
         response.put("items", sanitizedItems);
-        response.put("total", total);
+        response.put("total", data.total());
         response.put("page", page);
         response.put("size", size);
         response.put("eventsCollected", collectorState.isEventsCollected());
@@ -152,22 +119,14 @@ public class AuditController {
             return;
         }
 
-        Instant maxTo = fromInstant.plus(MAX_SPAN_DAYS, ChronoUnit.DAYS);
-        if (to != null && to.isAfter(maxTo)) {
-            to = maxTo;
-        }
-
-        String fromNorm = fromInstant.toString();
-        int count = auditRepository.countForExportLimit(fromNorm, to, actor, actions, outcomes);
-        if (count > MAX_EXPORT_ROWS) {
+        List<AuditEventRow> items;
+        try {
+            items = auditQueryService.exportRows(fromInstant, to, actor, actions, outcomes);
+        } catch (AuditQueryService.ExportTooLargeException e) {
             writeJsonError(response, HttpStatus.UNPROCESSABLE_ENTITY, "EXPORT_TOO_LARGE",
-                    "导出行数超过 " + MAX_EXPORT_ROWS + " 限制", traceId);
+                    "导出行数超过 " + e.limit() + " 限制", traceId);
             return;
         }
-
-        List<AuditEventView> items = auditRepository
-                .findByCriteria(fromNorm, to, actor, actions, outcomes, 0, Integer.MAX_VALUE)
-                .stream().map(AuditEventView::from).toList();
 
         response.setStatus(HttpStatus.OK.value());
         response.setContentType("text/csv; charset=utf-8");
@@ -180,12 +139,9 @@ public class AuditController {
         response.getOutputStream().write(new byte[]{(byte) 0xEF, (byte) 0xBB, (byte) 0xBF});
 
         PrintWriter writer = new PrintWriter(response.getOutputStream(), true, StandardCharsets.UTF_8);
-
         writer.println("发生时间,操作人,操作人类型,动作,对象类型,对象,结果,来源,客户端网段,详情摘要");
 
-        int countWritten = 0;
-        for (AuditEventView e : items) {
-            if (countWritten >= MAX_EXPORT_ROWS) break;
+        for (AuditEventRow e : items) {
             writer.println(escapeCsv(e.occurredAt().toString()) + ","
                     + escapeCsv(e.actor()) + ","
                     + escapeCsv(e.actorType()) + ","
@@ -196,7 +152,6 @@ public class AuditController {
                     + escapeCsv(e.source()) + ","
                     + escapeCsv(e.clientNet() != null ? e.clientNet() : "") + ","
                     + escapeCsv(detailToSummary(e.detail())));
-            countWritten++;
         }
         writer.flush();
     }
