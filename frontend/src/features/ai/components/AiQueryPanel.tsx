@@ -115,7 +115,7 @@ export function AiQueryPanel({ accessToken }: AiQueryPanelProps) {
                 <dd>
                   {mutation.data.filter.severities.length > 0
                     ? mutation.data.filter.severities.join("、")
-                    : "—"}
+                    : "全部（不限）"}
                 </dd>
               </div>
               <div className="detail-field">
@@ -123,16 +123,16 @@ export function AiQueryPanel({ accessToken }: AiQueryPanelProps) {
                 <dd>
                   {mutation.data.filter.sources.length > 0
                     ? mutation.data.filter.sources.join("、")
-                    : "—"}
+                    : "全部（不限）"}
                 </dd>
               </div>
               <div className="detail-field">
                 <dt>关键词 keyword</dt>
-                <dd>{mutation.data.filter.keyword ?? "—"}</dd>
+                <dd>{mutation.data.filter.keyword ?? "不限"}</dd>
               </div>
               <div className="detail-field">
                 <dt>处理人 clearedBy</dt>
-                <dd>{mutation.data.filter.clearedBy ?? "—"}</dd>
+                <dd>{mutation.data.filter.clearedBy ?? "不限"}</dd>
               </div>
               <div className="detail-field">
                 <dt>起 from（本地 / UTC）</dt>
@@ -147,6 +147,9 @@ export function AiQueryPanel({ accessToken }: AiQueryPanelProps) {
               <summary>filter JSON（对照 / 复制用于调提示词）</summary>
               <pre className="ai-filter-json">{JSON.stringify(mutation.data.filter, null, 2)}</pre>
             </details>
+            <p className="section-caption">
+              说明：级别/来源为空数组、关键词/处理人为空，表示该维度不限制（查询全部）。
+            </p>
           </div>
 
           <p className="section-caption">
