@@ -7,10 +7,12 @@ interface AiQueryPanelProps {
   accessToken: string | null;
 }
 
+// 只放告警域示例：AI 查询只读告警(alerts_active)，不含登录/审计事件，
+// 因此不要给出“登录失败/登出/越权”这类审计域提示（必然为空）。
 const EXAMPLES = [
   "昨天下午有没有支付相关的严重告警",
-  "最近7天登录失败",
-  "数据库超时的高级别告警",
+  "最近7天的高级别告警",
+  "数据库超时相关的告警",
 ];
 
 /** 时间入参显示为「本地时间（UTC 原值）」，便于对照提示词里模型产出的 UTC。 */
@@ -44,6 +46,7 @@ export function AiQueryPanel({ accessToken }: AiQueryPanelProps) {
           </h2>
           <p className="section-caption">
             用一句话描述要查的告警，AI 会转换为受控筛选条件（只读，不会修改任何数据）。
+            仅查询当前活动告警，不包含登录/登出/越权等审计记录（审计请用「审计时间线」页）。
           </p>
         </div>
       </div>
