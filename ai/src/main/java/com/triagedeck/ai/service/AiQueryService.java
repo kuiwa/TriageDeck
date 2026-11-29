@@ -1,6 +1,7 @@
 package com.triagedeck.ai.service;
 
 import com.triagedeck.ai.AiGateway;
+import com.triagedeck.ai.RelativeTimeResolver;
 import com.triagedeck.ai.api.AiFilter;
 import com.triagedeck.ai.api.AiQueryItem;
 import com.triagedeck.ai.api.AiQueryRequest;
@@ -11,11 +12,15 @@ import com.triagedeck.alert.api.AlertPageView;
 import com.triagedeck.alert.api.AlertView;
 import com.triagedeck.alert.api.port.AlertReadPort;
 import com.triagedeck.platform.trace.TraceIds;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.time.ZonedDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
@@ -38,13 +43,22 @@ public class AiQueryService {
     private final AlertReadPort alertReadPort;
     private final TraceIds traceIds;
     private final AiGateway aiGateway;
+    private final ZoneId businessZone;
 
     public AiQueryService(AlertReadPort alertReadPort,
                           TraceIds traceIds,
-                          AiGateway aiGateway) {
+                          AiGateway aiGateway,
+                          @Value("${app.business-zone:Asia/Shanghai}") String businessZone) {
         this.alertReadPort = alertReadPort;
         this.traceIds = traceIds;
         this.aiGateway = aiGateway;
+        ZoneId zone;
+        try {
+            zone = ZoneId.of(businessZone == null || businessZone.isBlank() ? "Asia/Shanghai" : businessZone.trim());
+        } catch (Exception e) {
+            zone = ZoneOffset.UTC;
+        }
+        this.businessZone = zone;
     }
 
     @Transactional(readOnly = true)
@@ -61,11 +75,22 @@ public class AiQueryService {
         String filterJson = modelJson.orElseGet(() -> toJson(parseQuestionToFilter(question)));
 
         QueryFilterMapper.Result<AlertFilter> result = QueryFilterMapper.map(filterJson);
-        if (result.isParseError || result.value == null) {
+
+        // 服务端相对时间兜底：覆盖/补全模型对“今天/昨天/前天/最近N天”漏抽或算错的 from/to
+        Optional<RelativeTimeResolver.Range> relative =
+                RelativeTimeResolver.resolve(question, businessZone, ZonedDateTime.now(businessZone));
+
+        AlertFilter filter;
+        if (result.value != null) {
+            filter = overrideRelativeTime(result.value, relative);
+        } else if (relative.isPresent()) {
+            // 模型没给出可用条件，但问题里有相对时间 → 用确定性时间范围兜底
+            RelativeTimeResolver.Range r = relative.get();
+            filter = new AlertFilter(null, null, null, r.from(), r.to());
+        } else {
             throw new AiQueryParseException(result.droppedFields, traceIds.current());
         }
 
-        AlertFilter filter = result.value;
         AlertPageView page = alertReadPort.findAll(filter, 0, limit);
 
         List<String> severities = new ArrayList<>();
@@ -97,6 +122,28 @@ public class AiQueryService {
     private int clampLimit(Integer limit) {
         if (limit == null) return DEFAULT_LIMIT;
         return Math.max(1, Math.min(limit, MAX_LIMIT));
+    }
+
+    /**
+     * 用服务端确定性相对时间覆盖/补全模型给出的 from/to：
+     * - “今天/昨天/前天”：若模型的 from/to 本地日期都等于目标日期，则保留模型结果（尊重“下午/上午”等时段细分）；
+     *   否则覆盖为目标日期整天。
+     * - “最近N天”：稳定覆盖为 [现在-N天, 现在]。
+     */
+    private AlertFilter overrideRelativeTime(AlertFilter base, Optional<RelativeTimeResolver.Range> relative) {
+        if (relative.isEmpty()) {
+            return base;
+        }
+        RelativeTimeResolver.Range r = relative.get();
+        if (r.dayScoped()) {
+            boolean modelMatchesDay = base.occurredAtFrom() != null && base.occurredAtTo() != null
+                    && LocalDate.ofInstant(base.occurredAtFrom(), businessZone).equals(r.day())
+                    && LocalDate.ofInstant(base.occurredAtTo(), businessZone).equals(r.day());
+            if (modelMatchesDay) {
+                return base;
+            }
+        }
+        return new AlertFilter(base.severity(), base.source(), base.keyword(), r.from(), r.to());
     }
 
     private Map<String, Object> parseQuestionToFilter(String question) {
