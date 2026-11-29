@@ -14,6 +14,7 @@ dependencies {
     implementation(libs.jcasbin)
     implementation(project(":platform"))
     testImplementation(libs.spring.boot.test)
+    testImplementation(libs.archunit)
     testRuntimeOnly(libs.junit.platform.launcher)
 }
 

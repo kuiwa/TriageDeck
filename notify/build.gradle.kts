@@ -13,6 +13,7 @@ dependencies {
     implementation(libs.spring.kafka)
     implementation(project(":platform"))
     testImplementation(libs.spring.boot.test)
+    testImplementation(libs.archunit)
     testRuntimeOnly(libs.postgresql)
     testRuntimeOnly(libs.junit.platform.launcher)
 }

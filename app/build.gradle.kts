@@ -1,4 +1,5 @@
 import org.springframework.boot.gradle.tasks.bundling.BootJar
+import org.gradle.api.tasks.testing.Test
 
 plugins {
     id("org.springframework.boot")
@@ -29,6 +30,11 @@ dependencies {
     implementation(project(":ai"))
     implementation(project(":notify"))
     testImplementation(libs.spring.boot.test)
+    testImplementation(libs.archunit)
+}
+
+tasks.withType<Test>().configureEach {
+    useJUnitPlatform()
 }
 
 tasks.named<BootJar>("bootJar") {
