@@ -14,6 +14,19 @@ if ! docker info >/dev/null 2>&1; then
   exit 1
 fi
 
+# ---------- Docker 运行时探测（用于给出正确的内存扩容提示） ----------
+DOCKER_CONTEXT_NAME="$(docker context show 2>/dev/null || echo default)"
+
+print_memory_hint() {
+  if [[ "$DOCKER_CONTEXT_NAME" == colima* ]]; then
+    echo "      Colima（当前 context: ${DOCKER_CONTEXT_NAME}）:"
+    echo "        colima stop && colima start --memory 8 --cpu 4"
+    echo "        （等价于改 ~/.colima/default/colima.yaml 的 memory/cpu 后 colima restart）"
+  else
+    echo "      Docker Desktop: Settings → Resources → Memory（调大后 Apply & Restart）"
+  fi
+}
+
 ALL_SERVICES=(postgres kafka keycloak app)
 
 echo "========================================"
@@ -118,7 +131,7 @@ if [[ "$MEM_BYTES" =~ ^[0-9]+$ ]] && [[ "$MEM_BYTES" -lt 4294967296 ]]; then
   echo ""
   echo "WARN: Docker 可用内存约 $((MEM_BYTES / 1024 / 1024))MB；postgres+kafka+keycloak+app 建议 ≥6GB。"
   echo "      内存不足时 kafka 会被 OOMKill（ExitCode 137），app 随后报 'No resolvable bootstrap urls'。"
-  echo "      调整方式: Docker Desktop → Settings → Resources → Memory。"
+  print_memory_hint
 fi
 
 echo ""
@@ -223,7 +236,8 @@ if [[ "$UP_RC" -ne 0 ]]; then
       echo "--- $svc: state=$state exit=$code oom=$oom health=$health"
       docker compose logs --no-color --tail 20 "$svc" 2>/dev/null | sed 's/^/    /' || true
       if [[ "$oom" == "true" || "$code" == "137" ]]; then
-        echo "    >>> 该容器被 OOMKill：Docker Desktop 内存不足，建议调到 ≥6GB 后重试。"
+        echo "    >>> 该容器被 OOMKill：Docker VM 内存不足，建议调到 ≥6GB 后重试。"
+        print_memory_hint
       fi
     fi
   done
