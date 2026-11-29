@@ -31,7 +31,7 @@ public class AlertDetailController {
     public ResponseEntity<Object> detail(@PathVariable UUID id) {
         var found = detailService.findDetail(id);
         if (found.isPresent()) {
-            return ResponseEntity.ok(found.get());
+            return ResponseEntity.ok(AlertDetailView.from(found.get()));
         }
         return ResponseEntity.status(HttpStatus.NOT_FOUND)
                 .body(new AlertApiError("ALERT_NOT_FOUND", "告警不存在", traceIds.current()));

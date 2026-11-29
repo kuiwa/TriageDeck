@@ -1,4 +1,4 @@
-package com.triagedeck.ai.api;
+package com.triagedeck.ai.domain;
 
 import java.util.List;
 

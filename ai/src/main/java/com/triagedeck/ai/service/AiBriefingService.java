@@ -1,8 +1,9 @@
-package com.triagedeck.ai;
+package com.triagedeck.ai.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.triagedeck.ai.api.Briefing;
-import com.triagedeck.ai.api.BriefingItem;
+import com.triagedeck.ai.AiGateway;
+import com.triagedeck.ai.domain.Briefing;
+import com.triagedeck.ai.domain.BriefingItem;
 import com.triagedeck.alert.api.AlertView;
 import com.triagedeck.alert.api.port.AlertReadPort;
 import org.springframework.stereotype.Service;

@@ -1,5 +1,7 @@
 package com.triagedeck.alert.api;
 
+import com.triagedeck.alert.domain.AlertDetail;
+import com.triagedeck.alert.domain.MergeFields;
 import com.triagedeck.alert.domain.Severity;
 import java.time.Instant;
 import java.util.List;
@@ -28,122 +30,24 @@ public record AlertDetailView(
         List<AlertEventView> events,
         ClearedInfo cleared // null when still active
 ) {
-    public static Builder builder() {
-        return new Builder();
-    }
 
-    public static final class Builder {
-        private UUID id;
-        private String status;
-        private Severity severity;
-        private String source;
-        private String type;
-        private String resourceId;
-        private String eventCode;
-        private String message;
-        private Instant firstSeenAt;
-        private Instant lastSeenAt;
-        private long occurrenceCount;
-        private String fingerprint;
-        private MergeFields mergeFields;
-        private String mergeRule;
-        private Object latestPayload;
-        private List<AlertEventView> events;
-        private ClearedInfo cleared;
-
-        private Builder() {
-        }
-
-        public Builder id(UUID id) {
-            this.id = id;
-            return this;
-        }
-
-        public Builder status(String status) {
-            this.status = status;
-            return this;
-        }
-
-        public Builder severity(Severity severity) {
-            this.severity = severity;
-            return this;
-        }
-
-        public Builder source(String source) {
-            this.source = source;
-            return this;
-        }
-
-        public Builder type(String type) {
-            this.type = type;
-            return this;
-        }
-
-        public Builder resourceId(String resourceId) {
-            this.resourceId = resourceId;
-            return this;
-        }
-
-        public Builder eventCode(String eventCode) {
-            this.eventCode = eventCode;
-            return this;
-        }
-
-        public Builder message(String message) {
-            this.message = message;
-            return this;
-        }
-
-        public Builder firstSeenAt(Instant firstSeenAt) {
-            this.firstSeenAt = firstSeenAt;
-            return this;
-        }
-
-        public Builder lastSeenAt(Instant lastSeenAt) {
-            this.lastSeenAt = lastSeenAt;
-            return this;
-        }
-
-        public Builder occurrenceCount(long occurrenceCount) {
-            this.occurrenceCount = occurrenceCount;
-            return this;
-        }
-
-        public Builder fingerprint(String fingerprint) {
-            this.fingerprint = fingerprint;
-            return this;
-        }
-
-        public Builder mergeFields(MergeFields mergeFields) {
-            this.mergeFields = mergeFields;
-            return this;
-        }
-
-        public Builder mergeRule(String mergeRule) {
-            this.mergeRule = mergeRule;
-            return this;
-        }
-
-        public Builder latestPayload(Object latestPayload) {
-            this.latestPayload = latestPayload;
-            return this;
-        }
-
-        public Builder events(List<AlertEventView> events) {
-            this.events = events;
-            return this;
-        }
-
-        public Builder cleared(ClearedInfo cleared) {
-            this.cleared = cleared;
-            return this;
-        }
-
-        public AlertDetailView build() {
-            return new AlertDetailView(
-                    id, status, severity, source, type, resourceId, eventCode, message,
-                    firstSeenAt, lastSeenAt, occurrenceCount, fingerprint,
-                    mergeFields, mergeRule, latestPayload, events, cleared);
-        }
+    /** domain 详情 → 对外视图。 */
+    public static AlertDetailView from(AlertDetail detail) {
+        List<AlertEventView> events = detail.events() == null
+                ? List.of()
+                : detail.events().stream().map(AlertEventView::from).toList();
+        ClearedInfo cleared = detail.cleared() == null
+                ? null
+                : new ClearedInfo(
+                        detail.cleared().clearedAt(),
+                        detail.cleared().clearedBy(),
+                        detail.cleared().clearedReason(),
+                        detail.cleared().clearMode());
+        return new AlertDetailView(
+                detail.id(), detail.status(), detail.severity(), detail.source(), detail.type(),
+                detail.resourceId(), detail.eventCode(), detail.message(),
+                detail.firstSeenAt(), detail.lastSeenAt(), detail.occurrenceCount(),
+                detail.fingerprint(), detail.mergeFields(), detail.mergeRule(),
+                detail.latestPayload(), events, cleared);
     }
 }
