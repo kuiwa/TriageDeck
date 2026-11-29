@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { useAiQuery } from "../hooks/useAiQuery";
 import { severityClass } from "../../../shared/severity";
+import { formatLocalDateTime } from "../../../shared/datetime";
 
 interface AiQueryPanelProps {
   accessToken: string | null;
@@ -11,6 +12,13 @@ const EXAMPLES = [
   "最近7天登录失败",
   "数据库超时的高级别告警",
 ];
+
+/** 时间入参显示为「本地时间（UTC 原值）」，便于对照提示词里模型产出的 UTC。 */
+function describeRangeUtcLocal(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  const local = formatLocalDateTime(iso);
+  return local === "—" || local === iso ? iso : `${local}（UTC ${iso}）`;
+}
 
 export function AiQueryPanel({ accessToken }: AiQueryPanelProps) {
   const [question, setQuestion] = useState("");
@@ -90,15 +98,20 @@ export function AiQueryPanel({ accessToken }: AiQueryPanelProps) {
             </div>
           )}
 
-          <details className="ai-filter-details">
-            <summary>查看实际使用的筛选条件</summary>
+          <div className="ai-filter-panel" aria-label="本次实际使用的过滤条件">
+            <div className="ai-filter-panel-head">
+              <h3 className="detail-section-title">本次实际过滤条件</h3>
+              <span className="section-caption">
+                问题：<span className="cell-mono">{mutation.variables?.question ?? "—"}</span>
+              </span>
+            </div>
             <div className="detail-grid">
               <div className="detail-field">
-                <dt>范围</dt>
+                <dt>范围 scope</dt>
                 <dd>{mutation.data.filter.scope ?? "—"}</dd>
               </div>
               <div className="detail-field">
-                <dt>级别</dt>
+                <dt>级别 severities</dt>
                 <dd>
                   {mutation.data.filter.severities.length > 0
                     ? mutation.data.filter.severities.join("、")
@@ -106,7 +119,7 @@ export function AiQueryPanel({ accessToken }: AiQueryPanelProps) {
                 </dd>
               </div>
               <div className="detail-field">
-                <dt>来源</dt>
+                <dt>来源 sources</dt>
                 <dd>
                   {mutation.data.filter.sources.length > 0
                     ? mutation.data.filter.sources.join("、")
@@ -114,19 +127,27 @@ export function AiQueryPanel({ accessToken }: AiQueryPanelProps) {
                 </dd>
               </div>
               <div className="detail-field">
-                <dt>关键词</dt>
+                <dt>关键词 keyword</dt>
                 <dd>{mutation.data.filter.keyword ?? "—"}</dd>
               </div>
               <div className="detail-field">
-                <dt>起</dt>
-                <dd className="cell-mono">{mutation.data.filter.from ?? "—"}</dd>
+                <dt>处理人 clearedBy</dt>
+                <dd>{mutation.data.filter.clearedBy ?? "—"}</dd>
               </div>
               <div className="detail-field">
-                <dt>止</dt>
-                <dd className="cell-mono">{mutation.data.filter.to ?? "—"}</dd>
+                <dt>起 from（本地 / UTC）</dt>
+                <dd className="cell-mono">{describeRangeUtcLocal(mutation.data.filter.from)}</dd>
+              </div>
+              <div className="detail-field">
+                <dt>止 to（本地 / UTC）</dt>
+                <dd className="cell-mono">{describeRangeUtcLocal(mutation.data.filter.to)}</dd>
               </div>
             </div>
-          </details>
+            <details className="ai-filter-json-details" open>
+              <summary>filter JSON（对照 / 复制用于调提示词）</summary>
+              <pre className="ai-filter-json">{JSON.stringify(mutation.data.filter, null, 2)}</pre>
+            </details>
+          </div>
 
           <p className="section-caption">
             共 {mutation.data.total} 条匹配，展示前 {mutation.data.items.length} 条。
@@ -167,7 +188,7 @@ export function AiQueryPanel({ accessToken }: AiQueryPanelProps) {
                       <td className="cell-mono">{item.type}</td>
                       <td className="cell-mono">{item.resourceId}</td>
                       <td className="cell-message">{item.message}</td>
-                      <td className="cell-mono">{item.lastSeenAt}</td>
+                      <td className="cell-mono">{formatLocalDateTime(item.lastSeenAt)}</td>
                       <td className="cell-mono">{item.occurrenceCount}</td>
                     </tr>
                   ))
