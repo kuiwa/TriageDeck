@@ -81,6 +81,46 @@ esac
 
 echo ""
 echo "已选择部署: ${SERVICES[*]}"
+
+# ---------- 依赖补齐：app 只选自己一定会起不来 ----------
+ORIGINAL_SERVICES=("${SERVICES[@]}")
+RUNNING_SERVICES="$(docker compose ps --status running --services 2>/dev/null || true)"
+
+if [[ " ${SERVICES[*]} " == *" app "* ]]; then
+  ADDED_DEPS=()
+  for dep in postgres kafka keycloak; do
+    if [[ " ${SERVICES[*]} " != *" $dep "* ]]; then
+      ADDED_DEPS+=("$dep")
+    fi
+  done
+  if [[ ${#ADDED_DEPS[@]} -gt 0 ]]; then
+    echo ""
+    echo "注意: app 的启动依赖（${ADDED_DEPS[*]}）未选中，已自动加入本次部署。"
+    SERVICES=("${ADDED_DEPS[@]}" "${SERVICES[@]}")
+  fi
+fi
+
+# kafka 没有持久卷：本次若（重）启动 kafka，4 个 topic 会丢，需要 kafka-init 重建
+NEED_KAFKA_INIT=0
+if [[ " ${SERVICES[*]} " == *" kafka "* ]] && ! grep -qx "kafka" <<<"$RUNNING_SERVICES"; then
+  NEED_KAFKA_INIT=1
+fi
+
+echo ""
+echo "本次实际部署: ${SERVICES[*]}"
+if [[ "$NEED_KAFKA_INIT" -eq 1 ]]; then
+  echo "  （kafka 将被启动/重建，随后自动执行 kafka-init 创建 topic）"
+fi
+
+# ---------- 资源预检：内存不足会让 kafka 被 OOMKill ----------
+MEM_BYTES="$(docker info --format '{{.MemTotal}}' 2>/dev/null || echo 0)"
+if [[ "$MEM_BYTES" =~ ^[0-9]+$ ]] && [[ "$MEM_BYTES" -lt 4294967296 ]]; then
+  echo ""
+  echo "WARN: Docker 可用内存约 $((MEM_BYTES / 1024 / 1024))MB；postgres+kafka+keycloak+app 建议 ≥6GB。"
+  echo "      内存不足时 kafka 会被 OOMKill（ExitCode 137），app 随后报 'No resolvable bootstrap urls'。"
+  echo "      调整方式: Docker Desktop → Settings → Resources → Memory。"
+fi
+
 echo ""
 
 # ---------- 第 2 步：是否停止已存在的 container ----------
@@ -115,9 +155,15 @@ for svc in "${SERVICES[@]}"; do
   SERVICE_ARGS+=("$svc")
 done
 
+# 只停用户显式选中的服务；自动补齐的依赖保持运行
+STOP_ARGS=()
+for svc in "${ORIGINAL_SERVICES[@]}"; do
+  STOP_ARGS+=("$svc")
+done
+
 if [[ "$STOP_EXISTING" -eq 1 ]]; then
-  echo "正在停止已存在的 container（仅选中的服务）: ${SERVICES[*]}"
-  docker compose stop "${SERVICE_ARGS[@]}" || true
+  echo "正在停止已存在的 container（仅显式选中的服务）: ${ORIGINAL_SERVICES[*]}"
+  docker compose stop "${STOP_ARGS[@]}" || true
 fi
 
 if [[ "$DO_BUILD" -eq 1 ]]; then
@@ -125,19 +171,69 @@ if [[ "$DO_BUILD" -eq 1 ]]; then
   docker compose build app
 fi
 
-# 仅启动/重建被选中的服务；--no-deps 避免连带拉起或重建未选中的依赖服务
-if [[ " ${SERVICES[*]} " == *" app "* ]]; then
-  RUNNING_SERVICES="$(docker compose ps --status running --services 2>/dev/null || true)"
-  for dep in postgres kafka keycloak; do
-    if ! grep -qx "$dep" <<<"$RUNNING_SERVICES"; then
-      echo "WARN: app 依赖 $dep 目前未运行。若希望一并启动，请选择“全部”或把 $dep 也加入本次选择。"
-    fi
+echo "正在启动 container: ${SERVICES[*]}"
+set +e
+# 依赖已在前面补齐，--no-deps 只用于避免 compose 连带处理未选中的服务
+docker compose up -d --wait --wait-timeout 420 --no-deps "${SERVICE_ARGS[@]}"
+UP_RC=$?
+set -e
+
+docker compose ps
+
+# kafka 是新建的 → 补建 topic（一次性任务，不参与 --wait）
+if [[ "$UP_RC" -eq 0 && "$NEED_KAFKA_INIT" -eq 1 ]]; then
+  echo ""
+  echo "正在创建 Kafka topic（kafka-init）..."
+  docker compose up -d --no-deps kafka-init >/dev/null 2>&1 || true
+  for _ in $(seq 1 36); do
+    INIT_CID="$(docker compose ps -a -q kafka-init 2>/dev/null | head -1)"
+    INIT_STATE="$(docker inspect -f '{{.State.Status}}' "$INIT_CID" 2>/dev/null || echo missing)"
+    [[ "$INIT_STATE" == "exited" || "$INIT_STATE" == "missing" ]] && break
+    sleep 5
   done
+  INIT_STATE_FINAL="$(docker inspect -f '{{.State.Status}}' "$INIT_CID" 2>/dev/null || echo missing)"
+  INIT_CODE="$(docker inspect -f '{{.State.ExitCode}}' "$INIT_CID" 2>/dev/null || echo 1)"
+  if [[ "$INIT_STATE_FINAL" == "exited" && "$INIT_CODE" == "0" ]]; then
+    echo "topic 创建完成。"
+  elif [[ "$INIT_STATE_FINAL" == "running" ]]; then
+    echo "WARN: kafka-init 仍在运行（工具 JVM 冷启动较慢）。创建是幂等的，稍后可用 ./scripts/create-kafka-topics.sh 复核。"
+  else
+    echo "WARN: kafka-init 未成功（state=$INIT_STATE_FINAL exit=$INIT_CODE）。可手动补建: ./scripts/create-kafka-topics.sh"
+  fi
 fi
 
-echo "正在启动 container（仅选中的服务）: ${SERVICES[*]}"
-docker compose up -d --wait --wait-timeout 240 --no-deps "${SERVICE_ARGS[@]}"
-docker compose ps
+if [[ "$UP_RC" -ne 0 ]]; then
+  echo ""
+  echo "========================================"
+  echo "  启动失败诊断 (exit $UP_RC)"
+  echo "========================================"
+  for svc in "${SERVICE_ARGS[@]}"; do
+    cid="$(docker compose ps -a -q "$svc" 2>/dev/null | head -1)"
+    [[ -z "$cid" ]] && continue
+    state="$(docker inspect -f '{{.State.Status}}' "$cid" 2>/dev/null || echo unknown)"
+    code="$(docker inspect -f '{{.State.ExitCode}}' "$cid" 2>/dev/null || echo '-')"
+    oom="$(docker inspect -f '{{.State.OOMKilled}}' "$cid" 2>/dev/null || echo false)"
+    health="$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}-{{end}}' "$cid" 2>/dev/null || echo -)"
+    # 一次性任务正常结束（如 kafka-init）不算失败
+    if [[ "$state" == "exited" && "$code" == "0" ]]; then
+      continue
+    fi
+    if [[ "$state" != "running" || "$health" == "unhealthy" ]]; then
+      echo ""
+      echo "--- $svc: state=$state exit=$code oom=$oom health=$health"
+      docker compose logs --no-color --tail 20 "$svc" 2>/dev/null | sed 's/^/    /' || true
+      if [[ "$oom" == "true" || "$code" == "137" ]]; then
+        echo "    >>> 该容器被 OOMKill：Docker Desktop 内存不足，建议调到 ≥6GB 后重试。"
+      fi
+    fi
+  done
+  echo ""
+  echo "常见原因："
+  echo "  1) Docker 内存不足 → kafka OOMKill(137) → app 报 'No resolvable bootstrap urls'。"
+  echo "  2) keycloak 首次启动需 60~120s；超过 --wait-timeout(420s) 未 healthy 会判失败。"
+  echo "  3) 端口占用：8080 / 8081 / 5432 / 19092（brew 的 kafka 用 9092，不冲突）。"
+  exit "$UP_RC"
+fi
 
 echo
 echo "TriageDeck is ready:"

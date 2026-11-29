@@ -116,6 +116,10 @@ curl -s localhost:8080/actuator/health   # {"status":"UP"}
 首次启动时：Flyway 自动建表；`kafka-init` 显式创建 4 个 topic；Keycloak 导入 `keycloak/realm-export.json`，其中演示密码与客户端密钥使用 `${KC_...}` 占位符，由 Keycloak 容器环境变量解析。
 
 > 也可以用交互式脚本：`./scripts/start-stack.sh`（可选只启动部分服务、是否重建 app）。
+>
+> - 选「仅 app」时会**自动补齐** `postgres / kafka / keycloak`；若 kafka 是本次新启动的，还会自动跑一次 `kafka-init` 建 topic。
+> - `docker compose up --wait` 失败时，脚本会列出未运行/不健康容器的 `state / exit / oom / health` 与最近 20 行日志，并给出常见原因（Docker 内存不足导致 kafka 被 OOMKill 时 `oom=true`、`exit=137`）。
+> - 四容器同时运行建议 Docker Desktop 内存 ≥6GB；不到 4GB 时脚本会先打 `WARN`。
 
 ### 5.2 本地开发（依赖用容器，后端/前端跑宿主机）
 
