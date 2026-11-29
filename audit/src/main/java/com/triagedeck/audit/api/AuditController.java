@@ -1,5 +1,7 @@
 package com.triagedeck.audit.api;
 
+import com.triagedeck.platform.error.ApiError;
+
 import com.triagedeck.audit.domain.AuditDetailSanitizer;
 import com.triagedeck.audit.service.CollectorState;
 import com.triagedeck.audit.repo.AuditRepository;
@@ -62,7 +64,7 @@ public class AuditController {
 
     @GetMapping("/events")
     @RequirePermission(obj = "audit", act = "read")
-    public ResponseEntity<Map<String, Object>> listEvents(
+    public ResponseEntity<Object> listEvents(
             @RequestParam("from") String from,
             @RequestParam(value = "to", required = false) String toStr,
             @RequestParam(value = "actor", required = false) String actor,
@@ -241,12 +243,9 @@ public class AuditController {
         }
     }
 
-    private ResponseEntity<Map<String, Object>> validationError(String message) {
-        Map<String, Object> error = new LinkedHashMap<>();
-        error.put("code", "VALIDATION_FAILED");
-        error.put("message", message);
-        error.put("traceId", traceIds.current());
-        return ResponseEntity.badRequest().body(error);
+    private ResponseEntity<Object> validationError(String message) {
+        return ResponseEntity.badRequest()
+                .body(new ApiError("VALIDATION_FAILED", message, traceIds.current()));
     }
 
     private void writeJsonError(HttpServletResponse response, HttpStatus status,
@@ -254,10 +253,7 @@ public class AuditController {
         response.setStatus(status.value());
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
         response.setCharacterEncoding(StandardCharsets.UTF_8.name());
-        Map<String, Object> error = new LinkedHashMap<>();
-        error.put("code", code);
-        error.put("message", message);
-        error.put("traceId", traceId);
-        new com.fasterxml.jackson.databind.ObjectMapper().writeValue(response.getWriter(), error);
+        new com.fasterxml.jackson.databind.ObjectMapper().writeValue(response.getWriter(),
+                new ApiError(code, message, traceId));
     }
 }

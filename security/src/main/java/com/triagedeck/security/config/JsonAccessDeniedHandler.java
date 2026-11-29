@@ -6,7 +6,7 @@ import java.util.UUID;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import com.triagedeck.platform.audit.AccessDeniedAuditPort;
-import com.triagedeck.security.api.ApiError;
+import com.triagedeck.platform.error.ApiError;
 import com.triagedeck.platform.trace.TraceIds;
 import com.triagedeck.security.auth.CurrentActor;
 import jakarta.servlet.http.HttpServletRequest;

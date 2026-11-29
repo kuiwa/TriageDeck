@@ -1,7 +1,7 @@
 package com.triagedeck.app.config;
 
 import com.triagedeck.platform.trace.TraceIds;
-import com.triagedeck.security.api.ApiError;
+import com.triagedeck.platform.error.ApiError;
 
 import org.springframework.boot.web.servlet.error.ErrorController;
 import org.springframework.http.HttpStatus;

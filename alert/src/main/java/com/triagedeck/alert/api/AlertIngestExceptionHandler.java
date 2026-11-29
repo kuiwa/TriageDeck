@@ -1,5 +1,7 @@
 package com.triagedeck.alert.api;
 
+import com.triagedeck.platform.error.ApiError;
+
 import java.util.UUID;
 
 import com.triagedeck.alert.domain.AlertIngestValidationException;
@@ -21,11 +23,11 @@ public class AlertIngestExceptionHandler {
         MethodArgumentNotValidException.class,
         HttpMessageNotReadableException.class
     })
-    public ResponseEntity<AlertApiError> handleValidationFailure(
+    public ResponseEntity<ApiError> handleValidationFailure(
             Exception exception,
             HttpServletRequest request) {
         return ResponseEntity.status(HttpStatus.BAD_REQUEST)
-                .body(new AlertApiError(
+                .body(new ApiError(
                         "VALIDATION_FAILED",
                         "告警请求不符合字段约束",
                         traceId(request)));

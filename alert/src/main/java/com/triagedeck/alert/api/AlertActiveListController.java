@@ -1,5 +1,7 @@
 package com.triagedeck.alert.api;
 
+import com.triagedeck.platform.error.ApiError;
+
 import com.triagedeck.alert.api.port.AlertReadPort;
 import com.triagedeck.alert.domain.Severity;
 import com.triagedeck.platform.security.RequirePermission;
@@ -50,10 +52,10 @@ public class AlertActiveListController {
                     IsoInput.toInstantOrNull(to));
         } catch (DateTimeParseException e) {
             return ResponseEntity.badRequest()
-                    .body(new AlertApiError("VALIDATION_FAILED", BAD_TIME_MESSAGE, traceIds.current()));
+                    .body(new ApiError("VALIDATION_FAILED", BAD_TIME_MESSAGE, traceIds.current()));
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest()
-                    .body(new AlertApiError("VALIDATION_FAILED",
+                    .body(new ApiError("VALIDATION_FAILED",
                             "severity 不合法，取值 CRITICAL/HIGH/MEDIUM/LOW/INFO", traceIds.current()));
         }
 
