@@ -27,25 +27,14 @@ public class AlertClearController {
             @RequestParam(required = false) String reason) {
 
         try {
-            return ResponseEntity.ok(clearService.clear(id, reason));
+            clearService.clear(id, reason);
+            return ResponseEntity.ok(new AlertClearResponse(true));
         } catch (AlertClearService.AlertAlreadyClearedException e) {
             return ResponseEntity.status(HttpStatus.CONFLICT)
                     .body(new AlertApiError("ALREADY_CLEARED", "告警已被清除", traceIds.current()));
         } catch (AlertClearService.AlertNotFoundException e) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND)
                     .body(new AlertApiError("ALERT_NOT_FOUND", "告警不存在", traceIds.current()));
-        }
-    }
-
-    public static class AlertClearResponse {
-        private final boolean success;
-
-        public AlertClearResponse(boolean success) {
-            this.success = success;
-        }
-
-        public boolean isSuccess() {
-            return success;
         }
     }
 }

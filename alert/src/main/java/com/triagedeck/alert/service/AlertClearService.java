@@ -1,6 +1,5 @@
 package com.triagedeck.alert.service;
 
-import com.triagedeck.alert.api.AlertClearController.AlertClearResponse;
 import com.triagedeck.alert.repo.AlertHistoryRepository;
 import com.triagedeck.alert.repo.AlertHistoryRepository.ClearedAlert;
 import com.triagedeck.platform.audit.Auditable;
@@ -30,7 +29,7 @@ public class AlertClearService {
 
     @Transactional
     @Auditable(action = "ALERT_CLEARED", targetType = "ALERT", targetIdParam = "id")
-    public AlertClearResponse clear(UUID id, String reason) {
+    public void clear(UUID id, String reason) {
         // Atomic move per LLD 02-alert §3.2: insert into history ... on conflict do nothing,
         // then delete from active. 0 rows moved means already cleared or never existed.
         String actor = securityContext.getCurrentUser();
@@ -54,8 +53,6 @@ public class AlertClearService {
                 cleared.occurrenceCount(),
                 cleared.clearedAt(),
                 actor != null && !actor.isBlank() ? actor : "SYSTEM"));
-
-        return new AlertClearResponse(true);
     }
 
     public static class AlertNotFoundException extends RuntimeException {
