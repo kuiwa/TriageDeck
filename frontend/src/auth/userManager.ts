@@ -3,9 +3,10 @@ import {
   UserManager,
   WebStorageStateStore
 } from "oidc-client-ts";
+import { keycloakBaseUrl } from "./runtimeConfig";
 
 export const userManager = new UserManager({
-  authority: `${import.meta.env.VITE_KEYCLOAK_URL ?? "http://localhost:8081"}/realms/triagedeck`,
+  authority: `${keycloakBaseUrl()}/realms/triagedeck`,
   client_id: "triagedeck-spa",
   redirect_uri: `${window.location.origin}/callback`,
   post_logout_redirect_uri: window.location.origin,

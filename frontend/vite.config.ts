@@ -1,21 +1,45 @@
-import { defineConfig } from "vite";
+import { defineConfig, loadEnv } from "vite";
+import type { Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 
-export default defineConfig({
-  plugins: [react()],
-  server: {
-    // Codespaces / 容器里必须监听 0.0.0.0，端口转发才能把请求接进来。
-    host: true,
-    // Vite 6 会拒绝 Host 不在白名单的请求（"Blocked request. This host is not allowed."）。
-    // 开发服务器只在容器内使用，这里放开 Host 校验，避免 *.app.github.dev 被 403。
-    // 注意：若直接打开 https://<codespace>-5173.app.github.dev，还需让 HMR 走 443，
-    // 否则 Vite 客户端会反复重连/整页重载；推荐统一用 http://localhost:5173 访问。
-    allowedHosts: true,
-    proxy: {
-      "/api": "http://localhost:8080"
+/**
+ * dev server 里模拟后端下发的 /runtime-config.js。
+ * 生产由 app 的 RuntimeConfigController 提供同一路径，前端因此不需要构建期注入端口。
+ */
+function runtimeConfigPlugin(keycloakUrl: string): Plugin {
+  const body = `window.__TD_CONFIG__ = ${JSON.stringify({ keycloakUrl })};\n`;
+  return {
+    name: "triagedeck-runtime-config",
+    configureServer(server) {
+      server.middlewares.use("/runtime-config.js", (_req, res) => {
+        res.setHeader("Content-Type", "application/javascript;charset=UTF-8");
+        res.setHeader("Cache-Control", "no-store");
+        res.end(body);
+      });
     }
-  },
-  build: {
-    outDir: "dist"
-  }
+  };
+}
+
+export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, process.cwd(), "");
+  const keycloakUrl = env.VITE_KEYCLOAK_URL || "http://localhost:8081";
+
+  return {
+    plugins: [react(), runtimeConfigPlugin(keycloakUrl)],
+    server: {
+      // Codespaces / 容器里必须监听 0.0.0.0，端口转发才能把请求接进来。
+      host: true,
+      // Vite 6 会拒绝 Host 不在白名单的请求（"Blocked request. This host is not allowed."）。
+      // 开发服务器只在容器内使用，这里放开 Host 校验，避免 *.app.github.dev 被 403。
+      // 注意：若直接打开 https://<codespace>-5173.app.github.dev，还需让 HMR 走 443，
+      // 否则 Vite 客户端会反复重连/整页重载；推荐统一用 http://localhost:5173 访问。
+      allowedHosts: true,
+      proxy: {
+        "/api": "http://localhost:8080"
+      }
+    },
+    build: {
+      outDir: "dist"
+    }
+  };
 });

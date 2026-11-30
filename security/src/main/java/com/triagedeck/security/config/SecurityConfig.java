@@ -37,6 +37,8 @@ public class SecurityConfig {
                         // 前端静态资源与 SPA 入口（docs/02-design.md §3：静态资源不鉴权）
                         .requestMatchers("/", "/index.html", "/assets/**", "/favicon.ico", "/callback")
                         .permitAll()
+                        // 前端运行期配置：登录前就要读，必须公开
+                        .requestMatchers("/runtime-config.js").permitAll()
                         .requestMatchers("/api/whoami", "/api/_perm/check").authenticated()
                         .requestMatchers("/api/alerts/**").authenticated()
                         .requestMatchers("/api/audit/**").authenticated()
