@@ -1,5 +1,10 @@
 package com.triagedeck.audit;
 
+import com.triagedeck.audit.config.AuditAopConfig;
+import com.triagedeck.audit.domain.AuditCommand;
+import com.triagedeck.audit.service.AuditableAuditAdvice;
+import com.triagedeck.audit.service.AuditWriter;
+
 import com.triagedeck.platform.audit.AuditAction;
 import com.triagedeck.platform.audit.Auditable;
 import com.triagedeck.platform.audit.Outcome;

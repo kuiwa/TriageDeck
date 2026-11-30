@@ -11,6 +11,7 @@ dependencies {
     implementation(libs.spring.boot.data.jpa)
     implementation(libs.spring.kafka)
     testImplementation(libs.spring.boot.test)
+    testImplementation(libs.archunit)
     testRuntimeOnly(libs.junit.platform.launcher)
 }
 

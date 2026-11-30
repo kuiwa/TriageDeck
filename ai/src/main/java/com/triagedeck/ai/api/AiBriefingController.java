@@ -1,6 +1,6 @@
 package com.triagedeck.ai.api;
 
-import com.triagedeck.ai.AiBriefingService;
+import com.triagedeck.ai.service.AiBriefingService;
 import com.triagedeck.alert.api.port.AlertReadPort;
 import com.triagedeck.platform.security.RequirePermission;
 import org.springframework.beans.factory.annotation.Value;

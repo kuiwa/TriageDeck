@@ -2,10 +2,6 @@ package com.triagedeck.ai.service;
 
 import com.triagedeck.ai.AiGateway;
 import com.triagedeck.ai.RelativeTimeResolver;
-import com.triagedeck.ai.api.AiFilter;
-import com.triagedeck.ai.api.AiQueryItem;
-import com.triagedeck.ai.api.AiQueryRequest;
-import com.triagedeck.ai.api.AiQueryResponse;
 import com.triagedeck.ai.mapper.QueryFilterMapper;
 import com.triagedeck.alert.api.AlertFilter;
 import com.triagedeck.alert.api.AlertPageView;
@@ -62,9 +58,8 @@ public class AiQueryService {
     }
 
     @Transactional(readOnly = true)
-    public AiQueryResponse query(AiQueryRequest request) {
-        String question = request.question();
-        int limit = clampLimit(request.limit());
+    public AiQueryResult query(String question, Integer limitParam) {
+        int limit = clampLimit(limitParam);
 
         if (!aiGateway.isEnabled()) {
             throw new AiQueryUnavailableException(traceIds.current());
@@ -97,26 +92,22 @@ public class AiQueryService {
         if (filter.severity() != null) severities.add(filter.severity().name());
         List<String> sources = filter.source() != null ? List.of(filter.source()) : List.of();
 
-        AiFilter aiFilter = new AiFilter(
-                "active",
-                filter.occurredAtFrom() != null ? filter.occurredAtFrom().toString() : null,
-                filter.occurredAtTo() != null ? filter.occurredAtTo().toString() : null,
-                severities, sources, filter.keyword(), null
-        );
-
-        List<AiQueryItem> items = new ArrayList<>();
-        for (AlertView alert : page.items()) {
-            items.add(AiQueryItem.from(alert));
-        }
-
         String explanation = degraded
                 ? "大模型未配置或调用失败，已回退关键词规则解析（结果可能不完整）。"
                 : "已由大模型解析为受控筛选条件（" + aiGateway.modelName() + "）。";
 
-        return new AiQueryResponse(
-                aiFilter, items, page.total(), page.page(), page.size(),
-                explanation, result.droppedFields
-        );
+        return new AiQueryResult(
+                filter.occurredAtFrom(),
+                filter.occurredAtTo(),
+                severities,
+                sources,
+                filter.keyword(),
+                page.items(),
+                page.total(),
+                page.page(),
+                page.size(),
+                explanation,
+                result.droppedFields);
     }
 
     private int clampLimit(Integer limit) {
@@ -213,6 +204,21 @@ public class AiQueryService {
         }
         sb.append("}");
         return sb.toString();
+    }
+
+    /** 查询结果（service 层输出）；AiQueryResponse 由 api 层组装。 */
+    public record AiQueryResult(
+            Instant from,
+            Instant to,
+            List<String> severities,
+            List<String> sources,
+            String keyword,
+            List<AlertView> items,
+            long total,
+            int page,
+            int size,
+            String explanation,
+            List<String> droppedFields) {
     }
 
     public static class AiQueryParseException extends RuntimeException {

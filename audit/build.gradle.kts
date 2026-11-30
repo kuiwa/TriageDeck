@@ -13,6 +13,7 @@ dependencies {
     implementation(project(":platform"))
     implementation(project(":security"))
     testImplementation(libs.spring.boot.test)
+    testImplementation(libs.archunit)
     testRuntimeOnly(libs.postgresql)
     testRuntimeOnly(libs.junit.platform.launcher)
 }

@@ -15,6 +15,7 @@ dependencies {
     implementation(project(":alert"))
     implementation(project(":audit"))
     testImplementation(libs.spring.boot.test)
+    testImplementation(libs.archunit)
     testRuntimeOnly(libs.postgresql)
     testRuntimeOnly(libs.junit.platform.launcher)
 }
