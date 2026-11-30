@@ -10,7 +10,7 @@ if [[ -z "${KEYCLOAK_CLIENT_SECRET:-}" && -f "${SCRIPT_DIR}/.env" ]]; then
     source "${SCRIPT_DIR}/.env"
     set +a
 fi
-KEYCLOAK_URL="${KEYCLOAK_URL:-http://localhost:8081}"
+KEYCLOAK_URL="${KEYCLOAK_URL:-http://localhost:${KEYCLOAK_HOST_PORT:-8081}}"
 REALM_NAME="triagedeck"
 CLIENT_ID="ingest-service"
 CLIENT_SECRET="${KEYCLOAK_CLIENT_SECRET:?请设置 KEYCLOAK_CLIENT_SECRET（ingest-service 客户端密钥，见 .env.example）}"

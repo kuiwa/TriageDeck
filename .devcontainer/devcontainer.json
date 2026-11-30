@@ -35,10 +35,11 @@
   "postStartCommand": "bash .devcontainer/persist-copilot.sh && bash scripts/setup-env.sh",
   "remoteUser": "vscode",
   // 前后端与 Keycloak 的端口都要转发，浏览器才能同时访问 5173/8080/8081。
-  "forwardPorts": [5173, 8080, 8081],
+  "forwardPorts": [5173, 8080, 8081, 8082],
   "portsAttributes": {
     "5173": { "label": "frontend (Vite)", "onAutoForward": "notify" },
     "8080": { "label": "backend (Spring Boot)", "onAutoForward": "notify" },
-    "8081": { "label": "keycloak", "onAutoForward": "notify" }
+    "8081": { "label": "keycloak", "onAutoForward": "notify" },
+    "8082": { "label": "keycloak (宿主 8081 被占用时)", "onAutoForward": "notify" }
   }
 }

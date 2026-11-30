@@ -87,7 +87,9 @@ services:
       # 不固定时 Keycloak 按请求 Host 动态生成 issuer，localhost:8081 与 127.0.0.1:8081
       # 会得到两个不同 issuer，前端一旦换域名访问，后端校验就 401 → 前端反复跳登录。
       # 如需用 Codespaces 转发域名访问 Keycloak，必须同时改这里与 realm 的 redirectUris。
-      KC_HOSTNAME: http://localhost:8081
+      # 宿主机 8081 被占用时（例如远程容器/VS Code 端口转发会改端口），
+      # 用 KEYCLOAK_HOST_PORT 指定实际对外端口，issuer 会自动跟着变。
+      KC_HOSTNAME: http://localhost:${KEYCLOAK_HOST_PORT:-8081}
       # 用 PostgreSQL 独立库 keycloak（库由 start-stack 幂等创建，见 scripts/start-stack.sh）
       # 不再使用 dev 模式内嵌 H2：H2 在容器可写层，异常终止会损坏 keycloakdb.mv.db
       KC_DB: postgres
@@ -106,7 +108,7 @@ services:
       postgres:
         condition: service_healthy
     ports:
-      - "8081:8080"
+      - "${KEYCLOAK_HOST_PORT:-8081}:8080"
     healthcheck:
       test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9000; printf 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3; IFS= read -r status <&3; [[ \"$$status\" == *\" 200 \"* ]]"]
       interval: 10s
@@ -134,7 +136,9 @@ services:
       DB_USERNAME: triagedeck
       DB_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required, see .env.example}
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
-      KEYCLOAK_ISSUER_URI: http://localhost:8081/realms/triagedeck
+      # issuer 必须与浏览器看到的 Keycloak 地址一致，否则前端拿到的 id/access token
+      # 里 iss 与后端校验用的 issuer 不匹配 → 401 循环
+      KEYCLOAK_ISSUER_URI: http://localhost:${KEYCLOAK_HOST_PORT:-8081}/realms/triagedeck
       KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/triagedeck/protocol/openid-connect/certs
       KC_COLLECTOR_SECRET: ${KC_COLLECTOR_SECRET:?KC_COLLECTOR_SECRET is required, see .env.example}
       KC_ADMIN_BASE_URL: ${KC_ADMIN_BASE_URL:-http://keycloak:8080}

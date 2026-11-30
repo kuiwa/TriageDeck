@@ -3,7 +3,7 @@ set -euo pipefail
 
 COUNT=${1:-5}
 BASE_URL="${BASE_URL:-http://localhost:8080}"
-KEYCLOAK_URL="${KEYCLOAK_URL:-http://localhost:8081}"
+KEYCLOAK_URL="${KEYCLOAK_URL:-http://localhost:${KEYCLOAK_HOST_PORT:-8081}}"
 KEYCLOAK_REALM="${KEYCLOAK_REALM:-triagedeck}"
 KEYCLOAK_CLIENT_ID="${KEYCLOAK_CLIENT_ID:-ingest-service}"
 KEYCLOAK_CLIENT_SECRET="${KEYCLOAK_CLIENT_SECRET:-}"

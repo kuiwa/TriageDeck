@@ -4,6 +4,14 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT"
 
+# docker compose 自己会读 .env；脚本里也要用 KEYCLOAK_HOST_PORT 做提示，先加载一次
+if [[ -f .env ]]; then
+  set -a
+  # shellcheck disable=SC1091
+  . ./.env
+  set +a
+fi
+
 if ! command -v docker >/dev/null 2>&1; then
   echo "ERROR: Docker CLI is required." >&2
   exit 1
@@ -353,4 +361,8 @@ fi
 echo
 echo "TriageDeck is ready:"
 echo "  App health: http://localhost:8080/actuator/health"
-echo "  Keycloak:   http://localhost:8081/"
+echo "  Keycloak:   http://localhost:${KEYCLOAK_HOST_PORT:-8081}/"
+if [[ "${KEYCLOAK_HOST_PORT:-8081}" != "8081" ]]; then
+  echo "  注意: Keycloak 对外端口是 ${KEYCLOAK_HOST_PORT}（宿主机 8081 被占用）。"
+  echo "        frontend/.env 的 VITE_KEYCLOAK_URL 必须也是 http://localhost:${KEYCLOAK_HOST_PORT}"
+fi
