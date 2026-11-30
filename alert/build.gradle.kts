@@ -12,6 +12,7 @@ dependencies {
     implementation(libs.spring.boot.validation)
     implementation(libs.spring.boot.data.jpa)
     implementation(libs.spring.kafka)
+    implementation(libs.spring.boot.data.redis)
     implementation(project(":platform"))
     testImplementation(libs.spring.boot.test)
     testImplementation(libs.testcontainers.postgresql)

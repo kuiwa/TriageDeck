@@ -1,6 +1,7 @@
 package com.triagedeck.alert.kafka;
 
 import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 
@@ -9,6 +10,7 @@ import org.springframework.stereotype.Component;
  * topic / 消费组全部来自配置，不硬编码 topic 名。
  */
 @Component
+@ConditionalOnProperty(name = "app.alert.ingress.mode", havingValue = "kafka", matchIfMissing = true)
 public class AlertIngestListener {
 
     private final AlertKafkaConsumerService consumerService;

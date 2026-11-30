@@ -16,6 +16,8 @@ services:
       - pgdata:/var/lib/postgresql/data
 
   kafka:
+    profiles:
+      - kafka
     image: apache/kafka:3.8.0
     environment:
       KAFKA_NODE_ID: 0
@@ -48,6 +50,8 @@ services:
       start_period: 90s
 
   kafka-init:
+    profiles:
+      - kafka
     image: apache/kafka:3.8.0
     depends_on:
       kafka:
@@ -65,7 +69,7 @@ services:
             fi
           done
           if [ "$$ok" -eq 1 ]; then
-            echo "topics ready:"
+            echo "topics ready:"·
             /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --list
             exit 0
           fi
@@ -111,6 +115,18 @@ services:
     volumes:
       - ./keycloak/realm-export.json:/opt/keycloak/data/import/realm-export.json:ro
 
+  redis:
+    profiles:
+      - redis
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
   app:
     build: .
     environment:
@@ -125,15 +141,16 @@ services:
       AI_BASE_URL: ${AI_BASE_URL:-}
       AI_API_KEY: ${AI_API_KEY:-}
       AI_MODEL: ${AI_MODEL:-gpt-4o-mini}
+      # 告警摄入入口模式：kafka（默认）| redis，通过环境变量切换，同一个镜像即可
+      APP_ALERT_INGRESS_MODE: ${APP_ALERT_INGRESS_MODE:-kafka}
+      # Redis 连接（仅 mode=redis 时生效；kafka 模式下可忽略）
+      SPRING_DATA_REDIS_HOST: ${SPRING_DATA_REDIS_HOST:-redis}
+      SPRING_DATA_REDIS_PORT: ${SPRING_DATA_REDIS_PORT:-6379}
     ports:
       - "8080:8080"
     depends_on:
       postgres:
         condition: service_healthy
-      kafka:
-        condition: service_healthy
-      kafka-init:
-        condition: service_completed_successfully
       keycloak:
         condition: service_healthy
     healthcheck:

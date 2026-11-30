@@ -77,6 +77,13 @@ app:
   security:
     test-endpoints: false
 
+  alert:
+    ingress:
+      mode: kafka
+    redis:
+      list-key: alert:ingested
+      dedupe-ttl: 300000
+
 logging:
   level:
     com.triagedeck: info

@@ -31,5 +31,6 @@ archunit = { group = "com.tngtech.archunit", name = "archunit-junit5", version.r
 testcontainers-postgresql = { group = "org.testcontainers", name = "postgresql", version = "1.20.3" }
 testcontainers-kafka = { group = "org.testcontainers", name = "kafka", version = "1.20.3" }
 testcontainers-keycloak = { group = "com.github.dasniko", name = "testcontainers-keycloak", version = "2.4.0" }
+spring-boot-data-redis = { group = "org.springframework.boot", name = "spring-boot-starter-data-redis", version = "3.5.0" }
 
 [bundles]
