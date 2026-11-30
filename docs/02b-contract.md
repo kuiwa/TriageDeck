@@ -79,6 +79,10 @@
 | `app.kafka.consumer.group.ingest` | `triagedeck-alert-ingest` | `alert.ingested` 消费组 |
 | `app.kafka.consumer.group.notify` | `triagedeck-notify` | `alert.cleared` 消费组 |
 | `app.security.test-endpoints` | `false` | `#12` 开关，prod 必须 false |
+| `app.alert.ingress.mode` | `kafka` | 告警摄入入口模式：`kafka` 或 `redis` |
+| `app.alert.redis.list-key` | `alert:ingested` | Redis 入口列名（仅 mode=redis 时生效） |
+| `app.alert.redis.dedupe-ttl` | `300000` | Redis 短期去重键 TTL，毫秒（仅 mode=redis 时生效） |
+| `spring.kafka.listener.auto-startup` | `true` | env `SPRING_KAFKA_LISTENER_AUTO_STARTUP`。`mode=redis` 或不启动任何队列时必须为 `false`：`notify` 的 `@KafkaListener` 不受 ingress.mode 约束，无 broker 时会在启动阶段报 `No resolvable bootstrap urls given in bootstrap.servers` 并退出 |
 
 ## 1. 枚举与字典
 

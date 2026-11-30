@@ -16,6 +16,8 @@ services:
       - pgdata:/var/lib/postgresql/data
 
   kafka:
+    profiles:
+      - kafka
     image: apache/kafka:3.8.0
     environment:
       KAFKA_NODE_ID: 0
@@ -48,6 +50,8 @@ services:
       start_period: 90s
 
   kafka-init:
+    profiles:
+      - kafka
     image: apache/kafka:3.8.0
     depends_on:
       kafka:
@@ -65,7 +69,7 @@ services:
             fi
           done
           if [ "$$ok" -eq 1 ]; then
-            echo "topics ready:"
+            echo "topics ready:"·
             /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --list
             exit 0
           fi
@@ -79,6 +83,13 @@ services:
     image: quay.io/keycloak/keycloak:26.0
     environment:
       KC_HEALTH_ENABLED: "true"
+      # 固定前端基址：JWT 的 iss 必须与 app 的 KEYCLOAK_ISSUER_URI 完全一致。
+      # 不固定时 Keycloak 按请求 Host 动态生成 issuer，localhost:8081 与 127.0.0.1:8081
+      # 会得到两个不同 issuer，前端一旦换域名访问，后端校验就 401 → 前端反复跳登录。
+      # 如需用 Codespaces 转发域名访问 Keycloak，必须同时改这里与 realm 的 redirectUris。
+      # 宿主机 8081 被占用时（例如远程容器/VS Code 端口转发会改端口），
+      # 用 KEYCLOAK_HOST_PORT 指定实际对外端口，issuer 会自动跟着变。
+      KC_HOSTNAME: http://localhost:${KEYCLOAK_HOST_PORT:-8081}
       # 用 PostgreSQL 独立库 keycloak（库由 start-stack 幂等创建，见 scripts/start-stack.sh）
       # 不再使用 dev 模式内嵌 H2：H2 在容器可写层，异常终止会损坏 keycloakdb.mv.db
       KC_DB: postgres
@@ -97,7 +108,7 @@ services:
       postgres:
         condition: service_healthy
     ports:
-      - "8081:8080"
+      - "${KEYCLOAK_HOST_PORT:-8081}:8080"
     healthcheck:
       test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9000; printf 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3; IFS= read -r status <&3; [[ \"$$status\" == *\" 200 \"* ]]"]
       interval: 10s
@@ -106,6 +117,18 @@ services:
     volumes:
       - ./keycloak/realm-export.json:/opt/keycloak/data/import/realm-export.json:ro
 
+  redis:
+    profiles:
+      - redis
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
   app:
     build: .
     environment:
@@ -113,22 +136,29 @@ services:
       DB_USERNAME: triagedeck
       DB_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required, see .env.example}
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
-      KEYCLOAK_ISSUER_URI: http://localhost:8081/realms/triagedeck
+      # issuer 必须与浏览器看到的 Keycloak 地址一致，否则前端拿到的 id/access token
+      # 里 iss 与后端校验用的 issuer 不匹配 → 401 循环
+      KEYCLOAK_ISSUER_URI: http://localhost:${KEYCLOAK_HOST_PORT:-8081}/realms/triagedeck
       KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/triagedeck/protocol/openid-connect/certs
       KC_COLLECTOR_SECRET: ${KC_COLLECTOR_SECRET:?KC_COLLECTOR_SECRET is required, see .env.example}
       KC_ADMIN_BASE_URL: ${KC_ADMIN_BASE_URL:-http://keycloak:8080}
       AI_BASE_URL: ${AI_BASE_URL:-}
       AI_API_KEY: ${AI_API_KEY:-}
       AI_MODEL: ${AI_MODEL:-gpt-4o-mini}
+      # 告警摄入入口模式：kafka（默认）| redis，通过环境变量切换，同一个镜像即可
+      APP_ALERT_INGRESS_MODE: ${APP_ALERT_INGRESS_MODE:-kafka}
+      # 非 Kafka 模式下必须关闭 Kafka 监听容器（scripts/start-stack.sh 会自动设置）。
+      # notify 模块的 @KafkaListener 不受 ingress.mode 约束，未启动 Kafka 时它仍会连
+      # kafka:9092，主机名解析失败 → app 启动即退出：'No resolvable bootstrap urls in bootstrap.servers'。
+      SPRING_KAFKA_LISTENER_AUTO_STARTUP: ${SPRING_KAFKA_LISTENER_AUTO_STARTUP:-true}
+      # Redis 连接（仅 mode=redis 时生效；kafka 模式下可忽略）
+      SPRING_DATA_REDIS_HOST: ${SPRING_DATA_REDIS_HOST:-redis}
+      SPRING_DATA_REDIS_PORT: ${SPRING_DATA_REDIS_PORT:-6379}
     ports:
       - "8080:8080"
     depends_on:
       postgres:
         condition: service_healthy
-      kafka:
-        condition: service_healthy
-      kafka-init:
-        condition: service_completed_successfully
       keycloak:
         condition: service_healthy
     healthcheck:

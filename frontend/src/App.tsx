@@ -29,7 +29,22 @@ import { useMockAlerts, useMockHistoryAlerts } from "./features/alerts/hooks/use
 
 let authenticationInitialization: Promise<User | null> | undefined;
 
-const PAGE_SIZE = 20;
+/**
+ * 同一页面生命周期内只发起一次登录跳转。
+ * 没有这层保护时，StrictMode 双次渲染、告警/身份接口同时 401 都会各自调用
+ * signinRedirect()，后一次跳转会取消前一次的 /auth 请求（DevTools 里 status 为空），
+ * 页面表现为「不停刷新」。
+ */
+let loginRedirectStarted = false;
+
+function redirectToLogin(): Promise<void> {
+  if (loginRedirectStarted) return Promise.resolve();
+  loginRedirectStarted = true;
+  return userManager.signinRedirect().catch((error: unknown) => {
+    loginRedirectStarted = false;
+    throw error;
+  });
+}
 
 function initializeAuthentication(): Promise<User | null> {
   authenticationInitialization ??= (async () => {
@@ -39,13 +54,15 @@ function initializeAuthentication(): Promise<User | null> {
     }
     const storedUser = await userManager.getUser();
     if (!storedUser || storedUser.expired) {
-      await userManager.signinRedirect();
+      await redirectToLogin();
       return null;
     }
     return storedUser;
   })();
   return authenticationInitialization;
 }
+
+const PAGE_SIZE = 20;
 
 export function App() {
   const isMockMode = import.meta.env.VITE_MOCK_MODE === "true";
@@ -110,7 +127,7 @@ export function App() {
   // token 失效且无法静默续签时，重定向到 Keycloak 重新登录
   useEffect(() => {
     if (alerts.isError && alerts.error?.message === "UNAUTHORIZED") {
-      void userManager.signinRedirect();
+      void redirectToLogin().catch(() => setAuthError(true));
     }
   }, [alerts.isError, alerts.error]);
 
@@ -175,6 +192,18 @@ export function App() {
     retry: false,
   });
 
+  // whoami 返回 401：清掉本地用户并重新登录。
+  // 必须放在 effect 里（原实现写在 render 中，每次渲染都会再发一次跳转 → 页面反复重载）。
+  const whoamiUnauthorized =
+    whoami.isError && whoami.error.message === "UNAUTHORIZED";
+  useEffect(() => {
+    if (!whoamiUnauthorized) return;
+    void userManager
+      .removeUser()
+      .then(() => redirectToLogin())
+      .catch(() => setAuthError(true));
+  }, [whoamiUnauthorized]);
+
   const canClear = whoami.data?.permissions.some(
     (p) => p.obj === "alert" && p.act === "clear",
   ) ?? false;
@@ -214,7 +243,9 @@ export function App() {
           <p className="state-description">无法完成身份验证，请重新登录。</p>
           <button
             className="button button-primary"
-            onClick={() => void userManager.signinRedirect()}
+            onClick={() =>
+              void redirectToLogin().catch(() => setAuthError(true))
+            }
           >
             重新登录
           </button>
@@ -236,9 +267,6 @@ export function App() {
   }
 
   if (whoami.isError) {
-    if (whoami.error.message === "UNAUTHORIZED") {
-      void userManager.removeUser().then(() => userManager.signinRedirect());
-    }
     return (
       <main className="auth-state" role="alert">
         <section className="state-card">

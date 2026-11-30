@@ -109,9 +109,17 @@ curl -s localhost:8080/actuator/health   # {"status":"UP"}
 | 地址 | 说明 |
 |---|---|
 | http://localhost:8080 | SPA（静态资源已打进 jar，由 app 提供） |
-| http://localhost:8081 | Keycloak（master 管理员 `admin`，密码见 `.env` 的 `KEYCLOAK_ADMIN_PASSWORD`） |
+| http://localhost:${KEYCLOAK_HOST_PORT:-8081} | Keycloak（master 管理员 `admin`，密码见 `.env` 的 `KEYCLOAK_ADMIN_PASSWORD`） |
 | localhost:5432 | PostgreSQL（`triagedeck/triagedeck`） |
 | localhost:19092 | Kafka 对外监听（容器内为 `kafka:9092`） |
+
+> Keycloak 默认发布在宿主机 `8081`。若该端口已被占用（远程容器 / VS Code 端口转发很常见），
+> compose 会把容器 8081 转发到你本机的其它端口（例如 `8082`），此时访问 `http://localhost:8081`
+> 会拿到浏览器级错误（无状态码、无错误体）。处理方式：
+> 在 `.env` 里设 `KEYCLOAK_HOST_PORT=8082`，把 `KEYCLOAK_ISSUER_URI` 改成
+> `http://localhost:8082/realms/triagedeck`，并在 `frontend/.env` 里把 `VITE_KEYCLOAK_URL`
+> 也设为 `http://localhost:8082`，然后 `docker compose up -d keycloak app` 重建。
+> `KC_HOSTNAME` 会随 `KEYCLOAK_HOST_PORT` 自动变化，realm 已内置 `8082` 的 redirectUris。
 
 首次启动时：Flyway 自动建表；`kafka-init` 显式创建 4 个 topic；Keycloak 导入 `keycloak/realm-export.json`，其中演示密码与客户端密钥使用 `${KC_...}` 占位符，由 Keycloak 容器环境变量解析。
 
@@ -152,6 +160,27 @@ set -a; source .env; set +a         # 本地 bootRun 读 DB_PASSWORD 等变量�
 - 前端默认 Keycloak 地址 `http://localhost:8081`，可用 `VITE_KEYCLOAK_URL` 覆盖。
 - 后端跑宿主机时 `KC_ADMIN_BASE_URL` 保持默认 `http://localhost:8081` 即可。
 
+#### Codespaces / 远程容器访问
+
+前后端在 Codespace 里、浏览器在本机时，有三个东西必须同时成立，否则会出现「页面不停刷新 + Keycloak 请求失败」：
+
+1. **只用 `http://localhost:5173` 访问，不要混用 `127.0.0.1`。**
+   Keycloak 固定在 `http://localhost:${KEYCLOAK_HOST_PORT:-8081}`（compose 里 `KC_HOSTNAME`），JWT 的 `iss` 也是这个值；
+   浏览器换成 `127.0.0.1` 会变成跨 site，cookie 与 issuer 都对不上，后端直接 401。
+   若本机 8081 已被占用导致 VS Code 把该端口转发成 8082，按上一节的 `KEYCLOAK_HOST_PORT` 流程统一改到 8082。
+2. **5173 / 8080 / 8081 三个端口都要转发。**
+   `.devcontainer/devcontainer.json` 已声明 `forwardPorts`（VS Code「PORTS」面板应能看到三个端口）。
+   命令行等价操作：
+   ```bash
+   gh codespace ports forward 5173:5173 8080:8080 8081:8081
+   ```
+   只转发 5173 时，浏览器请求 `localhost:8081/realms/...` 会连接失败，DevTools 里该请求的 Status 为空。
+3. **不要用 `https://<codespace>-5173.app.github.dev` / `-8081.app.github.dev` 直接登录。**
+   这类域名既没有登记进 realm 的 `redirectUris`，也会让 `iss` 变成该域名；后端只认 `localhost`。
+
+> 前端用 `vite.config.ts`（`server.host: true` + `allowedHosts: true`）是为了让转发 Host 不被 Vite 403。
+> 若确实要用 `*.app.github.dev` 打开 Vite 页面，还要给 `server.hmr` 指定 `clientPort: 443`，否则 HMR 客户端会反复整页重载。
+
 ### 5.3 静态演示模式（无需后端）
 
 ```bash
@@ -170,7 +199,8 @@ VITE_MOCK_MODE=true npm run build   # 产物 frontend/dist，可部署到任意�
 | `POSTGRES_PASSWORD` | 必填（示例 `change-me-db`） | Postgres 口令；app 的 `DB_PASSWORD` 复用它 |
 | `DB_USERNAME` | `triagedeck` | 数据库账号 |
 | `KAFKA_BOOTSTRAP_SERVERS` | `localhost:9092` | Kafka（容器内用 `kafka:9092`） |
-| `KEYCLOAK_ISSUER_URI` | `http://localhost:8081/realms/triagedeck` | JWT issuer 校验 |
+| `KEYCLOAK_ISSUER_URI` | `http://localhost:8081/realms/triagedeck` | JWT issuer 校验（须与浏览器看到的 Keycloak 地址一致） |
+| `KEYCLOAK_HOST_PORT` | `8081` | Keycloak 对外（宿主机）端口；`KC_HOSTNAME` 与 app 的 `KEYCLOAK_ISSUER_URI` 跟着它变 |
 | `KEYCLOAK_JWK_SET_URI` | 同上 + `/protocol/openid-connect/certs` | JWKS（容器内用 `keycloak:8080`） |
 | `KC_ADMIN_BASE_URL` | `http://localhost:8081` | 审计采集器访问 Keycloak Admin API（**容器内必须是 `http://keycloak:8080`**） |
 | `KC_COLLECTOR_SECRET` | 必填（示例 `change-me-collector`） | 采集器客户端密钥；同时作为 realm 导入占位符 `${KC_COLLECTOR_SECRET}` |

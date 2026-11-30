@@ -3,7 +3,11 @@
     "composite": true,
     "skipLibCheck": true,
     "module": "ESNext",
-    "moduleResolution": "Bundler"
+    "moduleResolution": "Bundler",
+    // 不要把 vite.config.ts 编译出的 vite.config.js 落到 frontend/ 根目录：
+    // Vite 解析配置时优先 vite.config.js，会永久屏蔽对 vite.config.ts 的修改。
+    "outDir": "./node_modules/.tmp/tsconfig-node",
+    "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.node.tsbuildinfo"
   },
   "include": ["vite.config.ts"]
 }
