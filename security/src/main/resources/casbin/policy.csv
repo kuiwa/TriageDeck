@@ -15,7 +15,6 @@ p, operator, ai, query
 p, operator, whoami, read
 p, viewer, alert, read
 p, viewer, audit, read
-p, viewer, ai, briefing
-p, viewer, ai, query
 p, viewer, whoami, read
 p, service, alert, ingest
+
