@@ -127,6 +127,10 @@ curl -s localhost:8080/actuator/health   # {"status":"UP"}
 >   `No resolvable bootstrap urls in bootstrap.servers`（不是配置错，是对端容器没起来）。
 > - Colima 若 `ARCH=x86_64`（Apple Silicon 上靠 binfmt 模拟），容器内 JVM 编译会非常慢；
 >   可接受重建容器的话，用 `colima delete && colima start --arch aarch64 --memory 4 --cpu 2` 会快很多（镜像需重新拉取）。
+> - Keycloak 是 dev 模式、使用**容器内 H2**（未挂卷）。若异常终止（OOMKill / 强杀 / Colima 停机）导致
+>   `File corrupted while reading record: /opt/keycloak/data/h2/keycloakdb.mv.db`，重建容器即可恢复：
+>   `docker compose rm -sf keycloak && docker compose up -d keycloak`
+>   （realm 会由 `--import-realm` 从 `keycloak/realm-export.json` 重新导入，不丢配置）。
 
 ### 5.2 本地开发（依赖用容器，后端/前端跑宿主机）
 

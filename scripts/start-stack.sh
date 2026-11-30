@@ -252,6 +252,15 @@ if [[ "$UP_RC" -ne 0 ]]; then
   echo "  1) Docker 内存不足 → kafka OOMKill(137) → app 报 'No resolvable bootstrap urls'。"
   echo "  2) keycloak 首次启动需 60~120s；超过 --wait-timeout(420s) 未 healthy 会判失败。"
   echo "  3) 端口占用：8080 / 8081 / 5432 / 19092（brew 的 kafka 用 9092，不冲突）。"
+
+  # keycloak dev 模式用容器内 H2：异常终止（OOM/强杀/VM 停机）可能损坏 keycloakdb.mv.db
+  if docker compose logs --no-color --tail 300 keycloak 2>/dev/null \
+       | grep -q "File corrupted while reading record"; then
+    echo ""
+    echo ">>> keycloak 的 H2 数据库文件损坏（dev 模式，数据在容器可写层，未挂卷）"
+    echo "    docker compose rm -sf keycloak && docker compose up -d keycloak"
+    echo "    realm 由 --import-realm 从 keycloak/realm-export.json 重新导入，不会丢配置。"
+  fi
   exit "$UP_RC"
 fi
 
