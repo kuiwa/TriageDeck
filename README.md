@@ -152,6 +152,26 @@ set -a; source .env; set +a         # 本地 bootRun 读 DB_PASSWORD 等变量�
 - 前端默认 Keycloak 地址 `http://localhost:8081`，可用 `VITE_KEYCLOAK_URL` 覆盖。
 - 后端跑宿主机时 `KC_ADMIN_BASE_URL` 保持默认 `http://localhost:8081` 即可。
 
+#### Codespaces / 远程容器访问
+
+前后端在 Codespace 里、浏览器在本机时，有三个东西必须同时成立，否则会出现「页面不停刷新 + Keycloak 请求失败」：
+
+1. **只用 `http://localhost:5173` 访问，不要混用 `127.0.0.1`。**
+   Keycloak 固定在 `http://localhost:8081`（compose 里 `KC_HOSTNAME`），JWT 的 `iss` 也是这个值；
+   浏览器换成 `127.0.0.1` 会变成跨 site，cookie 与 issuer 都对不上，后端直接 401。
+2. **5173 / 8080 / 8081 三个端口都要转发。**
+   `.devcontainer/devcontainer.json` 已声明 `forwardPorts`（VS Code「PORTS」面板应能看到三个端口）。
+   命令行等价操作：
+   ```bash
+   gh codespace ports forward 5173:5173 8080:8080 8081:8081
+   ```
+   只转发 5173 时，浏览器请求 `localhost:8081/realms/...` 会连接失败，DevTools 里该请求的 Status 为空。
+3. **不要用 `https://<codespace>-5173.app.github.dev` / `-8081.app.github.dev` 直接登录。**
+   这类域名既没有登记进 realm 的 `redirectUris`，也会让 `iss` 变成该域名；后端只认 `localhost`。
+
+> 前端用 `vite.config.ts`（`server.host: true` + `allowedHosts: true`）是为了让转发 Host 不被 Vite 403。
+> 若确实要用 `*.app.github.dev` 打开 Vite 页面，还要给 `server.hmr` 指定 `clientPort: 443`，否则 HMR 客户端会反复整页重载。
+
 ### 5.3 静态演示模式（无需后端）
 
 ```bash

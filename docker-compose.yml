@@ -79,6 +79,11 @@ services:
     image: quay.io/keycloak/keycloak:26.0
     environment:
       KC_HEALTH_ENABLED: "true"
+      # 固定前端基址：JWT 的 iss 必须与 app 的 KEYCLOAK_ISSUER_URI 完全一致。
+      # 不固定时 Keycloak 按请求 Host 动态生成 issuer，localhost:8081 与 127.0.0.1:8081
+      # 会得到两个不同 issuer，前端一旦换域名访问，后端校验就 401 → 前端反复跳登录。
+      # 如需用 Codespaces 转发域名访问 Keycloak，必须同时改这里与 realm 的 redirectUris。
+      KC_HOSTNAME: http://localhost:8081
       # 用 PostgreSQL 独立库 keycloak（库由 start-stack 幂等创建，见 scripts/start-stack.sh）
       # 不再使用 dev 模式内嵌 H2：H2 在容器可写层，异常终止会损坏 keycloakdb.mv.db
       KC_DB: postgres
