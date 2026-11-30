@@ -101,22 +101,36 @@ esac
 echo ""
 echo "已选择部署: ${SERVICES[*]}"
 
-# ---------- 依赖补齐：app 只选自己一定会起不来 ----------
+# ---------- 依赖补齐：缺依赖一定起不来 ----------
 ORIGINAL_SERVICES=("${SERVICES[@]}")
 RUNNING_SERVICES="$(docker compose ps --status running --services 2>/dev/null || true)"
 
-if [[ " ${SERVICES[*]} " == *" app "* ]]; then
-  ADDED_DEPS=()
-  for dep in postgres kafka keycloak; do
-    if [[ " ${SERVICES[*]} " != *" $dep "* ]]; then
-      ADDED_DEPS+=("$dep")
-    fi
+# service -> 必备依赖（与 docker-compose.yml 的 depends_on 保持一致）
+deps_of() {
+  case "$1" in
+    app)      echo "postgres kafka keycloak" ;;
+    keycloak) echo "postgres" ;;
+    *)        echo "" ;;
+  esac
+}
+
+ADDED_DEPS=()
+changed=1
+while [[ "$changed" -eq 1 ]]; do
+  changed=0
+  for svc in "${SERVICES[@]}"; do
+    for dep in $(deps_of "$svc"); do
+      if [[ " ${SERVICES[*]} " != *" $dep "* ]]; then
+        SERVICES+=("$dep")
+        ADDED_DEPS+=("$dep")
+        changed=1
+      fi
+    done
   done
-  if [[ ${#ADDED_DEPS[@]} -gt 0 ]]; then
-    echo ""
-    echo "注意: app 的启动依赖（${ADDED_DEPS[*]}）未选中，已自动加入本次部署。"
-    SERVICES=("${ADDED_DEPS[@]}" "${SERVICES[@]}")
-  fi
+done
+if [[ ${#ADDED_DEPS[@]} -gt 0 ]]; then
+  echo ""
+  echo "注意: 已自动补齐启动依赖: ${ADDED_DEPS[*]}"
 fi
 
 # kafka 没有持久卷：本次若（重）启动 kafka，4 个 topic 会丢，需要 kafka-init 重建
@@ -132,8 +146,10 @@ if [[ "$NEED_KAFKA_INIT" -eq 1 ]]; then
 fi
 
 # ---------- 资源预检：内存不足会让 kafka 被 OOMKill ----------
+# 阈值 3.5GiB：4GB 的 VM 实际可见约 3.8GiB，不应每次都报；2GB/3GB 会正常告警
+MIN_MEM_BYTES=3758096384
 MEM_BYTES="$(docker info --format '{{.MemTotal}}' 2>/dev/null || echo 0)"
-if [[ "$MEM_BYTES" =~ ^[0-9]+$ ]] && [[ "$MEM_BYTES" -lt 4294967296 ]]; then
+if [[ "$MEM_BYTES" =~ ^[0-9]+$ ]] && [[ "$MEM_BYTES" -lt "$MIN_MEM_BYTES" ]]; then
   echo ""
   echo "WARN: Docker 可用内存约 $((MEM_BYTES / 1024 / 1024))MB；postgres+kafka+keycloak+app 建议 ≥4GB（Docker Desktop ≥6GB）。"
   echo "      内存不足时 kafka 会被 OOMKill（ExitCode 137），app 随后报 'No resolvable bootstrap urls'。"
@@ -188,6 +204,20 @@ fi
 if [[ "$DO_BUILD" -eq 1 ]]; then
   echo "正在 build 后端 app 镜像..."
   docker compose build app
+fi
+
+# Keycloak 用 postgres 独立库：先确保 postgres 就绪，再幂等建库（新机器/清库后自动兜底）
+if [[ " ${SERVICES[*]} " == *" keycloak "* ]]; then
+  echo "正在确保 postgres 就绪（keycloak 依赖它）..."
+  docker compose up -d --wait --wait-timeout 120 --no-deps postgres >/dev/null 2>&1 || true
+  KC_DB_EXISTS="$(docker compose exec -T postgres psql -U triagedeck -d postgres -tAc \
+      "SELECT 1 FROM pg_database WHERE datname='keycloak'" 2>/dev/null | tr -d '[:space:]')"
+  if [[ "$KC_DB_EXISTS" != "1" ]]; then
+    echo "正在创建 Keycloak 数据库 keycloak..."
+    docker compose exec -T postgres psql -U triagedeck -d postgres \
+        -c "CREATE DATABASE keycloak OWNER triagedeck" >/dev/null 2>&1 \
+      || echo "WARN: 创建 keycloak 库失败，可手工执行: docker compose exec postgres psql -U triagedeck -c \"CREATE DATABASE keycloak\""
+  fi
 fi
 
 echo "正在启动 container: ${SERVICES[*]}"

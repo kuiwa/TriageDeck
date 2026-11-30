@@ -79,6 +79,12 @@ services:
     image: quay.io/keycloak/keycloak:26.0
     environment:
       KC_HEALTH_ENABLED: "true"
+      # 用 PostgreSQL 独立库 keycloak（库由 start-stack 幂等创建，见 scripts/start-stack.sh）
+      # 不再使用 dev 模式内嵌 H2：H2 在容器可写层，异常终止会损坏 keycloakdb.mv.db
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
+      KC_DB_USERNAME: triagedeck
+      KC_DB_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required, see .env.example}
       KEYCLOAK_ADMIN: admin
       KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?KEYCLOAK_ADMIN_PASSWORD is required, see .env.example}
       # realm 导入时的占位符（${VAR}）由此解析，避免把演示密码/密钥写进 realm-export.json
@@ -87,6 +93,9 @@ services:
       KC_DEMO_VIEWER_PASSWORD: ${KC_DEMO_VIEWER_PASSWORD:?KC_DEMO_VIEWER_PASSWORD is required, see .env.example}
       KC_COLLECTOR_SECRET: ${KC_COLLECTOR_SECRET:?KC_COLLECTOR_SECRET is required, see .env.example}
     command: ["start-dev", "--import-realm"]
+    depends_on:
+      postgres:
+        condition: service_healthy
     ports:
       - "8081:8080"
     healthcheck:

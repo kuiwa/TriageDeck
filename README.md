@@ -115,9 +115,17 @@ curl -s localhost:8080/actuator/health   # {"status":"UP"}
 
 首次启动时：Flyway 自动建表；`kafka-init` 显式创建 4 个 topic；Keycloak 导入 `keycloak/realm-export.json`，其中演示密码与客户端密钥使用 `${KC_...}` 占位符，由 Keycloak 容器环境变量解析。
 
+Keycloak 使用 **PostgreSQL 独立库 `keycloak`**（`KC_DB=postgres`，`KC_DB_URL=jdbc:postgresql://postgres:5432/keycloak`），不再使用 dev 模式内嵌 H2；
+该库由 `./scripts/start-stack.sh` 幂等创建，也可手工执行：
+
+```bash
+docker compose exec postgres psql -U triagedeck -d postgres -c "CREATE DATABASE keycloak OWNER triagedeck"
+```
+
 > 也可以用交互式脚本：`./scripts/start-stack.sh`（可选只启动部分服务、是否重建 app）。
 >
-> - 选「仅 app」时会**自动补齐** `postgres / kafka / keycloak`；若 kafka 是本次新启动的，还会自动跑一次 `kafka-init` 建 topic。
+> - 选「仅 app」时会**自动补齐** `postgres / kafka / keycloak`；选「仅 keycloak」会自动补齐 `postgres`（keycloak 现在依赖 postgres 库）；若 kafka 是本次新启动的，还会自动跑一次 `kafka-init` 建 topic。
+> - 启动 keycloak 前脚本会确保 `keycloak` 库存在（不存在则 `CREATE DATABASE`），新机器/清库后无需手工建库。
 > - `docker compose up --wait` 失败时，脚本会列出未运行/不健康容器的 `state / exit / oom / health` 与最近 20 行日志，并给出常见原因（Docker 内存不足导致 kafka 被 OOMKill 时 `oom=true`、`exit=137`）。
 > - 四容器同时运行建议：**Docker Desktop ≥6GB**；**macOS 本机 Colima 4GB（保守 3GB）、CPU 2**（该机器总共 8GB 内存）。
 >   不到 4GB 时脚本会先打 `WARN`，并同时给出两种运行时的扩容命令：
@@ -127,10 +135,8 @@ curl -s localhost:8080/actuator/health   # {"status":"UP"}
 >   `No resolvable bootstrap urls in bootstrap.servers`（不是配置错，是对端容器没起来）。
 > - Colima 若 `ARCH=x86_64`（Apple Silicon 上靠 binfmt 模拟），容器内 JVM 编译会非常慢；
 >   可接受重建容器的话，用 `colima delete && colima start --arch aarch64 --memory 4 --cpu 2` 会快很多（镜像需重新拉取）。
-> - Keycloak 是 dev 模式、使用**容器内 H2**（未挂卷）。若异常终止（OOMKill / 强杀 / Colima 停机）导致
->   `File corrupted while reading record: /opt/keycloak/data/h2/keycloakdb.mv.db`，重建容器即可恢复：
->   `docker compose rm -sf keycloak && docker compose up -d keycloak`
->   （realm 会由 `--import-realm` 从 `keycloak/realm-export.json` 重新导入，不丢配置）。
+> - 旧版本用的 dev 模式内嵌 H2 **已弃用**（现为 PostgreSQL `keycloak` 库）。从旧配置升级时，旧的 H2 数据在容器可写层，
+>   执行 `docker compose rm -sf keycloak && docker compose up -d keycloak` 重建即可（realm 会由 `--import-realm` 重新导入）。
 
 ### 5.2 本地开发（依赖用容器，后端/前端跑宿主机）
 
