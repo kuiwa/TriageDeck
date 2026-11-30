@@ -21,7 +21,8 @@ function runtimeConfigPlugin(keycloakUrl: string): Plugin {
 }
 
 export default defineConfig(({ mode }) => {
-  const env = loadEnv(mode, process.cwd(), "");
+  // 不依赖 @types/node：loadEnv 的 envDir 用相对路径即可（相对 vite.config.ts 所在目录）
+  const env = loadEnv(mode, ".", "");
   const keycloakUrl = env.VITE_KEYCLOAK_URL || "http://localhost:8081";
 
   return {

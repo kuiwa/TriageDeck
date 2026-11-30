@@ -26,8 +26,7 @@
         "saoudrizwan.claude-dev",
         "mechatroner.rainbow-csv",
         "github.vscode-github-actions",
-        "cweijan.vscode-postgresql-client2",
-        "cweijan.vscode-redis-client"
+        "cweijan.vscode-postgresql-client2"
       ]
     }
   },
