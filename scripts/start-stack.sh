@@ -71,10 +71,31 @@ case "$MODE_CHOICE" in
   *) echo "无效选项，默认使用 Kafka"; COMPOSE_PROFILE="kafka" ;;
 esac
 
+# 把入口模式真正传给 app 容器（compose 用 APP_ALERT_INGRESS_MODE 插值）。
+# 关键：非 Kafka 模式下必须同时关闭 Kafka 监听容器启动。
+# 原因：alert 的 AlertIngestListener 按 mode 条件装配，但 notify 的 NotificationListener 始终存在；
+# 未启动 Kafka 时它仍会去连 kafka:9092，主机名解析不到 → 启动阶段抛
+# "No resolvable bootstrap urls given in bootstrap.servers" 并让 app 退出(1)。
+if [[ "${COMPOSE_PROFILE}" == "redis" ]]; then
+  export APP_ALERT_INGRESS_MODE="redis"
+  export SPRING_KAFKA_LISTENER_AUTO_STARTUP="false"
+else
+  # kafka 模式启用监听；选项 3（不启动任何队列）只提供 HTTP 接口，同样关闭监听
+  export APP_ALERT_INGRESS_MODE="kafka"
+  if [[ "${COMPOSE_PROFILE}" == "kafka" ]]; then
+    export SPRING_KAFKA_LISTENER_AUTO_STARTUP="true"
+  else
+    export SPRING_KAFKA_LISTENER_AUTO_STARTUP="false"
+  fi
+fi
+
 if [[ -n "${COMPOSE_PROFILE}" ]]; then
   echo "已选择入口模式: ${COMPOSE_PROFILE}（将启用 docker compose --profile ${COMPOSE_PROFILE}）"
 else
-  echo "未启用任何队列 profile"
+  echo "未启用任何队列 profile（app 仅提供 HTTP 接口，Kafka 监听已关闭）"
+fi
+if [[ "${COMPOSE_PROFILE}" == "redis" ]]; then
+  echo "  注意: Redis 模式只接管 alert.ingested 入口；alert.cleared → notify 链路仍依赖 Kafka，本次不消费。"
 fi
 
 SERVICES=()
@@ -203,6 +224,7 @@ echo "========================================"
 echo "  部署配置确认"
 echo "========================================"
 echo "  服务: ${SERVICES[*]}"
+echo "  入口模式: ${APP_ALERT_INGRESS_MODE}（Kafka 监听 auto-startup=${SPRING_KAFKA_LISTENER_AUTO_STARTUP}）"
 echo "  停止已存在: $([[ "$STOP_EXISTING" -eq 1 ]] && echo "是" || echo "否")"
 echo "  build 后端: $([[ "$DO_BUILD" -eq 1 ]] && echo "是" || echo "否")"
 echo "========================================"
@@ -311,6 +333,11 @@ if [[ "$UP_RC" -ne 0 ]]; then
   echo "  1) Docker 内存不足 → kafka OOMKill(137) → app 报 'No resolvable bootstrap urls'。"
   echo "  2) keycloak 首次启动需 60~120s；超过 --wait-timeout(420s) 未 healthy 会判失败。"
   echo "  3) 端口占用：8080 / 8081 / 5432 / 19092（brew 的 kafka 用 9092，不冲突）。"
+  if [[ "${COMPOSE_PROFILE}" != "kafka" ]]; then
+    echo "  4) 当前为 ${APP_ALERT_INGRESS_MODE} 模式却仍报 Kafka 'No resolvable bootstrap urls'："
+    echo "     说明 app 容器没拿到 APP_ALERT_INGRESS_MODE / SPRING_KAFKA_LISTENER_AUTO_STARTUP。"
+    echo "     可在仓库根目录 export 后重跑本脚本，或用 docker compose config 检查插值结果。"
+  fi
 
   # keycloak dev 模式用容器内 H2：异常终止（OOM/强杀/VM 停机）可能损坏 keycloakdb.mv.db
   if docker compose logs --no-color --tail 300 keycloak 2>/dev/null \

@@ -147,9 +147,15 @@ public class RedisIngressChannel implements IngressChannel, AutoCloseable {
                 throw new IllegalArgumentException("非法 severity: " + severityStr);
             }
 
-            var payloadJson = (payloadNode != null && !payloadNode.isNull() && payloadNode.isObject())
-                    ? payloadNode
-                    : com.fasterxml.jackson.databind.node.NullNode.instance;
+            com.fasterxml.jackson.databind.JsonNode payloadJson;
+            if (payloadNode == null || payloadNode.isNull()) {
+                // 与 Kafka / HTTP 入口一致：缺省 payload 视为 null，由 service 落成 "{}"
+                payloadJson = null;
+            } else if (payloadNode.isObject()) {
+                payloadJson = payloadNode;
+            } else {
+                throw new IllegalArgumentException("payload 必须是 JSON 对象");
+            }
 
             return new AlertIngestCommand(
                     source,

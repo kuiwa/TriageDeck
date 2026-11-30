@@ -30,6 +30,12 @@ class RedisIngressChannelTest {
                     + "\"message\":\"device-1 metric 92%\",\"occurredAt\":\"2026-11-27T05:00:00Z\","
                     + "\"payload\":{\"metric\":92}}";
 
+    /** 与 Kafka/HTTP 入口一致：payload 字段可省略。 */
+    private static final String PAYLOAD_WITHOUT_PAYLOAD_OBJECT =
+            "{\"source\":\"device-simulator\",\"type\":\"threshold\",\"resourceId\":\"device-2\","
+                    + "\"severity\":\"HIGH\",\"message\":\"device-2 metric 80%\","
+                    + "\"occurredAt\":\"2026-11-27T05:00:00Z\"}";
+
     @Test
     void should_return_redis_type() {
         RedisIngressChannel channel = newChannel(true);
@@ -63,6 +69,20 @@ class RedisIngressChannelTest {
         assertThat(captor.getValue().resourceId()).isEqualTo("device-1");
         assertThat(captor.getValue().eventCode()).isEqualTo("CPU_HIGH");
         assertThat(captor.getValue().severity()).isEqualTo(Severity.CRITICAL);
+    }
+
+    @Test
+    void should_ingest_with_null_payload_when_payload_absent() {
+        var redisTemplate = mockRedisTemplate(false);
+        var ingestService = mock(AlertIngestService.class);
+        var channel = new RedisIngressChannel(redisTemplate, ingestService, "alert:ingested", 300000L);
+
+        channel.handlePayload(PAYLOAD_WITHOUT_PAYLOAD_OBJECT);
+
+        ArgumentCaptor<AlertIngestCommand> captor = ArgumentCaptor.forClass(AlertIngestCommand.class);
+        verify(ingestService).ingest(captor.capture(), eq(Ingress.KAFKA));
+        assertThat(captor.getValue().resourceId()).isEqualTo("device-2");
+        assertThat(captor.getValue().payload()).isNull();
     }
 
     private static RedisIngressChannel newChannel(boolean dedupeHit) {

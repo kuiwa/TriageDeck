@@ -143,6 +143,10 @@ services:
       AI_MODEL: ${AI_MODEL:-gpt-4o-mini}
       # 告警摄入入口模式：kafka（默认）| redis，通过环境变量切换，同一个镜像即可
       APP_ALERT_INGRESS_MODE: ${APP_ALERT_INGRESS_MODE:-kafka}
+      # 非 Kafka 模式下必须关闭 Kafka 监听容器（scripts/start-stack.sh 会自动设置）。
+      # notify 模块的 @KafkaListener 不受 ingress.mode 约束，未启动 Kafka 时它仍会连
+      # kafka:9092，主机名解析失败 → app 启动即退出：'No resolvable bootstrap urls in bootstrap.servers'。
+      SPRING_KAFKA_LISTENER_AUTO_STARTUP: ${SPRING_KAFKA_LISTENER_AUTO_STARTUP:-true}
       # Redis 连接（仅 mode=redis 时生效；kafka 模式下可忽略）
       SPRING_DATA_REDIS_HOST: ${SPRING_DATA_REDIS_HOST:-redis}
       SPRING_DATA_REDIS_PORT: ${SPRING_DATA_REDIS_PORT:-6379}
