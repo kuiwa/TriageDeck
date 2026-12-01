@@ -3,6 +3,7 @@
 > 目标：先在 GitHub Codespace 用 GHCR 镜像运行 TriageDeck（方案 B），之后迁移到自有服务器并自动部署（方案 D）。
 > 当前仓库的 CD 只构建并推送 `ghcr.io/kuiwa/triagedeck:latest`，**尚未实现服务器自动部署**。
 > Cloudflare Tunnel 的域名、路由与应用公网配置详见 [cloudflare-tunnel.md](./cloudflare-tunnel.md)。
+> Ubuntu 24.04 LTS 服务器从零搭建步骤详见 [ubuntu-24.04-server-setup.md](./ubuntu-24.04-server-setup.md)。
 
 ## 1. 部署路线
 
