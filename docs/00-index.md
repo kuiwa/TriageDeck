@@ -27,6 +27,7 @@
 | 15 | `docs/traceability.md` | 追溯矩阵（US → 章节 → 端点 → 表 → 测试 → T → 状态） | 已填充（T13 更新测试列） | 全体 |
 | 16 | `docs/ai-log/Txx.md` | 每个任务的输入/返工/人工改动三行记录 | 随任务产生 | 全体 |
 | 17 | `docs/session-sync-recovery.md` | Copilot Chat 本地会话存储与 Rebuild 后恢复排查记录（非持久性保证） | 运维记录 | 开发者 |
+| 18 | `docs/ops/cloudflare-tunnel.md` | 公网接入：Cloudflare Tunnel 拓扑、脚本用法、Keycloak/issuer 改造、加固与排障 | 运维方案 v1 | 运维/开发者 |
 
 ## 2. 本套文档的修订原则
 
