@@ -59,51 +59,67 @@ echo ""
 read -rp "请输入选项 [1-5] (默认 1): " SVC_CHOICE
 SVC_CHOICE="${SVC_CHOICE:-1}"
 
-# ---------- 第 1.5 步：选择告警入口模式（Kafka / Redis） ----------
-echo ""
-echo "请选择告警摄入入口模式："
-echo "  1) Kafka（启用 --profile kafka，不启动 Redis）"
-echo "  2) Redis（启用 --profile redis，不启动 Kafka）"
-echo "  3) 不启动任何队列（app 只提供 HTTP 接口）"
-echo ""
-read -rp "请输入选项 [1-3] (默认 1): " MODE_CHOICE
-MODE_CHOICE="${MODE_CHOICE:-1}"
-
 # 在 set -u 下先初始化，避免未定义变量报错
 COMPOSE_PROFILE=""
+APP_ALERT_INGRESS_MODE="kafka"
+SPRING_KAFKA_LISTENER_AUTO_STARTUP="false"
 
-case "$MODE_CHOICE" in
-  1) COMPOSE_PROFILE="kafka" ;;
-  2) COMPOSE_PROFILE="redis" ;;
-  3) COMPOSE_PROFILE="" ;;
-  *) echo "无效选项，默认使用 Kafka"; COMPOSE_PROFILE="kafka" ;;
+# ---------- 第 1.5 步：选择告警入口模式（Kafka / Redis） ----------
+# 只有会启动 app 的组合才需要问这个：1（全部）、4（仅 app）、5（自定义）。
+# 2（仅 postgres）、3（仅 keycloak）不涉及 app 与队列，直接跳过，避免选了也无意义。
+NEEDS_INGRESS_MODE=0
+case "$SVC_CHOICE" in
+  1|4) NEEDS_INGRESS_MODE=1 ;;
+  5)   NEEDS_INGRESS_MODE=1 ;;   # 自定义可能包含 app，先问；未选 app 时会提示忽略
+  *)   NEEDS_INGRESS_MODE=0 ;;
 esac
 
-# 把入口模式真正传给 app 容器（compose 用 APP_ALERT_INGRESS_MODE 插值）。
-# 关键：非 Kafka 模式下必须同时关闭 Kafka 监听容器启动。
-# 原因：alert 的 AlertIngestListener 按 mode 条件装配，但 notify 的 NotificationListener 始终存在；
-# 未启动 Kafka 时它仍会去连 kafka:9092，主机名解析不到 → 启动阶段抛
-# "No resolvable bootstrap urls given in bootstrap.servers" 并让 app 退出(1)。
-if [[ "${COMPOSE_PROFILE}" == "redis" ]]; then
-  export APP_ALERT_INGRESS_MODE="redis"
-  export SPRING_KAFKA_LISTENER_AUTO_STARTUP="false"
+if [[ "$NEEDS_INGRESS_MODE" -eq 0 ]]; then
+  echo ""
+  echo "本次不启动 app，跳过告警摄入入口模式选择（不启用 kafka / redis profile）。"
 else
-  # kafka 模式启用监听；选项 3（不启动任何队列）只提供 HTTP 接口，同样关闭监听
-  export APP_ALERT_INGRESS_MODE="kafka"
-  if [[ "${COMPOSE_PROFILE}" == "kafka" ]]; then
-    export SPRING_KAFKA_LISTENER_AUTO_STARTUP="true"
-  else
-    export SPRING_KAFKA_LISTENER_AUTO_STARTUP="false"
-  fi
-fi
+  echo ""
+  echo "请选择告警摄入入口模式："
+  echo "  1) Kafka（启用 --profile kafka，不启动 Redis）"
+  echo "  2) Redis（启用 --profile redis，不启动 Kafka）"
+  echo "  3) 不启动任何队列（app 只提供 HTTP 接口）"
+  echo ""
+  read -rp "请输入选项 [1-3] (默认 1): " MODE_CHOICE
+  MODE_CHOICE="${MODE_CHOICE:-1}"
 
-if [[ -n "${COMPOSE_PROFILE}" ]]; then
-  echo "已选择入口模式: ${COMPOSE_PROFILE}（将启用 docker compose --profile ${COMPOSE_PROFILE}）"
-else
-  echo "未启用任何队列 profile（app 仅提供 HTTP 接口，Kafka 监听已关闭）"
-fi
-if [[ "${COMPOSE_PROFILE}" == "redis" ]]; then
-  echo "  注意: Redis 模式只接管 alert.ingested 入口；alert.cleared → notify 链路仍依赖 Kafka，本次不消费。"
+  case "$MODE_CHOICE" in
+    1) COMPOSE_PROFILE="kafka" ;;
+    2) COMPOSE_PROFILE="redis" ;;
+    3) COMPOSE_PROFILE="" ;;
+    *) echo "无效选项，默认使用 Kafka"; COMPOSE_PROFILE="kafka" ;;
+  esac
+
+  # 把入口模式真正传给 app 容器（compose 用 APP_ALERT_INGRESS_MODE 插值）。
+  # 关键：非 Kafka 模式下必须同时关闭 Kafka 监听容器启动。
+  # 原因：alert 的 AlertIngestListener 按 mode 条件装配，但 notify 的 NotificationListener 始终存在；
+  # 未启动 Kafka 时它仍会去连 kafka:9092，主机名解析不到 → 启动阶段抛
+  # "No resolvable bootstrap urls given in bootstrap.servers" 并让 app 退出(1)。
+  if [[ "${COMPOSE_PROFILE}" == "redis" ]]; then
+    export APP_ALERT_INGRESS_MODE="redis"
+    export SPRING_KAFKA_LISTENER_AUTO_STARTUP="false"
+  else
+    # kafka 模式启用监听；选项 3（不启动任何队列）只提供 HTTP 接口，同样关闭监听
+    export APP_ALERT_INGRESS_MODE="kafka"
+    if [[ "${COMPOSE_PROFILE}" == "kafka" ]]; then
+      export SPRING_KAFKA_LISTENER_AUTO_STARTUP="true"
+    else
+      export SPRING_KAFKA_LISTENER_AUTO_STARTUP="false"
+    fi
+  fi
+
+  if [[ -n "${COMPOSE_PROFILE}" ]]; then
+    echo "已选择入口模式: ${COMPOSE_PROFILE}（将启用 docker compose --profile ${COMPOSE_PROFILE}）"
+  else
+    echo "未启用任何队列 profile（app 仅提供 HTTP 接口，Kafka 监听已关闭）"
+  fi
+  if [[ "${COMPOSE_PROFILE}" == "redis" ]]; then
+    echo "  注意: Redis 模式只接管 alert.ingested 入口；alert.cleared → notify 链路仍依赖 Kafka，本次不消费。"
+  fi
 fi
 
 SERVICES=()
@@ -148,6 +164,13 @@ case "$SVC_CHOICE" in
     ;;
 esac
 
+# 自定义组合里可能没选 app：此时入口模式无意义，丢弃 profile，避免白起 kafka/redis。
+if [[ " ${SERVICES[*]} " != *" app "* ]] && [[ -n "${COMPOSE_PROFILE}" ]]; then
+  echo ""
+  echo "未选择 app，忽略入口模式 ${COMPOSE_PROFILE}（不启用对应 profile）。"
+  COMPOSE_PROFILE=""
+fi
+
 # 根据入口模式自动加入对应的队列服务（--profile 仅激活，不自动启动容器）
 if [[ "${COMPOSE_PROFILE}" == "kafka" ]]; then
   SERVICES+=(kafka)
@@ -158,9 +181,36 @@ fi
 echo ""
 echo "已选择部署: ${SERVICES[*]}"
 
+# ---------- 公网叠加文件检测 ----------
+# 本脚本只用 docker-compose.yml。若当前 keycloak 是用 docker-compose.public.yml 起的
+# （KC_HOSTNAME 为 https://...），直接重跑会把公网配置覆盖回 localhost，
+# token 的 iss 与后端校验的 issuer 随即不匹配 → 公网登录立刻失效。
+PUBLIC_OVERLAY="${REPO_ROOT}/docker-compose.public.yml"
+KEEP_PUBLIC=0
+CUR_KC_HOSTNAME="$(docker inspect triagedeck-keycloak-1 \
+  --format '{{range .Config.Env}}{{println .}}{{end}}' 2>/dev/null \
+  | sed -n 's/^KC_HOSTNAME=//p' | head -1)"
+if [[ -f "${PUBLIC_OVERLAY}" && "${CUR_KC_HOSTNAME}" == https://* ]]; then
+  echo ""
+  echo "检测到 keycloak 当前运行在公网模式（KC_HOSTNAME=${CUR_KC_HOSTNAME}）。"
+  echo "本脚本默认只用 docker-compose.yml，继续会把它覆盖回 localhost，公网登录随之失效。"
+  read -rp "是否保留公网配置（叠加 docker-compose.public.yml）？[Y/n] (默认 Y): " KEEP_ANS
+  KEEP_ANS="${KEEP_ANS:-Y}"
+  if [[ ! "${KEEP_ANS}" =~ ^[Nn]$ ]]; then
+    KEEP_PUBLIC=1
+  fi
+fi
+
+# 后续所有 compose 调用统一走 $DC，公网模式下自动带上叠加文件
+DC="docker compose"
+if [[ "${KEEP_PUBLIC}" -eq 1 ]]; then
+  DC="docker compose -f docker-compose.yml -f docker-compose.public.yml"
+  echo "将使用: ${DC}"
+fi
+
 # ---------- 依赖补齐：缺依赖一定起不来 ----------
 ORIGINAL_SERVICES=("${SERVICES[@]}")
-RUNNING_SERVICES="$(docker compose ps --status running --services 2>/dev/null || true)"
+RUNNING_SERVICES="$(${DC} ps --status running --services 2>/dev/null || true)"
 
 # service -> 必备依赖（与 docker-compose.yml 的 depends_on 保持一致）
 deps_of() {
@@ -232,7 +282,12 @@ echo "========================================"
 echo "  部署配置确认"
 echo "========================================"
 echo "  服务: ${SERVICES[*]}"
-echo "  入口模式: ${APP_ALERT_INGRESS_MODE}（Kafka 监听 auto-startup=${SPRING_KAFKA_LISTENER_AUTO_STARTUP}）"
+# app 没部署时不展示入口模式，避免出现与本次无关的 kafka/redis 说法
+if [[ " ${SERVICES[*]} " == *" app "* ]]; then
+  echo "  入口模式: ${APP_ALERT_INGRESS_MODE}（Kafka 监听 auto-startup=${SPRING_KAFKA_LISTENER_AUTO_STARTUP}）"
+else
+  echo "  入口模式: 不适用（未部署 app）"
+fi
 echo "  停止已存在: $([[ "$STOP_EXISTING" -eq 1 ]] && echo "是" || echo "否")"
 echo "  build 后端: $([[ "$DO_BUILD" -eq 1 ]] && echo "是" || echo "否")"
 echo "========================================"
@@ -252,23 +307,23 @@ done
 
 if [[ "$STOP_EXISTING" -eq 1 ]]; then
   echo "正在停止已存在的 container（仅显式选中的服务）: ${ORIGINAL_SERVICES[*]}"
-  docker compose stop "${STOP_ARGS[@]}" || true
+  ${DC} stop "${STOP_ARGS[@]}" || true
 fi
 
 if [[ "$DO_BUILD" -eq 1 ]]; then
   echo "正在 build 后端 app 镜像..."
-  docker compose build app
+  ${DC} build app
 fi
 
 # Keycloak 用 postgres 独立库：先确保 postgres 就绪，再幂等建库（新机器/清库后自动兜底）
 if [[ " ${SERVICES[*]} " == *" keycloak "* ]]; then
   echo "正在确保 postgres 就绪（keycloak 依赖它）..."
-  docker compose up -d --wait --wait-timeout 120 --no-deps postgres >/dev/null 2>&1 || true
-  KC_DB_EXISTS="$(docker compose exec -T postgres psql -U triagedeck -d postgres -tAc \
+  ${DC} up -d --wait --wait-timeout 120 --no-deps postgres >/dev/null 2>&1 || true
+  KC_DB_EXISTS="$(${DC} exec -T postgres psql -U triagedeck -d postgres -tAc \
       "SELECT 1 FROM pg_database WHERE datname='keycloak'" 2>/dev/null | tr -d '[:space:]')"
   if [[ "$KC_DB_EXISTS" != "1" ]]; then
     echo "正在创建 Keycloak 数据库 keycloak..."
-    docker compose exec -T postgres psql -U triagedeck -d postgres \
+    ${DC} exec -T postgres psql -U triagedeck -d postgres \
         -c "CREATE DATABASE keycloak OWNER triagedeck" >/dev/null 2>&1 \
       || echo "WARN: 创建 keycloak 库失败，可手工执行: docker compose exec postgres psql -U triagedeck -c \"CREATE DATABASE keycloak\""
   fi
@@ -279,22 +334,22 @@ set +e
 # 依赖已在前面补齐，--no-deps 只用于避免 compose 连带处理未选中的服务
 # --profile 仅在选择了 Kafka 或 Redis 入口模式时传入
 if [[ -n "${COMPOSE_PROFILE}" ]]; then
-  docker compose --profile "${COMPOSE_PROFILE}" up -d --wait --wait-timeout 420 --no-deps "${SERVICE_ARGS[@]}"
+  ${DC} --profile "${COMPOSE_PROFILE}" up -d --wait --wait-timeout 420 --no-deps "${SERVICE_ARGS[@]}"
 else
-  docker compose up -d --wait --wait-timeout 420 --no-deps "${SERVICE_ARGS[@]}"
+  ${DC} up -d --wait --wait-timeout 420 --no-deps "${SERVICE_ARGS[@]}"
 fi
 UP_RC=$?
 set -e
 
-docker compose ps
+${DC} ps
 
 # 仅在 Kafka 模式下才需要 kafka-init 创建 topic
 if [[ "${COMPOSE_PROFILE}" == "kafka" && "$UP_RC" -eq 0 ]]; then
   echo ""
   echo "正在创建 Kafka topic（kafka-init）..."
-  docker compose --profile kafka up -d --no-deps kafka-init >/dev/null 2>&1 || true
+  ${DC} --profile kafka up -d --no-deps kafka-init >/dev/null 2>&1 || true
   for _ in $(seq 1 36); do
-    INIT_CID="$(docker compose ps -a -q kafka-init 2>/dev/null | head -1)"
+    INIT_CID="$(${DC} ps -a -q kafka-init 2>/dev/null | head -1)"
     INIT_STATE="$(docker inspect -f '{{.State.Status}}' "$INIT_CID" 2>/dev/null || echo missing)"
     [[ "$INIT_STATE" == "exited" || "$INIT_STATE" == "missing" ]] && break
     sleep 5
@@ -316,7 +371,7 @@ if [[ "$UP_RC" -ne 0 ]]; then
   echo "  启动失败诊断 (exit $UP_RC)"
   echo "========================================"
   for svc in "${SERVICE_ARGS[@]}"; do
-    cid="$(docker compose ps -a -q "$svc" 2>/dev/null | head -1)"
+    cid="$(${DC} ps -a -q "$svc" 2>/dev/null | head -1)"
     [[ -z "$cid" ]] && continue
     state="$(docker inspect -f '{{.State.Status}}' "$cid" 2>/dev/null || echo unknown)"
     code="$(docker inspect -f '{{.State.ExitCode}}' "$cid" 2>/dev/null || echo '-')"
@@ -329,7 +384,7 @@ if [[ "$UP_RC" -ne 0 ]]; then
     if [[ "$state" != "running" || "$health" == "unhealthy" ]]; then
       echo ""
       echo "--- $svc: state=$state exit=$code oom=$oom health=$health"
-      docker compose logs --no-color --tail 20 "$svc" 2>/dev/null | sed 's/^/    /' || true
+      ${DC} logs --no-color --tail 20 "$svc" 2>/dev/null | sed 's/^/    /' || true
       if [[ "$oom" == "true" || "$code" == "137" ]]; then
         echo "    >>> 该容器被 OOMKill：Docker VM 内存不足，建议调到 ≥6GB 后重试。"
         print_memory_hint
@@ -348,7 +403,7 @@ if [[ "$UP_RC" -ne 0 ]]; then
   fi
 
   # keycloak dev 模式用容器内 H2：异常终止（OOM/强杀/VM 停机）可能损坏 keycloakdb.mv.db
-  if docker compose logs --no-color --tail 300 keycloak 2>/dev/null \
+  if ${DC} logs --no-color --tail 300 keycloak 2>/dev/null \
        | grep -q "File corrupted while reading record"; then
     echo ""
     echo ">>> keycloak 的 H2 数据库文件损坏（dev 模式，数据在容器可写层，未挂卷）"
