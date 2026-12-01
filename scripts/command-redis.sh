@@ -17,3 +17,7 @@ docker compose exec redis redis-cli RPUSH alert:ingested \
 # 公网部署相关操作见 docs/ops/cloudflare-tunnel.md
 #   ./scripts/cloudflare-tunnel.sh token-run      # 起隧道
 #   ./scripts/cloudflare-tunnel.sh keycloak-uris  # 补 SPA 公网回跳地址
+./scripts/cloudflare-tunnel.sh docker-run
+
+curl -sS https://app.kevivian.com/actuator/health    # 期望 {"status":"UP"}
+#{"status":"UP","components":{"db":{"status":"UP","details":{"database":"PostgreSQL","validationQuery":"isValid()"}},"diskSpace":{"status":"UP","details":{"total":33636024320,"free":14403145728,"threshold":10485760,"path":"/app/.","exists":true}},"ping":{"status":"UP"},"redis":{"status":"UP","details":{"version":"7.4.12"}},"ssl":{"status":"UP","details":{"validChains":[],"invalidChains":[]}}}}
