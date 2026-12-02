@@ -90,6 +90,54 @@ require_cloudflared() {
   本机（Debian 系含 Codespaces）也可以直接：$0 install-cloudflared"
 }
 
+# 非交互 sudo 探测：需要密码时直接失败，避免静默挂起。
+require_passwordless_sudo() {
+  if sudo -n true 2>/dev/null; then
+    return 0
+  fi
+  die "当前用户没有免密 sudo 权限，无法非交互安装，脚本已停止（不会等待密码输入）。
+  任选其一后重试：
+    1) 手动安装：sudo dpkg -i /tmp/cloudflared-<arch>.deb
+    2) 为当前用户配置 NOPASSWD 的 sudoers 规则
+    3) 改用 token-run / docker-run（这两种模式无需安装 cloudflared）"
+}
+
+# 下载 cloudflared deb：显示进度条，过慢或失败时自动回退镜像源。
+#   CF_CLOUDFLARED_MIRROR      镜像前缀（默认 https://ghfast.top/，置空则只用官方源）
+#   CF_DOWNLOAD_TIMEOUT        单源最长耗时秒数（默认 300）
+#   CF_DOWNLOAD_MIN_SPEED      低速判定阈值，单位 B/s（默认 51200）
+download_cloudflared_deb() {
+  local url="$1" dest="$2"
+  local timeout="${CF_DOWNLOAD_TIMEOUT:-300}"
+  local min_speed="${CF_DOWNLOAD_MIN_SPEED:-51200}"
+  local mirror="${CF_CLOUDFLARED_MIRROR-https://ghfast.top/}"
+  local sources=() src
+
+  sources+=("${url}")
+  [[ -n "${mirror}" ]] && sources+=("${mirror}${url}")
+
+  for src in "${sources[@]}"; do
+    log "下载源：${src}"
+    log "约 19MB，下方为实时进度；低于 $((min_speed / 1024))KB/s 持续 20s 或超过 ${timeout}s 会自动换源"
+    if curl -fL --progress-bar \
+        --connect-timeout 15 \
+        --retry 1 --retry-delay 3 \
+        --speed-limit "${min_speed}" --speed-time 20 \
+        --max-time "${timeout}" \
+        -o "${dest}" "${src}"; then
+      if [[ -s "${dest}" ]]; then
+        ok "下载完成：$(du -h "${dest}" | cut -f1)"
+        return 0
+      fi
+      warn "下载产物为空，换下一个源"
+    else
+      warn "该源失败、过慢或超时，换下一个源"
+    fi
+    rm -f "${dest}"
+  done
+  return 1
+}
+
 # Codespaces / dev container 重建后 cloudflared 会丢，用这个命令装回来。
 cmd_install_cloudflared() {
   if command -v cloudflared >/dev/null 2>&1; then
@@ -98,16 +146,24 @@ cmd_install_cloudflared() {
   fi
   case "$(uname -s)" in
     Linux)
-      local arch deb
+      local arch deb url
       arch="$(dpkg --print-architecture 2>/dev/null || echo amd64)"
       deb="/tmp/cloudflared-${arch}.deb"
-      log "下载 cloudflared（${arch}）..."
-      curl -fsSL -o "${deb}" \
-        "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-${arch}.deb"
-      log "安装（需要 sudo）..."
-      sudo dpkg -i "${deb}" >/dev/null
+      url="https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-${arch}.deb"
+      log "准备安装 cloudflared（${arch}）..."
+      require_passwordless_sudo
       rm -f "${deb}"
-      ok "已安装：$(cloudflared --version)"
+      download_cloudflared_deb "${url}" "${deb}" || \
+        die "cloudflared 下载失败。可用 CF_CLOUDFLARED_MIRROR 指定镜像前缀（当前：${CF_CLOUDFLARED_MIRROR-https://ghfast.top/}），或手动下载后放到 ${deb} 再重跑本步骤。"
+      log "安装（sudo -n dpkg -i）..."
+      if ! sudo -n dpkg -i "${deb}"; then
+        die "dpkg 安装失败，安装包保留在 ${deb} 便于排查。"
+      fi
+      hash -r 2>/dev/null || true
+      command -v cloudflared >/dev/null 2>&1 || \
+        die "安装返回成功但 PATH 中找不到 cloudflared，请检查 /usr/local/bin 与 /usr/bin。"
+      ok "已安装：$(cloudflared --version 2>&1 | head -n1)"
+      rm -f "${deb}"
       ;;
     Darwin)
       log "macOS 用 Homebrew 安装 ..."
