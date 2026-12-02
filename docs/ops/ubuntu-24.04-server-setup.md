@@ -313,6 +313,20 @@ dc up -d --wait --wait-timeout 420 postgres keycloak kafka redis app
 dc up -d kafka-init
 ```
 
+#### 当前服务器：临时调试 Compose 覆盖
+
+上面的自动恢复说明适用于按 §4.3 创建的标准 `compose.server.yml`。当前调试服务器另有本地文件 `/opt/triagedeck/compose.debug.yml`；App、Keycloak 和 Postgres 当前检查到的 Docker 重启策略为 `no`，且 Docker `live-restore=false`，所以 Docker 服务重启或系统重启后，容器不会自动启动。UFW 和 SSH 配置会保留。
+
+手动恢复时必须同时指定基础文件和调试覆盖文件；只用基础 Compose 文件可能重新发布 Postgres 的 `5432` 端口：
+
+```bash
+cd /opt/triagedeck
+docker compose -f docker-compose.yml -f compose.debug.yml \
+  --profile kafka --profile redis up -d
+```
+
+如需自动恢复，应在调试覆盖文件中为需要常驻的服务配置 `restart: unless-stopped`，然后用相同的 Compose 文件组合重新创建服务。一次性任务 `kafka-init` 不应设置自动重启。调试端口的临时开放范围和关闭条件见 [server-security-hardening.md](./server-security-hardening.md)。
+
 ### 7.2 手动升级
 
 当前仓库 CD 只发布 `latest`，没有 SHA 镜像标签或远程部署。启用不可变 SHA 标签前，可先手动使用 `latest`：
@@ -369,4 +383,3 @@ sudo systemctl status cloudflared-triagedeck.service
 - 容器退出码 137 或被 OOMKilled：检查可用内存；4 GB 机器需考虑升配，swap 只能缓冲短暂峰值，不能代替内存。
 - 数据库错误：确认 `pgdata` 未被删除、数据库密码一致且磁盘空间充足。
 - SSH 仍可用但服务未恢复：执行 `dc ps`、`dc logs`；修复后用 `dc up -d` 恢复。
-
