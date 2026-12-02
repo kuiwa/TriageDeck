@@ -89,7 +89,8 @@ services:
       # 如需用 Codespaces 转发域名访问 Keycloak，必须同时改这里与 realm 的 redirectUris。
       # 宿主机 8081 被占用时（例如远程容器/VS Code 端口转发会改端口），
       # 用 KEYCLOAK_HOST_PORT 指定实际对外端口，issuer 会自动跟着变。
-      KC_HOSTNAME: http://localhost:${KEYCLOAK_HOST_PORT:-8081}
+      KC_HOSTNAME: https://app.kevivian.com
+      KC_PROXY_HEADERS: xforwarded
       # 用 PostgreSQL 独立库 keycloak（库由 start-stack 幂等创建，见 scripts/start-stack.sh）
       # 不再使用 dev 模式内嵌 H2：H2 在容器可写层，异常终止会损坏 keycloakdb.mv.db
       KC_DB: postgres
@@ -138,7 +139,7 @@ services:
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       # issuer 必须与浏览器看到的 Keycloak 地址一致，否则前端拿到的 id/access token
       # 里 iss 与后端校验用的 issuer 不匹配 → 401 循环
-      KEYCLOAK_ISSUER_URI: http://localhost:${KEYCLOAK_HOST_PORT:-8081}/realms/triagedeck
+      KEYCLOAK_ISSUER_URI: https://app.kevivian.com/realms/triagedeck
       KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/triagedeck/protocol/openid-connect/certs
       KC_COLLECTOR_SECRET: ${KC_COLLECTOR_SECRET:?KC_COLLECTOR_SECRET is required, see .env.example}
       KC_ADMIN_BASE_URL: ${KC_ADMIN_BASE_URL:-http://keycloak:8080}
