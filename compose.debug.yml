@@ -1,0 +1,6 @@
+services:
+  keycloak:
+    ports: !override
+      - "0.0.0.0:8081:8080"
+  postgres:
+    ports: !override []

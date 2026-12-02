@@ -1,0 +1,20 @@
+services:
+  app:
+    image: ghcr.io/kuiwa/triagedeck:${TRIAGEDECK_IMAGE_TAG:?set TRIAGEDECK_IMAGE_TAG}
+    build: !reset null
+    ports: !override
+      - "127.0.0.1:8080:8080"
+    restart: unless-stopped
+  keycloak:
+    ports: !override
+      - "127.0.0.1:${KEYCLOAK_HOST_PORT:-8081}:8080"
+    restart: unless-stopped
+  postgres:
+    ports: !override []
+    restart: unless-stopped
+  kafka:
+    ports: !override []
+    restart: unless-stopped
+  redis:
+    ports: !override []
+    restart: unless-stopped

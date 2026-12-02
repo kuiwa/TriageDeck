@@ -200,7 +200,7 @@ docker login ghcr.io -u YOUR_GITHUB_USERNAME
 ```bash
 cd /opt/triagedeck
 export TRIAGEDECK_IMAGE_TAG=latest
-docker pull "ghcr.io/kuiwa/triagedeck:${TRIAGEDECK_IMAGE_TAG}"
+docker pull "ghcr.docker.proxy.net/kuiwa/triagedeck:${TRIAGEDECK_IMAGE_TAG}"
 ```
 
 不要用 `cat .env` 或 `env` 输出环境变量来排障。
