@@ -108,7 +108,10 @@ push / merge to main
 
 - `compose.server.yml` 的镜像仓库改为 `${TRIAGEDECK_IMAGE_REPOSITORY:-ghcr.dockerproxy.net/kuiwa/triagedeck}`，仍可用 `.env` 的 `TRIAGEDECK_IMAGE_REPOSITORY` 覆盖；
 - `deploy-server.sh` 拉取前用 `ghcr.io` 的 manifest digest 校验代理返回同一镜像（代理是第三方，必须对齐可信源）；
-- 本地已有该 tag 时跳过拉取，拉取失败按 15 分钟超时重试 3 次。
+- 本地已有该 tag 时跳过拉取；
+- 拉取按「单次 180s + 最多 4 次」重试：这类挂死是 TCP 连接建立了却一个字节都不来，缩短单次时间才能逼出一条新连接；代理 4 次都不行再回退直连 `ghcr.io`（同样 4 次），成功后把镜像打回配置的仓库名。
+
+2026-12-03 22:05 复现过一次：CD 用代理拉 `235267b0` 时连续两次各挂 7 分钟、服务器侧 `ss` 显示到 `107.175.190.198:443` 的连接 0 字节；人工 `docker pull` 重试一次后 2 分钟拉完（下载约 110MB）。同一镜像在 20:11 那次只用了 40s，说明是链路/代理节点随机挂死，不是镜像或配置问题。
 
 ### 2.3 首次自动部署成功（2026-12-03 20:11–20:16）
 
