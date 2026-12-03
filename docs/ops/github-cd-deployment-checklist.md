@@ -29,6 +29,101 @@
 
 服务器文档记录的当前状态是临时调试 Compose 覆盖。执行前请重新确认实际状态；在首轮部署成功前，按调试 Compose 文件组合操作，切勿只用基础 Compose 文件启动服务。
 
+### 当前交接：谁来做什么（2026-12-03）
+
+**现在需要你/仓库管理员执行的只有以下三项。** 其余服务器复测、重试 GHCR、更新本清单由助手继续处理。不要合并 PR，也不要切换 Compose。
+
+#### A. 你：把服务器备份复制到服务器外并加密
+
+目标：把两份 SQL dump 从服务器复制到自己的 Mac，生成加密副本，再放入你已批准的异地备份位置。文件名和预期大小：
+
+- `triagedeck-20261203T042400Z.sql`：33,166 bytes
+- `keycloak-20261203T042400Z.sql`：316,619 bytes
+
+在 Mac 终端运行；按提示输入 `.local/server-ssh.sh` 中 `ubuntu@...` 对应的主机地址（只输入主机地址，不带 `ubuntu@`）。主机地址只在本机 shell 使用，不要提交到仓库：
+
+```bash
+printf 'Server host from .local/server-ssh.sh: '
+read -r SERVER_HOST
+mkdir -p -m 700 "$HOME/triagedeck-backups"
+chmod 700 "$HOME/triagedeck-backups"
+scp -i "$HOME/.ssh/id_ed25519" \
+  "ubuntu@${SERVER_HOST}:/home/ubuntu/triagedeck-backups/triagedeck-20261203T042400Z.sql" \
+  "$HOME/triagedeck-backups/"
+scp -i "$HOME/.ssh/id_ed25519" \
+  "ubuntu@${SERVER_HOST}:/home/ubuntu/triagedeck-backups/keycloak-20261203T042400Z.sql" \
+  "$HOME/triagedeck-backups/"
+chmod 600 "$HOME/triagedeck-backups/"*.sql
+stat -f '%Lp %z %N' "$HOME/triagedeck-backups/"*.sql
+shasum -a 256 "$HOME/triagedeck-backups/"*.sql
+ssh -i "$HOME/.ssh/id_ed25519" "ubuntu@${SERVER_HOST}" \
+  'sha256sum /home/ubuntu/triagedeck-backups/triagedeck-20261203T042400Z.sql /home/ubuntu/triagedeck-backups/keycloak-20261203T042400Z.sql'
+```
+
+验收应显示两份文件大小与上表一致、权限为 `600`，并确认本地 `shasum` 与服务器 `sha256sum` 对应文件的哈希一致。然后在 Mac 上加密并验证加密副本；OpenSSL 会交互式提示输入口令，口令不要放进命令、聊天或备份同目录：
+
+```bash
+set -o pipefail
+for f in "$HOME/triagedeck-backups/"*.sql; do
+  openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt \
+    -in "$f" -out "$f.enc"
+  openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 \
+    -in "$f.enc" | cmp - "$f"
+done
+chmod 600 "$HOME/triagedeck-backups/"*.sql.enc
+```
+
+把两份 `.sql.enc` 上传到你已批准的加密异地存储；口令单独放入密码管理器。保留服务器原备份，直到异地副本已确认可取回。回复时只需说“备份已加密并上传”，不要发送备份、口令或存储凭据。
+
+#### B. 你：修复 Cloudflare Auth 域名路由
+
+目标：`auth.kevivian.com` 不再直连服务器 IP，TLS 证书覆盖 `auth.kevivian.com`，最终 OIDC issuer 精确为 `https://auth.kevivian.com/realms/triagedeck`。
+
+在 Cloudflare Zero Trust 控制台操作：
+
+1. 打开 **Networks → Tunnels**，选择服务器的 `triagedeck` Tunnel。
+2. 在 **Public Hostnames** 添加或修正 `auth.kevivian.com`，Service 指向 `http://127.0.0.1:8081`。不要猜 Tunnel UUID。
+3. 确认该 hostname 使用 Tunnel 管理的 DNS/CNAME；移除或替换当前指向服务器公网 IP 的旧 `A` 记录，避免同时保留冲突记录。
+4. 确认 Cloudflare edge certificate 对 `auth.kevivian.com` 已生效。保留现有 App 路由；不要在本步骤改 Compose 或服务器防火墙。
+
+完成后回复“Auth DNS/hostname 已改好”。**助手接着**会启用已安装的 `cloudflared-triagedeck.service`，并运行以下验收，不需要你再执行服务器命令：
+
+```bash
+systemctl is-active cloudflared-triagedeck.service
+curl -fsS https://auth.kevivian.com/realms/triagedeck/.well-known/openid-configuration \
+  | python3 -c 'import json,sys; print(json.load(sys.stdin)["issuer"])'
+```
+
+预期分别为 `active` 和 `https://auth.kevivian.com/realms/triagedeck`。若 Cloudflare 控制台没有 `triagedeck` Tunnel 或无法设置 hostname，停止该步骤，只回复控制台显示的非秘密错误信息。
+
+#### C. 你/仓库管理员：只确认 GitHub Actions Secret 名称
+
+打开 GitHub 仓库 **Settings → Secrets and variables → Actions**，确认以下四个 repository secrets 均存在：
+
+- `DEPLOY_HOST`
+- `DEPLOY_USER`
+- `DEPLOY_SSH_PRIVATE_KEY`
+- `DEPLOY_KNOWN_HOSTS`
+
+`DEPLOY_PORT` 可选，未配置时工作流使用 `22`。不要把任何 Secret 值发给助手或写入文档；回复“4 个必需名称均存在”，或只列缺少的名称。
+
+#### 助手继续处理；你无需运行这些命令
+
+收到 A/B/C 的完成状态后，助手将：
+
+1. 以 `deploy` 身份重试 `docker pull ghcr.io/kuiwa/triagedeck:latest`（此前两次各等待 240 秒均超时），确认是否完整拉取。
+2. 独立验证 Auth OIDC issuer、App health、Tunnel 状态和 Actions 所需 SSH 连通性；将每条命令及结果写入本清单。
+3. 只有异地备份、GHCR 拉取和 OIDC 均通过后，才安排标准 Compose/端口切换。该操作会重启服务；切换前会向你明确维护窗口并取得确认。
+4. 通过后更新阻塞项状态并给出 PR 合并验收清单。PR #9 仍未合并；**不要在上述阻塞项解除前合并**。
+
+你完成 A/B/C 后，用一条回复按此模板报告即可（不含任何秘密值）：
+
+```text
+备份：已加密并上传到异地存储
+Auth：hostname/DNS 已更新
+Actions Secrets：4 个必需名称均存在（或列出缺少的名称）
+```
+
 ## 2. 执行总览
 
 | ID | 项目 | 状态 | 证据/备注 |
