@@ -4,6 +4,33 @@
 > 本文替代 `docs/ops/github-cd-deployment-checklist.md`（旧文档已停用，仅留作历史记录）。
 > 更新时间：2026-12-03。
 
+## 0. compose 文件怎么用（手动启动看这一节）
+
+仓库里有 4 个 compose 文件，**只有 `docker-compose.yml` 是主文件，其余 3 个都是叠加层**（必须用 `-f` 叠在它后面，不能单独用）：
+
+| 文件 | 作用 | 用在哪 |
+|---|---|---|
+| `docker-compose.yml` | 基础定义：postgres / keycloak / app / kafka / redis，app 用 `build: .` 本地构建 | 本地开发、`scripts/start-stack.sh` |
+| `docker-compose.public.yml` | 公网地址相关环境变量：`KC_HOSTNAME`、`KEYCLOAK_ISSUER_URI`（`auth.kevivian.com`） | 服务器（CD 使用） |
+| `compose.server.yml` | 服务器生产覆盖：改用 registry 镜像、不 build、端口收敛、`restart: unless-stopped` | 服务器（CD 使用） |
+| `compose.debug.yml` | **已停用**，历史调试用（keycloak 绑 `0.0.0.0:8081`） | 不要再使用 |
+
+**服务器上手动操作（与 CD 完全一致，务必带 profiles，否则 kafka/redis 不会启动）：**
+
+```bash
+cd /opt/triagedeck
+docker compose -f docker-compose.yml -f docker-compose.public.yml -f compose.server.yml \
+  --profile kafka --profile redis ps
+docker compose -f docker-compose.yml -f docker-compose.public.yml -f compose.server.yml \
+  --profile kafka --profile redis up -d
+docker compose -f docker-compose.yml -f docker-compose.public.yml -f compose.server.yml \
+  --profile kafka --profile redis logs -f app
+```
+
+> 不要在 `/opt/triagedeck` 下直接敲 `docker compose up -d`：那只会读 `docker-compose.yml`，会用 `build: .` 尝试构建镜像、并把 postgres/kafka 端口发布到公网。
+
+**本地开发（Mac）**：`docker compose up -d` 即可，不要叠加任何服务器文件。
+
 ## 1. 部署链路
 
 ```text
