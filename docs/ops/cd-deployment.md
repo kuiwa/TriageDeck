@@ -14,15 +14,18 @@
 - `compose.server.yml` 用 `include:` 引用 `docker-compose.yml`，只覆盖「服务器与本地不同」的部分：镜像来源、`restart: unless-stopped`、端口绑定、公网地址。服务定义 / 依赖 / 健康检查在仓库里只有 `docker-compose.yml` 一份，不会两边漂移。
 - CD 把这两个文件一起下发到 `/opt/triagedeck`；在服务器上手工操作时只需记住 `-f compose.server.yml`。
 - 两个文件都**没有 `profiles`**：`up -d` 会把 postgres / keycloak / kafka / kafka-init / redis / app 全部拉起。少起 kafka 会让 app 启动就退出，少起 redis 会让 `/actuator/health` 变 503。
-- 浏览器看到的 Keycloak 地址只由 `.env` 的 `KEYCLOAK_PUBLIC_URL` 决定：`KC_HOSTNAME` 与 app 的 `KEYCLOAK_ISSUER_URI` 都从它派生，两者不一致就是登录后 401 循环。服务器上必填（`compose.server.yml` 用 `:?` 强制），本机不填则用 `http://localhost:8081`。
+- 浏览器看到的 Keycloak 地址：`KC_HOSTNAME` 与 app 的 `KEYCLOAK_ISSUER_URI` 都从同一个值派生，两者不一致就是登录后 401 循环。本机不设 `KEYCLOAK_PUBLIC_URL` 时默认 `http://localhost:${KEYCLOAK_HOST_PORT:-8081}`（改端口自动跟随）；服务器上由 `KEYCLOAK_PUBLIC_URL` 决定，`compose.server.yml` 用 `:?` 强制必填。
 
 常用命令：
 
 ```bash
 # 本机（仓库根目录，先 cp .env.example .env）
-docker compose up -d                 # 全栈
+# 本地编译 + 启动：镜像由本仓库 Dockerfile 构建，不依赖任何服务器变量
+docker compose up -d --build         # 构建 app 镜像并起全栈
 docker compose ps
 docker compose logs -f app
+./scripts/start-stack.sh             # 交互式：只起部分服务 / 是否重建 app
+./gradlew :app:bootRun               # 后端跑宿主机（依赖仍由本文件提供）
 
 # 服务器（/opt/triagedeck，.env 里已有 TRIAGEDECK_IMAGE_TAG 与 KEYCLOAK_PUBLIC_URL）
 docker compose -f compose.server.yml up -d

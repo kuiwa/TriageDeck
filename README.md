@@ -120,8 +120,8 @@ curl -s localhost:8080/actuator/health   # {"status":"UP"}
 > 在 `.env` 里设 `KEYCLOAK_HOST_PORT=8082`，把 `KEYCLOAK_ISSUER_URI` 改成
 > `http://localhost:8082/realms/triagedeck`，并在 `frontend/.env` 里把 `VITE_KEYCLOAK_URL`
 > 也设为 `http://localhost:8082`，然后 `docker compose up -d keycloak app` 重建。
-> `KC_HOSTNAME` 与 app 的 `KEYCLOAK_ISSUER_URI` 都从 `KEYCLOAK_PUBLIC_URL` 派生，
-> 改端口时同时设 `KEYCLOAK_PUBLIC_URL=http://localhost:8082`；realm 已内置 `8082` 的 redirectUris。
+> `KC_HOSTNAME` 与 app 的 `KEYCLOAK_ISSUER_URI` 默认跟随 `KEYCLOAK_HOST_PORT`（设 8082 就一起变 8082）；
+> 换域名/公网地址时才需要设 `KEYCLOAK_PUBLIC_URL`。realm 已内置 `8082` 的 redirectUris。
 >
 > 服务器上用 `compose.server.yml`（GitHub CD 与手工运维都只用它），两个文件的分工与命令见
 > [docs/ops/cd-deployment.md](./docs/ops/cd-deployment.md) §0。
