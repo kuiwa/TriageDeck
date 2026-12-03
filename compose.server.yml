@@ -1,22 +1,57 @@
+# 服务器部署入口（GitHub CD 与服务器手工运维都只用这一个文件）
+#
+#   docker compose -f compose.server.yml up -d
+#   docker compose -f compose.server.yml ps
+#   docker compose -f compose.server.yml logs -f app
+#
+# 组成：include 基础编排 docker-compose.yml（服务、依赖、健康检查都在那里），
+# 本文件只覆盖「服务器与本地不同」的四件事：
+#   1. app 跑 GHCR 已发布镜像，不在服务器上 build；
+#   2. 长运行服务 restart: unless-stopped（服务器重启后自动恢复）；
+#   3. app / keycloak 对外绑定地址可配，postgres / kafka / redis 不发布宿主端口；
+#   4. 公网地址由 .env 的 KEYCLOAK_PUBLIC_URL 决定，浏览器看到的地址与 app 校验的
+#      issuer 必须是同一个（否则登录后 401 循环）。
+#
+# 依赖 /opt/triagedeck/.env 提供：
+#   TRIAGEDECK_IMAGE_TAG         必填，40 位 commit SHA（由 CD 自动改写）
+#   KEYCLOAK_PUBLIC_URL          必填，例如 http://1.15.146.245:8081
+#   TRIAGEDECK_IMAGE_REPOSITORY  可选，默认 ghcr.dockerproxy.net/kuiwa/triagedeck
+#   TRIAGEDECK_APP_HOST_BIND     可选，默认 0.0.0.0
+#   TRIAGEDECK_KEYCLOAK_HOST_BIND 可选，默认 0.0.0.0
+#   KEYCLOAK_HOST_PORT           可选，默认 8081
+
+name: triagedeck
+
+include:
+  - docker-compose.yml
+
 services:
   app:
     # 服务器到 GitHub 容器 CDN（pkg-containers.githubusercontent.com）会被反复 reset，
     # 默认走同内容的镜像代理；deploy-server.sh 会在部署前用 ghcr.io 的 manifest digest 校验。
-    image: ${TRIAGEDECK_IMAGE_REPOSITORY:-ghcr.dockerproxy.net/kuiwa/triagedeck}:${TRIAGEDECK_IMAGE_TAG:?set TRIAGEDECK_IMAGE_TAG}
+    image: ${TRIAGEDECK_IMAGE_REPOSITORY:-ghcr.dockerproxy.net/kuiwa/triagedeck}:${TRIAGEDECK_IMAGE_TAG:?set TRIAGEDECK_IMAGE_TAG in /opt/triagedeck/.env}
     build: !reset null
-    ports: !override
-      - "${TRIAGEDECK_APP_HOST_BIND:-127.0.0.1}:8080:8080"
     restart: unless-stopped
+    ports: !override
+      - "${TRIAGEDECK_APP_HOST_BIND:-0.0.0.0}:8080:8080"
+    environment:
+      KEYCLOAK_ISSUER_URI: ${KEYCLOAK_PUBLIC_URL:?set KEYCLOAK_PUBLIC_URL in /opt/triagedeck/.env}/realms/triagedeck
+
   keycloak:
+    restart: unless-stopped
     ports: !override
-      - "127.0.0.1:${KEYCLOAK_HOST_PORT:-8081}:8080"
-    restart: unless-stopped
+      - "${TRIAGEDECK_KEYCLOAK_HOST_BIND:-0.0.0.0}:${KEYCLOAK_HOST_PORT:-8081}:8080"
+    environment:
+      KC_HOSTNAME: ${KEYCLOAK_PUBLIC_URL:?set KEYCLOAK_PUBLIC_URL in /opt/triagedeck/.env}
+
   postgres:
-    ports: !override []
     restart: unless-stopped
+    ports: !override []
+
   kafka:
-    ports: !override []
     restart: unless-stopped
+    ports: !override []
+
   redis:
-    ports: !override []
     restart: unless-stopped
+    ports: !override []

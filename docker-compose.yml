@@ -1,3 +1,19 @@
+# TriageDeck 全栈编排（唯一的手工启动入口）
+#
+# 本机开发 / 调试 / 服务器手工运维都用这一个文件，一条命令起全部服务：
+#   docker compose up -d
+#   docker compose ps
+#   docker compose logs -f app
+#
+# 服务器（含 GitHub CD）改用 compose.server.yml，它 include 了本文件并只覆盖
+# 「服务器与本地不同」的部分（镜像来源、重启策略、端口暴露、公网地址）。
+# 两个文件的分工见 docs/ops/cd-deployment.md §0。
+#
+# 本文件不含任何 profile：kafka / kafka-init / redis 默认随栈启动，因为 app 的
+# 默认告警入口是 kafka，健康检查也含 redis，少起任何一个都会让 app 起不来或 503。
+
+name: triagedeck
+
 services:
   postgres:
     image: postgres:16
@@ -16,8 +32,6 @@ services:
       - pgdata:/var/lib/postgresql/data
 
   kafka:
-    profiles:
-      - kafka
     image: apache/kafka:3.8.0
     environment:
       KAFKA_NODE_ID: 0
@@ -50,8 +64,6 @@ services:
       start_period: 90s
 
   kafka-init:
-    profiles:
-      - kafka
     image: apache/kafka:3.8.0
     depends_on:
       kafka:
@@ -83,13 +95,10 @@ services:
     image: quay.io/keycloak/keycloak:26.0
     environment:
       KC_HEALTH_ENABLED: "true"
-      # 固定前端基址：JWT 的 iss 必须与 app 的 KEYCLOAK_ISSUER_URI 完全一致。
-      # 不固定时 Keycloak 按请求 Host 动态生成 issuer，localhost:8081 与 127.0.0.1:8081
-      # 会得到两个不同 issuer，前端一旦换域名访问，后端校验就 401 → 前端反复跳登录。
-      # 如需用 Codespaces 转发域名访问 Keycloak，必须同时改这里与 realm 的 redirectUris。
-      # 宿主机 8081 被占用时（例如远程容器/VS Code 端口转发会改端口），
-      # 用 KEYCLOAK_HOST_PORT 指定实际对外端口，issuer 会自动跟着变。
-      KC_HOSTNAME: https://app.kevivian.com
+      # 浏览器访问 Keycloak 的基址。JWT 的 iss 由它生成，app 用同一个值校验，
+      # 不一致就是登录后 401 循环。默认本机开发地址；换端口/换域名只改 .env 的
+      # KEYCLOAK_PUBLIC_URL（服务器上由 compose.server.yml 强制要求）。
+      KC_HOSTNAME: ${KEYCLOAK_PUBLIC_URL:-http://localhost:8081}
       KC_PROXY_HEADERS: xforwarded
       # 用 PostgreSQL 独立库 keycloak（库由 start-stack 幂等创建，见 scripts/start-stack.sh）
       # 不再使用 dev 模式内嵌 H2：H2 在容器可写层，异常终止会损坏 keycloakdb.mv.db
@@ -119,8 +128,6 @@ services:
       - ./keycloak/realm-export.json:/opt/keycloak/data/import/realm-export.json:ro
 
   redis:
-    profiles:
-      - redis
     image: redis:7-alpine
     ports:
       - "6379:6379"
@@ -138,8 +145,8 @@ services:
       DB_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required, see .env.example}
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       # issuer 必须与浏览器看到的 Keycloak 地址一致，否则前端拿到的 id/access token
-      # 里 iss 与后端校验用的 issuer 不匹配 → 401 循环
-      KEYCLOAK_ISSUER_URI: https://app.kevivian.com/realms/triagedeck
+      # 里 iss 与后端校验用的 issuer 不匹配 → 401 循环。与 KC_HOSTNAME 同源。
+      KEYCLOAK_ISSUER_URI: ${KEYCLOAK_PUBLIC_URL:-http://localhost:8081}/realms/triagedeck
       KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/triagedeck/protocol/openid-connect/certs
       KC_COLLECTOR_SECRET: ${KC_COLLECTOR_SECRET:?KC_COLLECTOR_SECRET is required, see .env.example}
       KC_ADMIN_BASE_URL: ${KC_ADMIN_BASE_URL:-http://keycloak:8080}

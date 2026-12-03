@@ -4,32 +4,31 @@
 > 本文替代 `docs/ops/github-cd-deployment-checklist.md`（旧文档已停用，仅留作历史记录）。
 > 更新时间：2026-12-03。
 
-## 0. compose 文件怎么用（手动启动看这一节）
+## 0. 只有两个 Compose 文件，用哪个一目了然
 
-仓库里有 4 个 compose 文件，**只有 `docker-compose.yml` 是主文件，其余 3 个都是叠加层**（必须用 `-f` 叠在它后面，不能单独用）：
-
-| 文件 | 作用 | 用在哪 |
+| 文件 | 用在哪 | 命令 |
 |---|---|---|
-| `docker-compose.yml` | 基础定义：postgres / keycloak / app / kafka / redis，app 用 `build: .` 本地构建 | 本地开发、`scripts/start-stack.sh` |
-| `docker-compose.public.yml` | 公网地址相关环境变量：`KC_HOSTNAME`、`KEYCLOAK_ISSUER_URI`（`auth.kevivian.com`） | 服务器（CD 使用） |
-| `compose.server.yml` | 服务器生产覆盖：改用 registry 镜像、不 build、端口收敛、`restart: unless-stopped` | 服务器（CD 使用） |
-| `compose.debug.yml` | **已停用**，历史调试用（keycloak 绑 `0.0.0.0:8081`） | 不要再使用 |
+| `docker-compose.yml` | **手工启动**：本机开发 / 调试，也可在服务器上临时手工起栈 | `docker compose up -d` |
+| `compose.server.yml` | **服务器部署（GitHub CD 与手工运维都只用它）** | `docker compose -f compose.server.yml up -d` |
 
-**服务器上手动操作（与 CD 完全一致，务必带 profiles，否则 kafka/redis 不会启动）：**
+- `compose.server.yml` 用 `include:` 引用 `docker-compose.yml`，只覆盖「服务器与本地不同」的部分：镜像来源、`restart: unless-stopped`、端口绑定、公网地址。服务定义 / 依赖 / 健康检查在仓库里只有 `docker-compose.yml` 一份，不会两边漂移。
+- CD 把这两个文件一起下发到 `/opt/triagedeck`；在服务器上手工操作时只需记住 `-f compose.server.yml`。
+- 两个文件都**没有 `profiles`**：`up -d` 会把 postgres / keycloak / kafka / kafka-init / redis / app 全部拉起。少起 kafka 会让 app 启动就退出，少起 redis 会让 `/actuator/health` 变 503。
+- 浏览器看到的 Keycloak 地址只由 `.env` 的 `KEYCLOAK_PUBLIC_URL` 决定：`KC_HOSTNAME` 与 app 的 `KEYCLOAK_ISSUER_URI` 都从它派生，两者不一致就是登录后 401 循环。服务器上必填（`compose.server.yml` 用 `:?` 强制），本机不填则用 `http://localhost:8081`。
+
+常用命令：
 
 ```bash
-cd /opt/triagedeck
-docker compose -f docker-compose.yml -f docker-compose.public.yml -f compose.server.yml \
-  --profile kafka --profile redis ps
-docker compose -f docker-compose.yml -f docker-compose.public.yml -f compose.server.yml \
-  --profile kafka --profile redis up -d
-docker compose -f docker-compose.yml -f docker-compose.public.yml -f compose.server.yml \
-  --profile kafka --profile redis logs -f app
+# 本机（仓库根目录，先 cp .env.example .env）
+docker compose up -d                 # 全栈
+docker compose ps
+docker compose logs -f app
+
+# 服务器（/opt/triagedeck，.env 里已有 TRIAGEDECK_IMAGE_TAG 与 KEYCLOAK_PUBLIC_URL）
+docker compose -f compose.server.yml up -d
+docker compose -f compose.server.yml ps
+docker compose -f compose.server.yml logs -f app
 ```
-
-> 不要在 `/opt/triagedeck` 下直接敲 `docker compose up -d`：那只会读 `docker-compose.yml`，会用 `build: .` 尝试构建镜像、并把 postgres/kafka 端口发布到公网。
-
-**本地开发（Mac）**：`docker compose up -d` 即可，不要叠加任何服务器文件。
 
 ## 1. 部署链路
 
@@ -39,16 +38,16 @@ push / merge to main
   → CD(workflow_run)
       → publish：构建镜像并推送 ghcr.io/kuiwa/triagedeck:<commit-sha> 与 :latest
       → deploy ：Actions runner 通过 SSH（BatchMode + 固定 host key）
-                 上传 docker-compose.yml、docker-compose.public.yml、
-                      compose.server.yml、scripts/deploy-server.sh 到 /tmp/triagedeck-deploy-<sha>
+                 上传 docker-compose.yml、compose.server.yml、
+                      scripts/deploy-server.sh 到 /tmp/triagedeck-deploy-<sha>
                  执行 deploy-server.sh <sha> <stage_dir>
 ```
 
 `deploy-server.sh` 的动作顺序：
 
 1. 校验 tag 是 40 位 SHA、stage 目录合法、非 root 执行；
-2. **部署前快照**：备份三份 Compose 文件到 `/opt/triagedeck/.deploy-backup/`，记录当前 app 容器实际使用的 Compose 文件列表，并把当前镜像打成 `:rollback`；
-3. 把三份 Compose 文件安装到 `/opt/triagedeck`；
+2. **部署前快照**：备份两份 Compose 文件到 `/opt/triagedeck/.deploy-backup/`，记录当前 app 容器实际使用的 Compose 文件列表，并把当前镜像打成 `:rollback`；
+3. 把两份 Compose 文件安装到 `/opt/triagedeck`；
 4. 校验 `.env`、`keycloak/realm-export.json` 存在，且 `TRIAGEDECK_IMAGE_TAG` 恰好一行；
 5. 用 `docker compose config --quiet` 校验配置；
 6. 把 `.env` 的 tag 改为本次 SHA；
@@ -58,7 +57,7 @@ push / merge to main
    - 硬判据：`http://127.0.0.1:8080/actuator/health` 返回 `UP`；
    - 硬判据：容器网络内读取 Keycloak discovery，`issuer` 必须等于 app 的 `KEYCLOAK_ISSUER_URI`（由 `docker compose config --format json` 读取）；
    - 公网 `https://app.kevivian.com/actuator/health` 与 `https://auth.kevivian.com/...` **只打印日志**，失败不阻断、不触发回滚；
-10. 任一步失败 → **完整回滚**：还原部署前的三份 Compose 文件、按部署前实际使用的文件集合（含临时 override）重建容器，并用 `:rollback` 固定部署前镜像；随后重新计算该配置的 issuer 期望值，`compose up -d --wait` 并校验本地健康与容器内 issuer。**数据库与 Flyway schema 不会回滚。**
+10. 任一步失败 → **完整回滚**：还原部署前的两份 Compose 文件、按部署前实际使用的文件集合（含临时 override）重建容器，并用 `:rollback` 固定部署前镜像；随后重新计算该配置的 issuer 期望值，`compose up -d --wait` 并校验本地健康与容器内 issuer。**数据库与 Flyway schema 不会回滚。**
 
 ## 2. 当前状态（逐项）
 
@@ -75,7 +74,8 @@ push / merge to main
 | CD-9 | 回滚验证 | 已完成 | run 47074337756 拉取失败后自动回滚，镜像/端口/issuer/访问均恢复 |
 | CD-10 | 公网入口 | 非阻塞 | 腾讯云未备案 SNI 拦截，另行处理，见 §6 |
 | CD-11 | Actions 访问服务器 22 端口 | 已完成 | 2026-12-03 `ufw limit 22/tcp`，境外多点实测可达 |
-| CD-12 | app 端口绑定 | 已完成（按你的选择保留外部访问） | `compose.server.yml` 改为 `${TRIAGEDECK_APP_HOST_BIND:-127.0.0.1}:8080:8080`，服务器 `.env` 设 `TRIAGEDECK_APP_HOST_BIND=0.0.0.0`，部署成功后仍可用 `http://1.15.146.245:8080` 访问。**公网入口落地后删掉 `.env` 这一行即回到 loopback（明文暴露只是临时手段）** |
+| CD-12 | 端口绑定 | 已完成 | `compose.server.yml`：app `${TRIAGEDECK_APP_HOST_BIND:-0.0.0.0}:8080:8080`、keycloak `${TRIAGEDECK_KEYCLOAK_HOST_BIND:-0.0.0.0}:8081:8080`；postgres/kafka/redis 不发布宿主端口。想只留 loopback 就在 `.env` 把两个 BIND 设成 `127.0.0.1` |
+| CD-13 | Compose 文件收敛为两个 | 已完成 | 删除 `docker-compose.public.yml`、`compose.debug.yml`；`compose.server.yml` 用 `include:` 引用 `docker-compose.yml` 并只覆盖服务器差异；公网地址统一走 `KEYCLOAK_PUBLIC_URL`；两个文件都去掉 profiles（`up -d` = 全栈）。用法见 §0 |
 
 ### 2.1 最近一次部署尝试（2026-12-03 17:16–17:31）
 
@@ -231,12 +231,21 @@ chmod 600 "$HOME/triagedeck-backups/"*.sql.enc
 
 ```bash
 cd /opt/triagedeck
-grep '^TRIAGEDECK_IMAGE_TAG=' .env
-docker compose -f docker-compose.yml -f docker-compose.public.yml -f compose.server.yml \
-  --profile kafka --profile redis ps
+grep -E '^(TRIAGEDECK_IMAGE_TAG|KEYCLOAK_PUBLIC_URL)=' .env
+docker compose -f compose.server.yml ps
 curl -fsS http://127.0.0.1:8080/actuator/health
-docker compose -f docker-compose.yml -f docker-compose.public.yml -f compose.server.yml \
-  --profile kafka --profile redis port keycloak 8080
+docker compose -f compose.server.yml port keycloak 8080
+curl -fsS "$(grep '^KEYCLOAK_PUBLIC_URL=' .env | cut -d= -f2-)/realms/triagedeck/.well-known/openid-configuration" \
+  | python3 -c 'import json,sys; print(json.load(sys.stdin)["issuer"])'
+```
+
+登录链路的自检（浏览器视角，不再依赖域名）：
+
+```bash
+# 1) app 下发的运行期配置里 keycloakUrl 必须等于 KEYCLOAK_PUBLIC_URL
+curl -fsS http://1.15.146.245:8080/runtime-config.js
+# 2) Keycloak discovery 必须 200，且 issuer 与 app 的 KEYCLOAK_ISSUER_URI 逐字一致
+curl -fsS http://1.15.146.245:8081/realms/triagedeck/.well-known/openid-configuration
 ```
 
 验收标准：
@@ -257,7 +266,7 @@ docker compose -f docker-compose.yml -f docker-compose.public.yml -f compose.ser
 | SSH 失败 | 核对 `DEPLOY_HOST/USER/PORT`、私钥与 `DEPLOY_KNOWN_HOSTS`、防火墙 |
 | 脚本报找不到 app 容器 | 确认 `/opt/triagedeck`、Compose project 与服务名；先恢复 app 再重试 |
 | 本机 health 失败 | 看 `app/postgres/keycloak/kafka/redis` 日志；确认自动回滚结果 |
-| OIDC issuer 不一致 | 检查 `.env`/`docker-compose.public.yml` 的 `KC_HOSTNAME` 与 `KEYCLOAK_ISSUER_URI` 是否同源 |
+| OIDC issuer 不一致 | 检查 `.env` 的 `KEYCLOAK_PUBLIC_URL`（`KC_HOSTNAME` 与 `KEYCLOAK_ISSUER_URI` 都由它派生，改一处即可） |
 | 回滚后仍不健康 | 不要反复重跑；保留现场、按备份恢复流程处理 |
 
 手动回滚（脚本已自动执行，仅在需要时使用）：
@@ -265,16 +274,49 @@ docker compose -f docker-compose.yml -f docker-compose.public.yml -f compose.ser
 ```bash
 cd /opt/triagedeck
 sed -i 's/^TRIAGEDECK_IMAGE_TAG=.*/TRIAGEDECK_IMAGE_TAG=rollback/' .env
-docker compose -f docker-compose.yml -f docker-compose.public.yml -f compose.server.yml \
-  --profile kafka --profile redis up -d --wait --wait-timeout 420 postgres keycloak kafka redis app
+docker compose -f compose.server.yml up -d --wait --wait-timeout 420 postgres keycloak kafka redis app
 ```
 
-## 6. 非阻塞事项：公网入口
+## 6. 为什么 `https://auth.kevivian.com` 打不开，以及现在的可用方案
 
-- 服务器是腾讯云大陆节点，域名未备案；腾讯云按 **SNI** 拦截：TLS 到 IP 返回 200，SNI 换成 `app.kevivian.com` 即 `Connection reset`；境外 HTTP 返回 302 到 `dnspod.qcloud.com/static/webblock.html`。
-- 影响：浏览器无法用域名走 HTTPS；当前只有 `http://<服务器IP>:8080` 可用。Let's Encrypt HTTP-01 也无法通过。
-- 候选方案（另排期）：8443 非标端口（需腾讯云安全组放行）/ ICP 备案 / 香港或境外反代 / 暂不处理。
-- Cloudflare Tunnel 曾启用验证可用，已按用户要求（延迟）停用，不属于 CD 依赖项。
+**不是 Compose 配置错，是域名被云厂商拦截。** 证据（2026-12-03 多次复测，本机与服务器都一致）：
+
+| 探测 | 结果 |
+|---|---|
+| `https://auth.kevivian.com/...` / `https://app.kevivian.com/...` | 0.1–0.6s 内 `Connection reset by peer`（TLS 握手阶段） |
+| `http://<IP>/` 带 `Host: auth.kevivian.com` | 302 到 `dnspod.qcloud.com/static/webblock.html`（未备案拦截页） |
+| `https://<IP>/`（SNI=IP） | 200 |
+| 服务器内部 `curl http://127.0.0.1:8080` / Keycloak discovery | 200，issuer 与 app 一致 |
+
+即腾讯云对**未备案域名**按 SNI/Host 拦截，域名访问原本只靠已停用的 Cloudflare Tunnel 撑着（隧道自外向内建连，绕开了 SNI 拦截）。
+
+**现在用的方案：全程 IP 明文**（不需要你做任何操作，已在 Compose 里落地）：
+
+- 浏览器访问 `http://1.15.146.245:8080`；
+- 登录跳 `http://1.15.146.245:8081`（Keycloak），issuer = `http://1.15.146.245:8081/realms/triagedeck`；
+- 对应配置：`.env` 的 `KEYCLOAK_PUBLIC_URL=http://1.15.146.245:8081` + `TRIAGEDECK_KEYCLOAK_HOST_BIND=0.0.0.0`；
+- realm 侧还需：`sslRequired=none`（否则 Keycloak 拒绝明文外部请求）和 SPA 客户端的 `http://1.15.146.245:8080/callback` / webOrigin。仓库里的 `keycloak/realm-export.json` 已包含这两项（只在**首次导入**生效）；已在运行的 realm 用下面命令补：
+
+```bash
+# 在服务器上执行；口令从 /opt/triagedeck/.env 读取，不打印
+sudo -n bash -c 'set -a; . /opt/triagedeck/.env; set +a
+  docker exec triagedeck-keycloak-1 /opt/keycloak/bin/kcadm.sh config credentials \
+    --server http://localhost:8080 --realm master --user admin --password "$KEYCLOAK_ADMIN_PASSWORD"
+  docker exec triagedeck-keycloak-1 /opt/keycloak/bin/kcadm.sh update realms/triagedeck -s sslRequired=NONE
+  CID=$(docker exec triagedeck-keycloak-1 /opt/keycloak/bin/kcadm.sh \
+    get clients -r triagedeck -q clientId=triagedeck-spa --fields id --format csv --noquotes | tail -1)
+  docker exec triagedeck-keycloak-1 /opt/keycloak/bin/kcadm.sh update clients/$CID -r triagedeck \
+    -s "redirectUris=[\"http://1.15.146.245:8080/callback\",\"http://localhost:5173/callback\",\"http://localhost:5174/callback\",\"http://localhost:8080/callback\",\"http://localhost:8082/callback\",\"http://127.0.0.1:5173/callback\",\"http://127.0.0.1:5174/callback\",\"http://127.0.0.1:8080/callback\",\"http://127.0.0.1:8082/callback\",\"https://app.kevivian.com/callback\"]" \
+    -s "webOrigins=[\"http://1.15.146.245:8080\",\"http://localhost:5173\",\"http://localhost:5174\",\"http://localhost:8080\",\"http://localhost:8082\",\"http://127.0.0.1:5173\",\"http://127.0.0.1:5174\",\"http://127.0.0.1:8080\",\"http://127.0.0.1:8082\",\"https://app.kevivian.com\"]"'
+```
+
+**风险（必须知道）**：IP 明文意味着登录口令在公网明文传输。仅作临时可用方案；一旦走回域名 HTTPS，把 `.env` 的 `KEYCLOAK_PUBLIC_URL` 改成 `https://auth.kevivian.com`、两个 `*_HOST_BIND` 设回 `127.0.0.1`，再按 `docs/ops/cloudflare-tunnel.md` 或 8443 方案加一层 TLS 即可。
+
+**要真正恢复域名 HTTPS，需要你在三件事里选一件**（都不是 Compose 能解决的）：
+
+1. **ICP 备案**（腾讯云控制台提交，最正规，耗时最长）；
+2. **腾讯云安全组放行 8443/TCP**，我这边配置 nginx 8443 + 证书（域名仍可能被按 SNI 拦，需实测）；
+3. **Cloudflare 橙云代理**（DNS 改代理并给 API token / Origin 证书），或恢复 Cloudflare Tunnel（你说延迟大，暂不建议）。
 
 ## 7. 变更记录
 
@@ -282,3 +324,4 @@ docker compose -f docker-compose.yml -f docker-compose.public.yml -f compose.ser
 |---|---|
 | 2026-12-03 | 新建本文；健康判据改为本地校验（方案甲）：公网 health/OIDC 只记日志，不再触发回滚 |
 | 2026-12-03 | 修复回滚：部署前备份 Compose 文件并记录运行时文件集合；失败时同时恢复镜像、文件与端口绑定，而非只改 `.env` tag |
+| 2026-12-03 | Compose 收敛为两个文件（删 `docker-compose.public.yml` / `compose.debug.yml`，`compose.server.yml` include 基础文件）；公网地址统一走 `KEYCLOAK_PUBLIC_URL`；域名被云厂商拦，改为 IP 明文可用 |

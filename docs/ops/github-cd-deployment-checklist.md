@@ -1,6 +1,7 @@
 # GitHub CD 服务器部署执行清单
 
 > ⚠️ **本文已停用。** 最新、只讲 CD 的清单见 [cd-deployment.md](./cd-deployment.md)。本文仅保留为历史记录（含公网入口排查过程）。
+> 文中提到的 `docker-compose.public.yml` / `compose.debug.yml` 已删除，Compose 只剩 `docker-compose.yml`（手工启动）与 `compose.server.yml`（服务器/CD），见 cd-deployment.md §0。
 
 > 用途：按顺序启用并验证 `main` 合并后的 GitHub Actions 自动部署。每项完成后更新状态和证据；遇到问题时登记在本文末尾的问题记录表，解决后补上原因、处理方式和验证结果。
 >

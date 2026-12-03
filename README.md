@@ -89,7 +89,8 @@ Kafka 单节点 KRaft。容器内 app 连 `kafka:9092`；宿主机工具连 `loc
 ├── scripts/                start-stack / start-frontend / Kafka 造数 / 建 topic
 ├── docs/                   需求、契约、设计、LLD、ADR、任务与追溯
 ├── Dockerfile              多阶段构建（Gradle → bootJar → JRE）
-└── docker-compose.yml      app / keycloak / postgres / kafka(+kafka-init)
+├── docker-compose.yml      手工启动（本机开发 / 服务器手工运维）：全栈一条命令
+└── compose.server.yml      服务器部署入口（GitHub CD 也用这个）：include 上面的文件并覆盖服务器差异
 ```
 
 ## 5. 快速开始
@@ -100,7 +101,7 @@ Kafka 单节点 KRaft。容器内 app 连 `kafka:9092`；宿主机工具连 `loc
 cp .env.example .env
 # 编辑 .env：把 change-me-* 换成你的值（DB 口令、Keycloak 管理员/演示账号密码、采集器密钥）
 docker compose up -d --build
-docker compose ps                        # 四个容器应 healthy（kafka-init 为 exited 0）
+docker compose ps                        # postgres/keycloak/kafka/redis/app 应 healthy，kafka-init 为 exited 0
 curl -s localhost:8080/actuator/health   # {"status":"UP"}
 ```
 
@@ -119,7 +120,11 @@ curl -s localhost:8080/actuator/health   # {"status":"UP"}
 > 在 `.env` 里设 `KEYCLOAK_HOST_PORT=8082`，把 `KEYCLOAK_ISSUER_URI` 改成
 > `http://localhost:8082/realms/triagedeck`，并在 `frontend/.env` 里把 `VITE_KEYCLOAK_URL`
 > 也设为 `http://localhost:8082`，然后 `docker compose up -d keycloak app` 重建。
-> `KC_HOSTNAME` 会随 `KEYCLOAK_HOST_PORT` 自动变化，realm 已内置 `8082` 的 redirectUris。
+> `KC_HOSTNAME` 与 app 的 `KEYCLOAK_ISSUER_URI` 都从 `KEYCLOAK_PUBLIC_URL` 派生，
+> 改端口时同时设 `KEYCLOAK_PUBLIC_URL=http://localhost:8082`；realm 已内置 `8082` 的 redirectUris。
+>
+> 服务器上用 `compose.server.yml`（GitHub CD 与手工运维都只用它），两个文件的分工与命令见
+> [docs/ops/cd-deployment.md](./docs/ops/cd-deployment.md) §0。
 
 首次启动时：Flyway 自动建表；`kafka-init` 显式创建 4 个 topic；Keycloak 导入 `keycloak/realm-export.json`，其中演示密码与客户端密钥使用 `${KC_...}` 占位符，由 Keycloak 容器环境变量解析。
 

@@ -2,7 +2,12 @@
 
 > 状态：运维方案 v1.1（2026-11-30）
 > 适用：单机 `docker compose` 部署；域名 `kevivian.com` 的 NS 已托管在 Cloudflare。
-> 配套脚本：`scripts/cloudflare-tunnel.sh`；叠加编排：`docker-compose.public.yml`
+> ⚠️ **现状（2026-12-03）**：隧道已停用；`docker-compose.public.yml` 已删除，公网地址改由 `.env` 的
+> `KEYCLOAK_PUBLIC_URL` 控制（`KC_HOSTNAME` 与 app 的 issuer 都从它派生）。本文出现的
+> `-f docker-compose.public.yml` 请忽略，等价做法是设 `KEYCLOAK_PUBLIC_URL=https://auth.kevivian.com`。
+> 当前部署方式见 [cd-deployment.md](./cd-deployment.md)。
+>
+> 配套脚本：`scripts/cloudflare-tunnel.sh`
 
 ---
 

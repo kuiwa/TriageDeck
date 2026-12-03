@@ -4,6 +4,9 @@
 > 适用：通过 Nginx 对外提供服务的 Ubuntu 24.04 演示服务器  
 > 原则：每次实际操作后更新下表状态、完成日期和验证证据；未验证的事项不得标记为「已完成」。
 
+> ⚠️ **现状（2026-12-03）**：本文提到的 `/opt/triagedeck/compose.debug.yml` 已删除；
+> 端口绑定现在由 `compose.server.yml` 的 `TRIAGEDECK_APP_HOST_BIND` / `TRIAGEDECK_KEYCLOAK_HOST_BIND` 控制。
+
 ## 1. 当前基线
 
 只读检查时间：2026-12-02（UTC+8）。未检查或无法从服务器确认的云厂商控制台设置，明确列为待核实。

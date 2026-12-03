@@ -55,6 +55,25 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v5
+      - name: Validate Compose files
+        env:
+          POSTGRES_PASSWORD: ci
+          KEYCLOAK_ADMIN_PASSWORD: ci
+          KC_DEMO_ADMIN_PASSWORD: ci
+          KC_DEMO_OPERATOR_PASSWORD: ci
+          KC_DEMO_VIEWER_PASSWORD: ci
+          KC_COLLECTOR_SECRET: ci
+          KEYCLOAK_PUBLIC_URL: http://1.15.146.245:8081
+          TRIAGEDECK_IMAGE_TAG: "0123456789abcdef0123456789abcdef01234567"
+        run: |
+          set -euo pipefail
+          docker compose -f docker-compose.yml config --quiet
+          docker compose -f compose.server.yml config --quiet
+          # compose.server.yml 必须把 app 切成镜像运行（服务器上没有源码可 build）
+          if docker compose -f compose.server.yml config | grep -qE '^\s+build:'; then
+            echo "compose.server.yml must not build the app image." >&2
+            exit 1
+          fi
       - name: Set up Java
         uses: actions/setup-java@v5
         with:

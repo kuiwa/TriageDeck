@@ -10,8 +10,8 @@ image_name=""
 rollback_tag="rollback"
 deployment_started=0
 backup_dir="$deploy_dir/.deploy-backup"
-managed_files=(docker-compose.yml docker-compose.public.yml compose.server.yml)
-default_compose_files=(-f docker-compose.yml -f docker-compose.public.yml -f compose.server.yml)
+managed_files=(docker-compose.yml compose.server.yml)
+default_compose_files=(-f docker-compose.yml -f compose.server.yml)
 active_compose_files=("${default_compose_files[@]}")
 issuer_expectation=""
 
@@ -39,7 +39,7 @@ if ! command -v docker >/dev/null || ! command -v curl >/dev/null || ! command -
 fi
 
 compose() {
-  docker compose "${active_compose_files[@]}" --profile kafka --profile redis "$@"
+  docker compose "${active_compose_files[@]}" "$@"
 }
 
 tag_count="$(awk '/^TRIAGEDECK_IMAGE_TAG=/{count++} END{print count+0}' "$env_file")"
@@ -190,8 +190,7 @@ ensure_app_image() {
   # timeout(1) can only run an executable, so the Compose command line cannot go
   # through the compose() shell function here.
   for attempt in 1 2 3; do
-    if timeout 900 docker compose "${active_compose_files[@]}" \
-        --profile kafka --profile redis pull app; then
+    if timeout 900 docker compose "${active_compose_files[@]}" pull app; then
       return 0
     fi
     echo "Registry pull attempt $attempt did not finish; retrying in 15s." >&2
@@ -264,7 +263,6 @@ wait_for_health() {
 cleanup_stage() {
   rm -f -- \
     "$stage_dir/docker-compose.yml" \
-    "$stage_dir/docker-compose.public.yml" \
     "$stage_dir/compose.server.yml" \
     "$stage_dir/deploy-server.sh"
   rmdir -- "$stage_dir"
