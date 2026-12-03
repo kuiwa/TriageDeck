@@ -25,12 +25,13 @@ push / merge to main
 4. 校验 `.env`、`keycloak/realm-export.json` 存在，且 `TRIAGEDECK_IMAGE_TAG` 恰好一行；
 5. 用 `docker compose config --quiet` 校验配置；
 6. 把 `.env` 的 tag 改为本次 SHA；
-7. `compose pull app` → `compose up -d --wait`（postgres/keycloak/kafka/redis/app）→ `compose run --rm kafka-init`；
-8. **健康判据（方案甲）**：
+7. 镜像就绪：本地已有 `<repository>:<sha>` 则跳过拉取；否则经 `compose.server.yml` 配置的镜像仓库拉取（单次 `timeout 900`，最多 3 次）。仓库不是 `ghcr.io` 时，先用 `ghcr.io` 的 manifest digest 校验镜像代理返回的是同一镜像；
+8. `compose up -d --wait`（postgres/keycloak/kafka/redis/app）→ `compose run --rm kafka-init`；
+9. **健康判据（方案甲）**：
    - 硬判据：`http://127.0.0.1:8080/actuator/health` 返回 `UP`；
    - 硬判据：容器网络内读取 Keycloak discovery，`issuer` 必须等于 app 的 `KEYCLOAK_ISSUER_URI`（由 `docker compose config --format json` 读取）；
    - 公网 `https://app.kevivian.com/actuator/health` 与 `https://auth.kevivian.com/...` **只打印日志**，失败不阻断、不触发回滚；
-9. 任一步失败 → **完整回滚**：还原部署前的三份 Compose 文件、按部署前实际使用的文件集合（含临时 override）重建容器，并用 `:rollback` 固定部署前镜像；随后重新计算该配置的 issuer 期望值，`compose up -d --wait` 并校验本地健康与容器内 issuer。**数据库与 Flyway schema 不会回滚。**
+10. 任一步失败 → **完整回滚**：还原部署前的三份 Compose 文件、按部署前实际使用的文件集合（含临时 override）重建容器，并用 `:rollback` 固定部署前镜像；随后重新计算该配置的 issuer 期望值，`compose up -d --wait` 并校验本地健康与容器内 issuer。**数据库与 Flyway schema 不会回滚。**
 
 ## 2. 当前状态（逐项）
 
@@ -40,13 +41,44 @@ push / merge to main
 | CD-2 | 部署脚本 `scripts/deploy-server.sh` | 已完成 | 部署前快照 / 切换 tag / 拉取 / 等待健康 / 失败时恢复镜像与 Compose 配置 |
 | CD-3 | 健康判据改为本地校验（方案甲） | 已完成 | 提交 `942e421`；公网检查降级为日志 |
 | CD-4 | 服务器前置条件 | 已完成 | `deploy` 有 Docker 权限；`/opt/triagedeck` 可写；`.env` 有 1 条 tag；标准 Compose 校验通过 |
-| CD-5 | 服务器拉取 GHCR | 已完成 | 以 `deploy` 直拉成功，digest 与官方一致；继续用 `ghcr.io`，不改代理 |
+| CD-5 | 服务器镜像源 | 已完成（改用代理） | 直连 GHCR 时 blob 走 `pkg-containers.githubusercontent.com`（185.199.10x/11x.154）反复 reset、实测 22KB/s；改经 `ghcr.dockerproxy.net`，实测 28s 拉完同一镜像，manifest digest 与 `ghcr.io` 一致。见 §2.2 |
 | CD-6 | GitHub Actions Secrets 名称 | 已完成 | 2026-12-03 用户确认 5 个名称均已添加（含 `DEPLOY_PORT=22`） |
 | CD-7 | 合并 PR #9 | **待你执行** | 见 §3.2；合并即首轮部署 |
-| CD-8 | 首轮部署验证 | 未开始 | 合并后由助手执行 §4 |
-| CD-9 | 回滚演练（可选） | 未开始 | 需要一次可控的失败注入，建议稳定后再做 |
+| CD-8 | 首轮部署验证 | **阻塞（网络）** | 已合并并触发部署，但服务器拉取 GHCR 镜像被 `connection reset by peer` 阻断；见 §2.1 |
+| CD-9 | 回滚验证 | 已完成 | run 47074337756 拉取失败后自动回滚，镜像/端口/issuer/访问均恢复 |
 | CD-10 | 公网入口 | 非阻塞 | 腾讯云未备案 SNI 拦截，另行处理，见 §6 |
-| CD-11 | Actions 访问服务器 22 端口 | **阻塞（合并前必须解决）** | UFW 目前只允许 `117.176.187.85` 访问 22；GitHub runner 无法连入。`sshd` 已是仅公钥（`PasswordAuthentication no`、`PermitRootLogin no`） |
+| CD-11 | Actions 访问服务器 22 端口 | 已完成 | 2026-12-03 `ufw limit 22/tcp`，境外多点实测可达 |
+| CD-12 | app 端口绑定 | 已完成（按你的选择保留外部访问） | `compose.server.yml` 改为 `${TRIAGEDECK_APP_HOST_BIND:-127.0.0.1}:8080:8080`，服务器 `.env` 设 `TRIAGEDECK_APP_HOST_BIND=0.0.0.0`，部署成功后仍可用 `http://1.15.146.245:8080` 访问。**公网入口落地后删掉 `.env` 这一行即回到 loopback（明文暴露只是临时手段）** |
+
+### 2.1 最近一次部署尝试（2026-12-03 17:16–17:31）
+
+- Actions run：<https://github.com/kuiwa/TriageDeck/actions/runs/47074337756>
+- `publish` 成功；`deploy` 在 `compose pull app` 阶段失败：
+  `failed to copy: read tcp ...->185.199.111.154:443: read: connection reset by peer`
+- 回滚成功：日志 `Previous image and Compose configuration restored; health checks passed.`
+- 回滚后状态：
+  - `.env`：`TRIAGEDECK_IMAGE_TAG=rollback`
+  - app/keycloak：`0.0.0.0:8080` / `0.0.0.0:8081`（恢复到部署前）
+  - issuer：`https://app.kevivian.com/realms/triagedeck`
+  - `http://1.15.146.245:8080/actuator/health` → `200`
+- 服务器保留 `/opt/triagedeck/compose.current.yml`（当前运行配置的 override，固定 `image: ghcr.io/kuiwa/triagedeck:rollback`）；下一次部署会把它记录进回滚快照。
+
+### 2.2 镜像拉取失败的原因与处置（2026-12-03 19:30 复测）
+
+失败不是超时，也不是镜像太大：
+
+- deploy job 09:17:34 → 09:31:02（13m28s），其中 `Stage standard Compose files` 占 13m24s——该 step 实际执行整个 `deploy-server.sh`，时间全花在 `compose pull app`；
+- 日志里 `1f3a340a25b4 Downloading 1.049MB` 重复约 6900 行且数值不变，说明连接没有数据进来；该 layer 实际 84.5MB；
+- 其余 7 个 layer 都是 `Already exists`（本地已有），只有这 1 层要下载；
+- 最后报 `failed to copy: read tcp 10.0.0.14:...->185.199.111.154:443: read: connection reset by peer`。
+
+19:30 在服务器复测：`https://ghcr.io/v2/` 0.8s 返回 401（正常），但 blob 域 `pkg-containers.githubusercontent.com` 强制解析到 `185.199.111.154` 时 15s 收不到任何字节；强制到 `185.199.108.154` 才 2s 返回。本机直连同一 blob 仅 22KB/s。即：GitHub 的容器 CDN 边缘节点在这条链路上随机挂死/RST，与镜像体积、Actions 超时无关。
+
+处置：
+
+- `compose.server.yml` 的镜像仓库改为 `${TRIAGEDECK_IMAGE_REPOSITORY:-ghcr.dockerproxy.net/kuiwa/triagedeck}`，仍可用 `.env` 的 `TRIAGEDECK_IMAGE_REPOSITORY` 覆盖；
+- `deploy-server.sh` 拉取前用 `ghcr.io` 的 manifest digest 校验代理返回同一镜像（代理是第三方，必须对齐可信源）；
+- 本地已有该 tag 时跳过拉取，拉取失败按 15 分钟超时重试 3 次。
 
 ## 3. 必须由你做的事
 
@@ -119,39 +151,22 @@ pbcopy < ~/.ssh/triagedeck_known_hosts  # 粘贴到 DEPLOY_KNOWN_HOSTS
 
 注意：私钥、数据库口令、`.env` 内容都不要提交到仓库或贴到聊天。
 
-### 3.2 确认维护窗口并合并 PR #9（必须）
+### 3.2 合并 PR #11（当前待合并）
 
-合并即触发首轮 CD，影响如下：
+合并 <https://github.com/kuiwa/TriageDeck/pull/11> 即触发一次真实部署，影响如下：
 
-- 构建并推送本次合并 SHA 的镜像；
-- 服务器切换到标准 Compose：app/keycloak 只监听 loopback，postgres/kafka/redis 不再发布宿主端口；
+- `publish`：构建并推送本次合并 SHA 的镜像到 GHCR；
+- `deploy`：服务器镜像改从 `ghcr.dockerproxy.net/kuiwa/triagedeck:<sha>` 取（manifest digest 与 `ghcr.io` 比对通过才继续）；
+- 服务器切换到标准 Compose：keycloak 只监听 loopback，postgres/kafka/redis 不再发布宿主端口；
+- app 仍可用 `http://1.15.146.245:8080` 访问（`.env` 中 `TRIAGEDECK_APP_HOST_BIND=0.0.0.0`，你已确认保留）；
 - app 重启，预计中断 1–2 分钟；
 - OIDC issuer 从 `https://app.kevivian.com/realms/triagedeck` 切到 `https://auth.kevivian.com/realms/triagedeck`。
 
 失败时脚本自动回滚 app 镜像（数据库不回滚）。
 
-**合并前的前置条件（CD-11）**：服务器 `ufw` 目前只允许 `117.176.187.85` 访问 22 端口，GitHub Actions 的 runner 会被拒绝，`deploy` job 会因 SSH 超时失败。可选处理：
+**CD-11 已解决（历史记录）**：`ufw` 原本只允许 `117.176.187.85` 访问 22，Actions runner 连不进来；2026-12-03 已执行 `sudo ufw limit 22/tcp`（`sshd` 仅公钥），并用境外节点验证 22 可达。若将来再次出现 SSH 超时，先查 `sudo ufw status numbered`，再查腾讯云安全组的 `TCP:22` 入站规则。
 
-```bash
-# 方案一（推荐）：放开 22 并限速；sshd 已是仅公钥登录
-sudo ufw limit 22/tcp
-
-# 方案二：只允许 GitHub Actions 的 IP 段——不可行，api.github.com/meta 的 actions 段有 8350 条 CIDR
-```
-
-改完后用外部节点验证端口可达（避免只验证本机）：
-
-```bash
-curl -sS -H 'Accept: application/json' \
-  'https://check-host.net/check-tcp?host=1.15.146.245:22&max_nodes=3'
-# 稍后用返回的 request_id 查询结果，出现 "Connected" 即代表 UFW 已放行
-```
-
-若 UFW 放开后外部仍连不上，则腾讯云**安全组**也未放行 22，需要在控制台把 `TCP:22` 加入入站规则。
-
-需要你：告诉我一个可合并的时间，并在 GitHub 点 **Merge**；或明确授权我合并。
-
-> 若你要求首轮**不切换 issuer**，请在合并前说一声；当前默认按仓库内的标准 Compose 组合部署。
+**需要你做的**：确认合并时机，然后由我合并 PR #11（或你自己点 Merge）。合并后我会按 §4 验收。
 
 ### 3.3 （可选，不阻塞 CD）备份加密并上传异地
 

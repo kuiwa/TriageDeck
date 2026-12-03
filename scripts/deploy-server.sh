@@ -5,7 +5,8 @@ image_tag="${1:?image tag is required}"
 stage_dir="${2:?staging directory is required}"
 deploy_dir="/opt/triagedeck"
 env_file="$deploy_dir/.env"
-image_name="ghcr.io/kuiwa/triagedeck"
+canonical_registry="ghcr.io"
+image_name=""
 rollback_tag="rollback"
 deployment_started=0
 backup_dir="$deploy_dir/.deploy-backup"
@@ -66,14 +67,16 @@ if [[ -z "$container_id" ]]; then
   exit 1
 fi
 previous_image_id="$(docker inspect --format='{{.Image}}' "$container_id")"
+previous_image_name="$(docker inspect --format='{{.Config.Image}}' "$container_id")"
+previous_image_name="${previous_image_name%:*}"
 previous_config_files="$(docker inspect \
   --format='{{index .Config.Labels "com.docker.compose.project.config_files"}}' \
   "$container_id" 2>/dev/null || true)"
-docker image tag "$previous_image_id" "$image_name:$rollback_tag"
+docker image tag "$previous_image_id" "$previous_image_name:$rollback_tag"
 cat > "$backup_dir/rollback-image.yml" <<EOF
 services:
   app:
-    image: $image_name:$rollback_tag
+    image: $previous_image_name:$rollback_tag
     build: !reset null
 EOF
 
@@ -116,6 +119,83 @@ print(pairs["KEYCLOAK_ISSUER_URI"])
     echo "Could not resolve the app KEYCLOAK_ISSUER_URI from the Compose configuration." >&2
     return 1
   }
+}
+
+refresh_image_name() {
+  image_name="$(compose config --format json | python3 -c '
+import json, sys
+image = json.load(sys.stdin)["services"]["app"]["image"]
+print(image.rsplit(":", 1)[0])
+')" || {
+    echo "Could not resolve the app image name from the Compose configuration." >&2
+    return 1
+  }
+}
+
+# A registry mirror is a third-party cache: compare the manifest digest it serves
+# with the digest published to ghcr.io before deploying anything from it.
+verify_published_digest() {
+  local mirror_registry="${image_name%%/*}"
+  local repository="${image_name#*/}"
+  if [[ "$mirror_registry" == "$canonical_registry" ]]; then
+    return 0
+  fi
+  python3 - "$canonical_registry" "$mirror_registry" "$repository" "$image_tag" <<'PY'
+import json, sys, urllib.request
+
+canonical, mirror, repository, tag = sys.argv[1:5]
+accept = ",".join([
+    "application/vnd.oci.image.index.v1+json",
+    "application/vnd.docker.distribution.manifest.list.v2+json",
+    "application/vnd.oci.image.manifest.v1+json",
+    "application/vnd.docker.distribution.manifest.v2+json",
+])
+
+def anonymous_token(host):
+    try:
+        body = urllib.request.urlopen(
+            f"https://{host}/token?scope=repository:{repository}:pull&service={host}",
+            timeout=20).read()
+        return json.loads(body).get("token")
+    except Exception:
+        return None
+
+def manifest_digest(host):
+    request = urllib.request.Request(
+        f"https://{host}/v2/{repository}/manifests/{tag}", method="HEAD")
+    request.add_header("Accept", accept)
+    token = anonymous_token(host)
+    if token:
+        request.add_header("Authorization", "Bearer " + token)
+    with urllib.request.urlopen(request, timeout=20) as response:
+        return response.headers.get("Docker-Content-Digest")
+
+expected = manifest_digest(canonical)
+actual = manifest_digest(mirror)
+if not expected or expected != actual:
+    print(f"Registry mirror {mirror} serves {actual!r} instead of {expected!r}.", file=sys.stderr)
+    sys.exit(1)
+print(f"Registry mirror {mirror} serves the published manifest {expected}.")
+PY
+}
+
+# GitHub's container CDN is unreachable from this host for minutes at a time, so
+# reuse an image that is already local and retry instead of hanging on one socket.
+ensure_app_image() {
+  local attempt
+  if docker image inspect "$image_name:$image_tag" >/dev/null 2>&1; then
+    echo "Image $image_name:$image_tag is already present locally; skipping the registry pull."
+    return 0
+  fi
+  for attempt in 1 2 3; do
+    if timeout 900 compose pull app; then
+      return 0
+    fi
+    echo "Registry pull attempt $attempt did not finish; retrying in 15s." >&2
+    sleep 15
+  done
+  echo "Could not pull $image_name:$image_tag from the registry." >&2
+  return 1
 }
 
 check_local_health() {
@@ -270,7 +350,9 @@ if ! compose config --quiet; then
   exit 1
 fi
 refresh_issuer_expectation || exit 1
-compose pull app
+refresh_image_name || exit 1
+verify_published_digest || exit 1
+ensure_app_image || exit 1
 compose up -d --wait --wait-timeout 420 postgres keycloak kafka redis app
 compose run --rm kafka-init
 wait_for_health
