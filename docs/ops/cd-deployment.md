@@ -47,7 +47,8 @@ push / merge to main
 | CD-8 | 首轮部署验证 | **阻塞（网络）** | 已合并并触发部署，但服务器拉取 GHCR 镜像被 `connection reset by peer` 阻断；见 §2.1 |
 | CD-9 | 回滚验证 | 已完成 | run 47074337756 拉取失败后自动回滚，镜像/端口/issuer/访问均恢复 |
 | CD-10 | 公网入口 | 非阻塞 | 腾讯云未备案 SNI 拦截，另行处理，见 §6 |
-| CD-11 | Actions 访问服务器 22 端口 | **阻塞（合并前必须解决）** | UFW 目前只允许 `117.176.187.85` 访问 22；GitHub runner 无法连入。`sshd` 已是仅公钥（`PasswordAuthentication no`、`PermitRootLogin no`） |
+| CD-11 | Actions 访问服务器 22 端口 | 已完成 | 2026-12-03 `ufw limit 22/tcp`，境外多点实测可达 |
+| CD-12 | app 端口绑定 | 已完成（按你的选择保留外部访问） | `compose.server.yml` 改为 `${TRIAGEDECK_APP_HOST_BIND:-127.0.0.1}:8080:8080`，服务器 `.env` 设 `TRIAGEDECK_APP_HOST_BIND=0.0.0.0`，部署成功后仍可用 `http://1.15.146.245:8080` 访问。**公网入口落地后删掉 `.env` 这一行即回到 loopback（明文暴露只是临时手段）** |
 
 ### 2.1 最近一次部署尝试（2026-12-03 17:16–17:31）
 
@@ -150,39 +151,22 @@ pbcopy < ~/.ssh/triagedeck_known_hosts  # 粘贴到 DEPLOY_KNOWN_HOSTS
 
 注意：私钥、数据库口令、`.env` 内容都不要提交到仓库或贴到聊天。
 
-### 3.2 确认维护窗口并合并 PR #9（必须）
+### 3.2 合并 PR #11（当前待合并）
 
-合并即触发首轮 CD，影响如下：
+合并 <https://github.com/kuiwa/TriageDeck/pull/11> 即触发一次真实部署，影响如下：
 
-- 构建并推送本次合并 SHA 的镜像；
-- 服务器切换到标准 Compose：app/keycloak 只监听 loopback，postgres/kafka/redis 不再发布宿主端口；
+- `publish`：构建并推送本次合并 SHA 的镜像到 GHCR；
+- `deploy`：服务器镜像改从 `ghcr.dockerproxy.net/kuiwa/triagedeck:<sha>` 取（manifest digest 与 `ghcr.io` 比对通过才继续）；
+- 服务器切换到标准 Compose：keycloak 只监听 loopback，postgres/kafka/redis 不再发布宿主端口；
+- app 仍可用 `http://1.15.146.245:8080` 访问（`.env` 中 `TRIAGEDECK_APP_HOST_BIND=0.0.0.0`，你已确认保留）；
 - app 重启，预计中断 1–2 分钟；
 - OIDC issuer 从 `https://app.kevivian.com/realms/triagedeck` 切到 `https://auth.kevivian.com/realms/triagedeck`。
 
 失败时脚本自动回滚 app 镜像（数据库不回滚）。
 
-**合并前的前置条件（CD-11）**：服务器 `ufw` 目前只允许 `117.176.187.85` 访问 22 端口，GitHub Actions 的 runner 会被拒绝，`deploy` job 会因 SSH 超时失败。可选处理：
+**CD-11 已解决（历史记录）**：`ufw` 原本只允许 `117.176.187.85` 访问 22，Actions runner 连不进来；2026-12-03 已执行 `sudo ufw limit 22/tcp`（`sshd` 仅公钥），并用境外节点验证 22 可达。若将来再次出现 SSH 超时，先查 `sudo ufw status numbered`，再查腾讯云安全组的 `TCP:22` 入站规则。
 
-```bash
-# 方案一（推荐）：放开 22 并限速；sshd 已是仅公钥登录
-sudo ufw limit 22/tcp
-
-# 方案二：只允许 GitHub Actions 的 IP 段——不可行，api.github.com/meta 的 actions 段有 8350 条 CIDR
-```
-
-改完后用外部节点验证端口可达（避免只验证本机）：
-
-```bash
-curl -sS -H 'Accept: application/json' \
-  'https://check-host.net/check-tcp?host=1.15.146.245:22&max_nodes=3'
-# 稍后用返回的 request_id 查询结果，出现 "Connected" 即代表 UFW 已放行
-```
-
-若 UFW 放开后外部仍连不上，则腾讯云**安全组**也未放行 22，需要在控制台把 `TCP:22` 加入入站规则。
-
-需要你：告诉我一个可合并的时间，并在 GitHub 点 **Merge**；或明确授权我合并。
-
-> 若你要求首轮**不切换 issuer**，请在合并前说一声；当前默认按仓库内的标准 Compose 组合部署。
+**需要你做的**：确认合并时机，然后由我合并 PR #11（或你自己点 Merge）。合并后我会按 §4 验收。
 
 ### 3.3 （可选，不阻塞 CD）备份加密并上传异地
 

@@ -5,7 +5,7 @@ services:
     image: ${TRIAGEDECK_IMAGE_REPOSITORY:-ghcr.dockerproxy.net/kuiwa/triagedeck}:${TRIAGEDECK_IMAGE_TAG:?set TRIAGEDECK_IMAGE_TAG}
     build: !reset null
     ports: !override
-      - "127.0.0.1:8080:8080"
+      - "${TRIAGEDECK_APP_HOST_BIND:-127.0.0.1}:8080:8080"
     restart: unless-stopped
   keycloak:
     ports: !override
