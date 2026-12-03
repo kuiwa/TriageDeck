@@ -19,7 +19,7 @@
 
 | 项目 | 当前记录 |
 |---|---|
-| CD 实现 | PR #9 已打开；远端分支当前包含 `cf865fb`。本地后续文档修正提交 `d480165` 尚未推送 |
+| CD 实现 | PR #9 已打开；远端分支当前包含 `cf865fb`。本地后续文档更新尚未推送 |
 | 工作流触发 | `main` 上的 CI 成功后触发 CD；PR 本身不部署 |
 | 部署方式 | GitHub-hosted Actions 经 SSH 部署，固定校验 SSH host key |
 | 部署镜像 | 提交 SHA 标签；`latest` 仅作便利标签，不能作为回滚依据 |
@@ -33,7 +33,7 @@
 
 | ID | 项目 | 状态 | 证据/备注 |
 |---|---|---|---|
-| CD-01 | 将部署实现推送到 GitHub 并创建 PR | 进行中 | PR #9 已开；PR head 为 `cf865fb`，`test` 检查成功。本地 `d480165` 还未推送 |
+| CD-01 | 将部署实现推送到 GitHub 并创建 PR | 进行中 | PR #9 已开；PR head 为 `cf865fb`，`test` 检查成功。本地后续文档提交推送因网络超时未完成 |
 | CD-02 | 检查服务器前置条件与当前运行状态 | 阻塞 | App 本机/公网 health 为 `UP`，但仍是调试 Compose；`deploy` 无 Docker socket 权限、部署目录不可写、`.env` 缺少镜像 tag；见 CD-I01～CD-I03、CD-I07 |
 | CD-03 | 完成 PostgreSQL 与 Keycloak 数据库备份 | 阻塞 | 尚未备份；需先恢复部署用户 Docker 权限 |
 | CD-04 | 确认部署用户可以从 `ghcr.io` 拉取镜像 | 阻塞 | 用 `ubuntu` 用户直接拉取时 GHCR blob 请求超时；未得到完整拉取结果，见 CD-I04 |
