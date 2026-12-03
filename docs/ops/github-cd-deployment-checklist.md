@@ -1,0 +1,282 @@
+# GitHub CD 服务器部署执行清单
+
+> 用途：按顺序启用并验证 `main` 合并后的 GitHub Actions 自动部署。每项完成后更新状态和证据；遇到问题时登记在本文末尾的问题记录表，解决后补上原因、处理方式和验证结果。
+>
+> 此清单不替代 [deployment-runbook.md](./deployment-runbook.md) 或 [ubuntu-24.04-server-setup.md](./ubuntu-24.04-server-setup.md)。所有密码、PAT、SSH 私钥、Cloudflare Token 和 `.env` 内容都不得写入本文、GitHub issue、日志或聊天。
+
+## 1. 状态约定与当前快照
+
+状态只使用以下值：
+
+| 状态 | 含义 |
+|---|---|
+| 未开始 | 尚未执行 |
+| 进行中 | 正在处理，尚未通过验收 |
+| 已完成 | 验收通过，并在“证据/备注”中记录结果 |
+| 阻塞 | 暂时不能继续；必须在问题记录表登记阻塞原因 |
+
+| 项目 | 当前记录 |
+|---|---|
+| CD 实现 | 已在本地提交 `cf865fb`，分支 `cd-deployment`；仍需确认已推送并合并到 `main` |
+| 工作流触发 | `main` 上的 CI 成功后触发 CD；PR 本身不部署 |
+| 部署方式 | GitHub-hosted Actions 经 SSH 部署，固定校验 SSH host key |
+| 部署镜像 | 提交 SHA 标签；`latest` 仅作便利标签，不能作为回滚依据 |
+| 服务器配置切换 | 首次成功部署会从临时 `compose.debug.yml` 切到标准 Compose 文件组合 |
+| 服务器与 GitHub Secrets | 本次实现时未连接生产服务器，也未检查或配置 GitHub Secrets；需由操作者逐项确认 |
+
+服务器文档记录的当前状态是临时调试 Compose 覆盖。执行前请重新确认实际状态；在首轮部署成功前，按调试 Compose 文件组合操作，切勿只用基础 Compose 文件启动服务。
+
+## 2. 执行总览
+
+| ID | 项目 | 状态 | 证据/备注 |
+|---|---|---|---|
+| CD-01 | 将部署实现推送到 GitHub 并创建 PR | 未开始 | |
+| CD-02 | 检查服务器前置条件与当前运行状态 | 未开始 | |
+| CD-03 | 完成 PostgreSQL 与 Keycloak 数据库备份 | 未开始 | |
+| CD-04 | 确认部署用户可以从 `ghcr.io` 拉取镜像 | 未开始 | |
+| CD-05 | 配置部署 SSH 公钥并验证 SSH 主机指纹 | 未开始 | |
+| CD-06 | 在 GitHub 仓库配置 Actions Secrets | 未开始 | |
+| CD-07 | CI 通过后合并 PR 到 `main` | 未开始 | |
+| CD-08 | 检查 CD、服务器健康状态和标准 Compose 切换结果 | 未开始 | |
+| CD-09 | 如有失败，登记问题并验证修复 | 未开始 | |
+
+完成一项后，将该项状态改为 `已完成`，并记录时间、Actions run 链接、commit SHA 或服务器检查结果。不要把秘密值记入证据栏。
+
+## 3. CD-01：推送实现并创建 PR
+
+当前实现提交为 `cf865fb`，位于 `cd-deployment` 分支。先确认提交和工作区，再推送：
+
+```bash
+cd /Users/wangkui/repository/TriageDeck
+git status --short --branch
+git log -1 --oneline
+git push -u origin cd-deployment
+```
+
+在 GitHub 创建 `cd-deployment` → `main` 的 PR。PR 阶段应运行 CI；此时 CD 不应部署。**不要在服务器准备及 GitHub Secrets 配置完成前合并 PR。**
+
+验收：
+
+- PR 包含 CD 工作流、部署脚本和部署文档。
+- PR CI 成功。
+- 没有把 `.env`、密钥或部署备份加入提交。
+
+## 4. CD-02：检查服务器前置条件
+
+使用现有管理员方式登录服务器，再以部署用户检查。将主机、用户、SSH 端口替换为实际值：
+
+```bash
+ssh -p 22 deploy@SERVER_HOST
+cd /opt/triagedeck
+id -un
+docker compose version
+docker info >/dev/null
+test -f /opt/triagedeck/.env
+test -f /opt/triagedeck/keycloak/realm-export.json
+grep -c '^TRIAGEDECK_IMAGE_TAG=' /opt/triagedeck/.env
+docker compose -f docker-compose.yml -f compose.debug.yml \
+  --profile kafka --profile redis ps
+curl -fsS http://127.0.0.1:8080/actuator/health
+```
+
+预期：
+
+- 部署用户是非 root 用户，且不使用 `sudo` 运行部署流程。
+- `docker compose version` 显示 v2.24.4 或以上，`docker info` 成功。
+- `.env` 和 `keycloak/realm-export.json` 存在；`.env` 中 `TRIAGEDECK_IMAGE_TAG` 恰好一行。
+- 当前 Compose 能看到正在运行的 App 容器。部署脚本依赖这个容器制作回滚镜像快照；如果查不到 App，先停止，不要合并。
+- 本机 App health 返回 JSON，状态为 `UP`。
+
+同时确认服务器可以出站访问 GHCR 和公网 health/OIDC 地址；Cloudflare Tunnel 当前可用，路由指向服务器本机 App/Keycloak 端口。Tunnel 服务可由管理员检查：
+
+```bash
+sudo systemctl is-active cloudflared-triagedeck.service
+```
+
+如果 Tunnel 名称不是 `triagedeck`，请检查实际对应的 systemd unit。
+
+不要 `cat .env`、运行会打印全部环境变量的命令，或把 `.env` 内容贴到日志/聊天。
+
+## 5. CD-03：备份数据库
+
+首轮部署前备份业务库 `triagedeck` 和 Keycloak 库 `keycloak`。以下命令使用服务器当前的调试 Compose 组合：
+
+```bash
+cd /opt/triagedeck
+BACKUP_DIR="$HOME/triagedeck-backups"
+mkdir -m 700 -p "$BACKUP_DIR"
+BACKUP_TS=$(date -u +%Y%m%dT%H%M%SZ)
+
+docker compose -f docker-compose.yml -f compose.debug.yml \
+  --profile kafka --profile redis exec -T postgres \
+  pg_dump -U triagedeck triagedeck \
+  >"$BACKUP_DIR/triagedeck-$BACKUP_TS.sql"
+
+docker compose -f docker-compose.yml -f compose.debug.yml \
+  --profile kafka --profile redis exec -T postgres \
+  pg_dump -U triagedeck keycloak \
+  >"$BACKUP_DIR/keycloak-$BACKUP_TS.sql"
+
+chmod 600 "$BACKUP_DIR"/*.sql
+test -s "$BACKUP_DIR/triagedeck-$BACKUP_TS.sql"
+test -s "$BACKUP_DIR/keycloak-$BACKUP_TS.sql"
+```
+
+将备份加密并复制到服务器以外的安全位置，记录备份位置和时间，但不要把数据库备份提交到 Git。CD 的自动回滚只恢复 App 镜像，不会回滚 Flyway schema 或数据库数据。
+
+## 6. CD-04：验证 GHCR 拉取权限
+
+在服务器上以**部署用户**测试工作流实际使用的 GHCR 地址：
+
+```bash
+docker pull ghcr.io/kuiwa/triagedeck:latest
+```
+
+若镜像为私有且拉取提示未授权，用只具备 `read:packages` 权限的凭据登录。凭据在交互提示中输入，不要放进命令参数：
+
+```bash
+docker login ghcr.io -u GITHUB_USERNAME
+```
+
+成功标准：部署用户可以拉取 `ghcr.io/kuiwa/triagedeck`。只测试 `ghcr.docker.proxy.net` 不够；当前部署脚本使用 `ghcr.io`。若只有代理地址可用，将此项标为 `阻塞` 并记录问题，先解决地址/网络配置，不要继续合并。
+
+## 7. CD-05：准备 SSH 部署密钥和 host key
+
+在可信的管理员电脑生成专用 Ed25519 key，确保目标文件尚不存在。当前工作流直接使用 `ssh` 的 `BatchMode`，因此私钥不能要求交互式口令：
+
+```bash
+ssh-keygen -t ed25519 \
+  -C "github-actions-triagedeck" \
+  -f ~/.ssh/triagedeck_actions \
+  -N ""
+```
+
+把 `~/.ssh/triagedeck_actions.pub` 公钥添加到服务器部署用户的 `~/.ssh/authorized_keys`。用现有管理员登录方式编辑时，确保 `.ssh` 目录权限为 `700`、`authorized_keys` 权限为 `600`，属主为部署用户。**只将私钥放入 GitHub Secret，不要提交或复制进项目目录。** Docker 组具有接近 root 的权限，应限制对部署账户和该 Secret 的访问。
+
+在管理员电脑收集服务器 host key：
+
+```bash
+ssh-keyscan -p 22 -t ed25519 SERVER_HOST > ~/.ssh/triagedeck_known_hosts
+ssh-keygen -lf ~/.ssh/triagedeck_known_hosts
+```
+
+将显示的指纹与服务器控制台/可信管理通道确认的指纹核对，例如由管理员在服务器查看：
+
+```bash
+sudo ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
+```
+
+若服务器未启用 Ed25519 host key，改用服务器实际启用的 host key 类型。核对一致后，才可把 `triagedeck_known_hosts` 中对应的原始行放入 GitHub Secret。若 SSH 使用非默认端口，`ssh-keyscan -p PORT` 生成的主机字段应为 `[HOST]:PORT`，并且本地测试、`DEPLOY_HOST` 和 Secret 中的主机名要一致。
+
+验证部署 key 可以非交互登录并运行 Docker：
+
+```bash
+ssh -i ~/.ssh/triagedeck_actions \
+  -p 22 \
+  -o BatchMode=yes \
+  -o StrictHostKeyChecking=yes \
+  -o UserKnownHostsFile=~/.ssh/triagedeck_known_hosts \
+  deploy@SERVER_HOST \
+  'id -un && docker compose version && docker info >/dev/null'
+```
+
+## 8. CD-06：设置 GitHub Actions Secrets
+
+GitHub 仓库页面进入 **Settings → Secrets and variables → Actions → Repository secrets**，逐项添加：
+
+| Secret | 值 |
+|---|---|
+| `DEPLOY_HOST` | SSH 主机名或 IP，不带 `user@`、协议或路径 |
+| `DEPLOY_USER` | 已授权的非 root 部署用户 |
+| `DEPLOY_PORT` | 可选；非 22 端口才设置 |
+| `DEPLOY_SSH_PRIVATE_KEY` | `triagedeck_actions` 私钥全文，包含 BEGIN/END 行 |
+| `DEPLOY_KNOWN_HOSTS` | 已经核对指纹的 `known_hosts` 原始行 |
+
+不要把服务器 `.env`、数据库密码或 GHCR PAT 添加为 Actions Secret。工作流使用 `GITHUB_TOKEN` 发布镜像；服务器拉取私有镜像所需的只读凭据保存在服务器部署用户的 Docker 配置中。
+
+验收：Secret 名称拼写准确、SSH key 非交互登录测试通过、host key 已独立核验。不要把 Secret 的值写入本清单。
+
+## 9. CD-07：合并并观察 Actions
+
+合并前复核 CD-02 到 CD-06 都已标记 `已完成`。然后合并 PR 到 `main`。
+
+在 GitHub Actions 查看：
+
+1. `CI` 对合并到 `main` 的 push 运行并成功。
+2. 随后 `CD` 发布 SHA 镜像并运行 SSH 部署。
+3. `publish` 和 `deploy` job 均成功。
+
+CD 会跳过旧于当前 `main` HEAD 的 CI 结果，避免旧提交覆盖新版本。若 Secrets 是合并后才配置的，在补齐后从 Actions 页面重跑失败的 CD job。
+
+## 10. CD-08：首轮部署后验证
+
+首轮成功后，工作流会使用以下 Compose 文件，**不再叠加 `compose.debug.yml`**：
+
+- `docker-compose.yml`
+- `docker-compose.public.yml`
+- `compose.server.yml`
+
+它会将 App 和 Keycloak 端口限制到 loopback、取消 Postgres 的宿主机端口发布，并为长运行容器设置重启策略。确认 Cloudflare Tunnel 仍可访问 loopback origin。
+
+在服务器检查：
+
+```bash
+cd /opt/triagedeck
+docker compose \
+  -f docker-compose.yml \
+  -f docker-compose.public.yml \
+  -f compose.server.yml \
+  --profile kafka \
+  --profile redis \
+  ps
+
+grep '^TRIAGEDECK_IMAGE_TAG=' .env
+curl -fsS http://127.0.0.1:8080/actuator/health
+curl -fsS https://app.kevivian.com/actuator/health
+curl -fsS https://auth.kevivian.com/realms/triagedeck/.well-known/openid-configuration
+```
+
+验收标准：
+
+- App 本机与公网 `/actuator/health` 的状态为 `UP`。
+- OIDC discovery 的 `issuer` 是 `https://auth.kevivian.com/realms/triagedeck`。
+- `.env` 中 App 镜像 tag 是本次合并的 commit SHA。
+- Compose 状态显示长运行服务正常；`kafka-init` 是一次性任务，成功后退出是正常现象。
+- App/Keycloak 仅监听 loopback，Postgres 没有宿主机发布端口，Cloudflare Tunnel 服务正常。
+
+记录 CD Actions run 链接、部署 SHA、验证时间和结果，再将 CD-08 标为 `已完成`。
+
+## 11. CD-09：故障处理与问题关闭
+
+| 现象 | 处理顺序 |
+|---|---|
+| `publish` 失败 | 查看 build/push 日志；核对 CI 结论、`packages: write` 权限和 GHCR package 仓库访问权限 |
+| SSH 无法连接 | 核对 `DEPLOY_HOST`、`DEPLOY_USER`、可选 `DEPLOY_PORT`、防火墙、私钥公钥配对和 `DEPLOY_KNOWN_HOSTS` |
+| 服务器拉取 GHCR 失败 | 以部署用户重测 `docker pull ghcr.io/kuiwa/triagedeck:latest`；确认该用户的 GHCR 只读认证 |
+| 脚本报告找不到 App 容器 | 确认 `/opt/triagedeck`、Compose project 和服务名与正在运行的服务一致；先恢复并验证 App，之后再重试 |
+| 本机健康失败 | 检查 Compose 状态和 `app`、`postgres`、`keycloak`、`kafka`、`redis` 日志；确认自动回滚结果 |
+| 本机健康正常但公网检查失败 | 检查 Cloudflare Tunnel、App/Auth Public Hostname origin、DNS/网络和 OIDC issuer |
+| 数据库迁移相关故障 | 自动回滚不还原数据库；先保留现场、确认备份，再按数据库恢复流程处理 |
+
+查看日志时只输出必要的容器日志，不打印 `.env`、环境变量、Token、密码、请求体或完整敏感数据。若脚本回滚后健康检查仍失败，不要反复重跑部署；先登记问题并恢复服务。
+
+### 问题记录表
+
+每发现一个问题新增一行；解决后填写处理方法及验证证据，状态改为 `已解决`。如需暂缓，写明阻塞原因和下一步负责人。
+
+| ID | 日期 | 关联步骤 | 问题/影响 | 状态 | 解决方式 | 验证证据/链接 |
+|---|---|---|---|---|---|---|
+| | | | | | | |
+
+## 12. 完成记录
+
+| 项目 | 记录 |
+|---|---|
+| 首次成功部署时间 | |
+| 部署 commit SHA | |
+| GitHub Actions CD run | |
+| App 本机 health | |
+| App 公网 health | |
+| OIDC issuer | |
+| 数据库备份位置（不含备份内容） | |
+| 遗留问题/后续动作 | |
