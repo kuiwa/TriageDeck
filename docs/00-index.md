@@ -29,8 +29,10 @@
 | 17 | `docs/session-sync-recovery.md` | Copilot Chat 本地会话存储与 Rebuild 后恢复排查记录（非持久性保证） | 运维记录 | 开发者 |
 | 18 | `docs/ops/cloudflare-tunnel.md` | 公网接入：Cloudflare Tunnel 拓扑、脚本用法、Keycloak/issuer 改造、加固与排障 | 运维方案 v1 | 运维/开发者 |
 | 19 | `docs/ops/deployment-runbook.md` | Codespace 上使用 GHCR 镜像、服务器迁移准备与 GitHub Actions 部署方案 | 操作手册 | 运维/开发者 |
-| 20 | `docs/ops/ubuntu-24.04-server-setup.md` | Ubuntu 24.04 LTS 单机环境、安全组、Docker Compose、Cloudflare Tunnel 与运维步骤 | 操作手册 | 运维/开发者 |
-| 21 | `docs/ops/server-security-hardening.md` | Nginx 公网演示服务器加固步骤、检查基线与逐项状态跟踪 | 执行跟踪 | 运维/开发者 |
+| 20 | `docs/ops/cd-deployment.md` | GitHub CD 自动部署：链路、判据、逐项状态、必须由人执行的步骤 | 执行跟踪 | 运维/开发者 |
+| 20b | `docs/ops/github-cd-deployment-checklist.md` | 已停用（历史记录）：曾包含公网入口排查与 Tunnel 相关内容 | 归档 | 运维/开发者 |
+| 21 | `docs/ops/ubuntu-24.04-server-setup.md` | Ubuntu 24.04 LTS 单机环境、安全组、Docker Compose、Cloudflare Tunnel 与运维步骤 | 操作手册 | 运维/开发者 |
+| 22 | `docs/ops/server-security-hardening.md` | Nginx 公网演示服务器加固步骤、检查基线与逐项状态跟踪 | 执行跟踪 | 运维/开发者 |
 
 ## 2. 本套文档的修订原则
 

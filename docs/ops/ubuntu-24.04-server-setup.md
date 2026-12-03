@@ -200,8 +200,10 @@ docker login ghcr.io -u YOUR_GITHUB_USERNAME
 ```bash
 cd /opt/triagedeck
 export TRIAGEDECK_IMAGE_TAG=latest
-docker pull "ghcr.docker.proxy.net/kuiwa/triagedeck:${TRIAGEDECK_IMAGE_TAG}"
+docker pull "ghcr.dockerproxy.net/kuiwa/triagedeck:${TRIAGEDECK_IMAGE_TAG}"
 ```
+
+该代理地址仅用于手动拉取测试。自动部署的 Compose 与部署脚本目前使用 `ghcr.io`；代理拉取成功不代表自动部署的直连路径已通过。切换 CD 镜像源前，须验证 SHA tag 和 rollback tag 均可由代理取得。
 
 不要用 `cat .env` 或 `env` 输出环境变量来排障。
 
@@ -317,7 +319,7 @@ dc up -d kafka-init
 
 上面的自动恢复说明适用于按 §4.3 创建的标准 `compose.server.yml`。当前调试服务器另有本地文件 `/opt/triagedeck/compose.debug.yml`；App、Keycloak 和 Postgres 当前检查到的 Docker 重启策略为 `no`，且 Docker `live-restore=false`，所以 Docker 服务重启或系统重启后，容器不会自动启动。UFW 和 SSH 配置会保留。
 
-手动恢复时必须同时指定基础文件和调试覆盖文件；只用基础 Compose 文件可能重新发布 Postgres 的 `5432` 端口：
+在自动部署完成前，手动恢复必须同时指定基础文件和调试覆盖文件；只用基础 Compose 文件可能重新发布 Postgres 的 `5432` 端口：
 
 ```bash
 cd /opt/triagedeck
@@ -325,21 +327,25 @@ docker compose -f docker-compose.yml -f compose.debug.yml \
   --profile kafka --profile redis up -d
 ```
 
-如需自动恢复，应在调试覆盖文件中为需要常驻的服务配置 `restart: unless-stopped`，然后用相同的 Compose 文件组合重新创建服务。一次性任务 `kafka-init` 不应设置自动重启。调试端口的临时开放范围和关闭条件见 [server-security-hardening.md](./server-security-hardening.md)。
+下一次 `main` 合并且 CI 成功后，GitHub CD 会切换到标准 `compose.server.yml`，不再叠加 `compose.debug.yml`；这会为长运行容器设置 `restart: unless-stopped`，并将 Keycloak 和 App 端口限制到 loopback。切换完成后，按标准 Compose 文件组合操作。调试端口的临时开放范围和关闭条件见 [server-security-hardening.md](./server-security-hardening.md)。
 
-### 7.2 手动升级
+### 7.2 自动部署与手动恢复
 
-当前仓库 CD 只发布 `latest`，没有 SHA 镜像标签或远程部署。启用不可变 SHA 标签前，可先手动使用 `latest`：
+GitHub CD 在 `main` 上的 CI 成功后发布提交 SHA 标签并 SSH 部署。自动部署会等待 Compose 服务健康，并检查本机与公网 App health 及公网 OIDC discovery；失败时恢复部署前的 App 镜像。启用前的 GitHub secrets、SSH host key 和 GHCR 前置条件见 [deployment-runbook.md](./deployment-runbook.md) §4.2。
+
+自动部署不可用时，可在服务器手动更新。优先使用提交 SHA，不要只依赖可变的 `latest`：
 
 ```bash
 cd /opt/triagedeck
-docker pull ghcr.io/kuiwa/triagedeck:latest
-export TRIAGEDECK_IMAGE_TAG=latest
-dc up -d --no-build app
+sed -i 's/^TRIAGEDECK_IMAGE_TAG=.*/TRIAGEDECK_IMAGE_TAG=COMMIT_SHA_HERE/' .env
+export TRIAGEDECK_IMAGE_TAG=COMMIT_SHA_HERE
+docker pull "ghcr.io/kuiwa/triagedeck:${TRIAGEDECK_IMAGE_TAG}"
+dc up -d --wait --wait-timeout 420 postgres keycloak kafka redis app
+dc run --rm kafka-init
 curl -fsS http://127.0.0.1:8080/actuator/health
 ```
 
-建议后续改用提交 SHA 标签：更新前记录当前 `.env` 中的 `TRIAGEDECK_IMAGE_TAG`，设置新 SHA、pull 并更新 app；健康检查失败时恢复旧 tag 并重新执行 `dc up -d --no-build app`。升级前备份数据库。不要只依赖 `latest` 回滚。
+更新前记录当前运行的 App 镜像 SHA。健康检查失败时，将 `.env` 的 `TRIAGEDECK_IMAGE_TAG` 恢复为该 SHA，再执行 `dc up -d --wait --wait-timeout 420 postgres keycloak kafka redis app`。CD 自动恢复只切换 App 镜像，不会回滚 Flyway schema 或业务数据；升级前应确认备份可用。
 
 ### 7.3 PostgreSQL 备份
 

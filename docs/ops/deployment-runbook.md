@@ -1,18 +1,18 @@
 # TriageDeck 部署操作手册
 
-> 目标：先在 GitHub Codespace 用 GHCR 镜像运行 TriageDeck（方案 B），之后迁移到自有服务器并自动部署（方案 D）。
-> 当前仓库的 CD 只构建并推送 `ghcr.io/kuiwa/triagedeck:latest`，**尚未实现服务器自动部署**。
-> Cloudflare Tunnel 的域名、路由与应用公网配置详见 [cloudflare-tunnel.md](./cloudflare-tunnel.md)。
+> 目标：提供 GitHub Codespace 验证（方案 B）和自有服务器自动部署（方案 D）的操作说明。
+> CD 在 `main` 的 CI 成功后发布提交 SHA 镜像并通过 SSH 部署；部署等待本地容器健康，并在容器网络内校验 Keycloak OIDC issuer 与 App 的 `KEYCLOAK_ISSUER_URI` 一致；公网可达性只记录日志，不作为回滚依据。部署失败时会恢复先前运行的 App 镜像。
+> Cloudflare Tunnel 当前**已停用**（用户因延迟要求停用），不属于 CD 必需项；公网入口问题与 CD 无关，详见 [cd-deployment.md](./cd-deployment.md) 与 [cloudflare-tunnel.md](./cloudflare-tunnel.md)。
 > Ubuntu 24.04 LTS 服务器从零搭建步骤详见 [ubuntu-24.04-server-setup.md](./ubuntu-24.04-server-setup.md)。
 
 ## 1. 部署路线
 
 | 阶段 | 方案 | 用途 |
 |---|---|---|
-| 现在 | B：Codespace 拉取 GHCR 镜像并用 Compose 启动依赖 | 验证发布镜像、公网访问和登录流程 |
-| 后续 | D：自有服务器运行 Compose，GitHub Actions 通过 SSH 部署 | Codespace 回收后仍可持续在线 |
+| 验证环境 | B：Codespace 拉取 GHCR 镜像并用 Compose 启动依赖 | 验证发布镜像、公网访问和登录流程 |
+| 服务器 | D：自有服务器运行 Compose，GitHub Actions 通过 SSH 部署 | Codespace 回收后仍可持续在线 |
 
-建议服务器阶段采用 **SSH 部署**：GitHub-hosted Actions 通过受限 SSH 凭据触发服务器更新，不必让服务器长期持有 GitHub Runner。自托管 Runner 可作为备选，见 §5.3。
+服务器自动部署采用 **SSH 部署**：GitHub-hosted Actions 通过受限 SSH 凭据触发服务器更新，不必让服务器长期持有 GitHub Runner。自托管 Runner 可作为备选，见 §5.3。
 
 ## 2. 方案 B：在 Codespace 使用 GHCR 镜像
 
@@ -27,8 +27,8 @@
   ```
 
   用编辑器填写 `POSTGRES_PASSWORD`、`KEYCLOAK_ADMIN_PASSWORD`、三个 `KC_DEMO_*_PASSWORD` 和 `KC_COLLECTOR_SECRET`。不要提交 `.env`，也不要把密钥贴进命令或聊天。
-- `KEYCLOAK_HOST_PORT` 必须与实际可用端口一致。本 Codespace 使用 `8082`；如果端口不同，需同步检查公网 Tunnel origin。
-- Cloudflare Zero Trust 中已有 `app.kevivian.com` 和 `auth.kevivian.com` 两条 Public Hostname 路由，分别转到 app 的 `8080` 和 Keycloak 的 Codespace 主机端口。
+- `KEYCLOAK_HOST_PORT` 必须与实际可用端口一致。本 Codespace 使用 `8082`；如果端口不同，需同步检查公网入口 origin（Tunnel 当前已停用，见 [cd-deployment.md](./cd-deployment.md) §6）。
+- Cloudflare Zero Trust 中的两条 Public Hostname 路由（`app.kevivian.com` / `auth.kevivian.com`）属于历史配置；Tunnel 当前已停用，不作为 CD 验收项。
 
 ### 2.2 拉取应用镜像
 
@@ -117,7 +117,9 @@ curl -fsS https://auth.kevivian.com/realms/triagedeck/.well-known/openid-configu
 
 浏览器打开 `https://app.kevivian.com`，实际验证登录、页面刷新和退出。Keycloak 根路径返回 HTTP 302 可以是正常重定向；用 OIDC discovery URL 判断 realm 是否可用。
 
-### 2.5 启动 Cloudflare Tunnel
+### 2.5 启动 Cloudflare Tunnel（当前停用，仅保留历史说明）
+
+> 用户已要求暂时停用 Tunnel（延迟原因）；本节仅用于需要恢复时的历史参考，不属于 CD 流程。
 
 如果 Codespace 本身负责运行 Tunnel，使用仓库脚本：
 
@@ -173,35 +175,32 @@ curl -fsS http://localhost:8080/actuator/health
 
 ## 4. 方案 D：服务器自动部署
 
-### 4.1 当前能力和缺口
+### 4.1 自动部署流程
 
-当前 [CD 工作流](../../.github/workflows/cd.yml) 在 push 到 `main` 后构建并推送 `ghcr.io/<owner>/triagedeck:latest`。它没有 SSH 到服务器、更新 Compose、部署后健康检查或失败回滚步骤。
+当前 [CD 工作流](../../.github/workflows/cd.yml) 等待 `main` 上的 CI 成功，再为该提交构建 SHA 标签镜像并更新 `latest`。旧于当前 `main` HEAD 的 CI 结果会跳过发布，避免旧构建覆盖新版本。
 
-镜像标签目前只有可变的 `latest`。服务器自动部署前建议补齐：
+服务器部署使用仓库的 `docker-compose.yml`、`docker-compose.public.yml` 和标准 `compose.server.yml`，不使用临时 `compose.debug.yml`。工作流等待 Compose 服务健康，验证本机 App health，并在容器网络内校验 Keycloak discovery 的 `issuer` 与 App 的 `KEYCLOAK_ISSUER_URI` 一致；公网 health/OIDC 只记录日志。健康检查失败时，将服务器 `.env` 的镜像 tag 切到先前容器镜像的本地 `rollback` 标签并恢复服务；数据库 schema/data 不会自动回滚。
 
-- 用提交 SHA 或 release 版本生成不可变镜像标签，同时按需保留 `latest`。
-- 让部署依赖 CI 成功；不要让发布和测试彼此无关地并发执行。
-- 部署后检查 app health、Keycloak OIDC discovery 和公网路径。
-- 健康检查失败时停止推进并保留上一个可回滚镜像版本。
-- GitHub secrets 仅保存 SSH 私钥等部署凭据，不保存应用运行时 `.env`。
+### 4.2 启用 GitHub Actions SSH 部署
 
-在这些功能加入并验证前，可按 §4.4 手动在服务器拉取和更新。
+工作流将当前提交的标准 Compose 文件和 `scripts/deploy-server.sh` 暂存到服务器，然后执行部署脚本。App 镜像使用不可变提交 SHA；`latest` 仅用于便于人工拉取，不作为回滚依据。
 
-### 4.2 推荐：GitHub Actions 通过 SSH 部署
+启用前完成以下一次性准备：
 
-流程：CI 成功 → 构建并推送带 SHA 的 GHCR 镜像 → Actions 通过 SSH 触发服务器部署脚本 → 服务器拉取该 SHA 镜像 → 更新 app → 健康检查，失败则恢复旧版本。
+1. 服务器已有 `/opt/triagedeck`、有效的 `.env`、`keycloak/realm-export.json`、Docker Compose v2.24.4+，且部署用户可运行 Docker。`.env` 必须恰有一行 `TRIAGEDECK_IMAGE_TAG=...`。
+2. 服务器需能拉取 GHCR 包：预先以只读 Package 凭据登录，或按仓库策略将镜像设为公开。不要把运行时 `.env` 或 GHCR 凭据放入 GitHub Actions secrets。
+   手动初始化文档使用的 GHCR 代理地址与自动部署地址不同；当前 CD Compose 和部署脚本直接使用 `ghcr.io`。只有在验证代理可取到 commit-SHA 与 rollback tag、并明确批准修改镜像源后，才能让 CD 改用代理。
+3. 服务器当前需有可运行的 App 容器，以便自动部署前制作回滚镜像快照。确保服务器可出站访问 GHCR、`app.kevivian.com` 和 `auth.kevivian.com`。
+4. 在仓库 GitHub Actions secrets 中配置：
+   - `DEPLOY_HOST`：服务器 SSH 主机名或 IP。
+   - `DEPLOY_USER`：已加入 Docker 组的专用非 root 部署用户。
+   - `DEPLOY_PORT`：可选，SSH 端口；未设置时使用 `22`。
+   - `DEPLOY_SSH_PRIVATE_KEY`：该部署用户对应的 SSH 私钥，保留 OpenSSH 多行格式。
+   - `DEPLOY_KNOWN_HOSTS`：从可信渠道验证过指纹的 SSH `known_hosts` 行；不要在 workflow 中临时运行 `ssh-keyscan` 或关闭主机校验。
+5. 确认云防火墙只开放必要的 SSH 入站，部署用户使用密钥登录；不要授予部署用户额外 sudo 权限。
+6. 下一次 `main` 合并且 CI 成功后，工作流会自动部署。首轮会用标准 `compose.server.yml` 替换服务器当前 Compose 配置：长运行服务设置重启策略，Keycloak 和 App 只绑定 loopback，Postgres 不发布宿主机端口；临时 `compose.debug.yml` 不会叠加。
 
-人工实施清单：
-
-1. 在服务器建立非 root 部署用户；只允许该用户通过 SSH key 登录。仅授予运行部署所需的权限。
-2. 在服务器部署目录准备 Compose 配置、GHCR 镜像 override 和部署脚本。应用运行密钥只放服务器 `.env`，权限限制为部署用户/服务用户可读。
-3. 服务器用只读 Package 权限认证 GHCR；若镜像设为公开，可按组织策略省略登录。
-4. 给部署脚本传入明确的镜像 SHA，而不是只拉 `latest`。脚本执行 pull、更新 app、等待健康检查；失败时恢复之前的镜像 tag。
-5. 在 GitHub Actions 配置服务器地址、部署用户名和 SSH 私钥 secrets；为 SSH 主机密钥配置固定的 `known_hosts`，不要关闭主机校验。
-6. 在 workflow 中将部署 job 设为测试通过后的下游任务，并限制只部署受信任的 `main`/release。
-7. 首次部署先手动执行并记录成功的镜像 SHA；之后再启用 Actions 自动触发。
-
-不要在 Actions 日志打印 secrets、`.env` 或应用请求数据。
+不要在 Actions 日志打印 secrets、`.env` 或应用请求数据。部署用户有 Docker 权限，因此应把 SSH key 当作高权限凭据保管。
 
 ### 4.3 备选：服务器自托管 GitHub Runner
 
@@ -214,45 +213,48 @@ Runner 直接安装在服务器并执行部署任务，初期配置直观，但�
 
 因此，对单台个人服务器，优先考虑 4.2 的 SSH 部署。
 
-### 4.4 服务器端手动更新（自动化前的过渡步骤）
+### 4.4 服务器端手动更新与恢复
 
-服务器已准备好 Compose、`.env`、公网 overlay、GHCR 访问权限后，按指定镜像版本部署。以下 `COMMIT_SHA_HERE` 应替换为 workflow 生成的提交 SHA 或 release tag：
+自动部署不可用时，可在服务器按指定镜像 SHA 手动更新。该路径也必须使用标准 Compose 文件，不能叠加调试覆盖；以下 `COMMIT_SHA_HERE` 应替换为已发布的提交 SHA：
 
-```bash
-docker pull ghcr.io/kuiwa/triagedeck:COMMIT_SHA_HERE
-```
-
-Compose 中 app 服务需使用该镜像，而非 `build: .`。在应用镜像 override 就绪后，启动或更新：
+更新前先记录当前运行的 App 镜像 SHA。然后在 `.env` 中将 `TRIAGEDECK_IMAGE_TAG` 更新为新 SHA，并在当前 shell 中设置同值：
 
 ```bash
-cat >compose.image.yml <<'EOF'
-services:
-  app:
-    image: ghcr.io/kuiwa/triagedeck:${TRIAGEDECK_IMAGE_TAG:?set TRIAGEDECK_IMAGE_TAG}
-    build: !reset null
-EOF
-
+sed -i 's/^TRIAGEDECK_IMAGE_TAG=.*/TRIAGEDECK_IMAGE_TAG=COMMIT_SHA_HERE/' .env
 export TRIAGEDECK_IMAGE_TAG=COMMIT_SHA_HERE
 docker pull "ghcr.io/kuiwa/triagedeck:${TRIAGEDECK_IMAGE_TAG}"
 docker compose \
   -f docker-compose.yml \
   -f docker-compose.public.yml \
-  -f compose.image.yml \
+  -f compose.server.yml \
   --profile kafka \
   --profile redis \
-  up -d --no-build
+  up -d --wait --wait-timeout 420 postgres keycloak kafka redis app
+docker compose \
+  -f docker-compose.yml \
+  -f docker-compose.public.yml \
+  -f compose.server.yml \
+  --profile kafka \
+  --profile redis \
+  run --rm kafka-init
 ```
 
 验证：
 
 ```bash
-docker compose ps
+docker compose \
+  -f docker-compose.yml \
+  -f docker-compose.public.yml \
+  -f compose.server.yml \
+  --profile kafka \
+  --profile redis \
+  ps
 curl -fsS http://localhost:8080/actuator/health
 curl -fsS https://app.kevivian.com/actuator/health
 curl -fsS https://auth.kevivian.com/realms/triagedeck/.well-known/openid-configuration
 ```
 
-每次更新前记录当前 app 镜像 tag；升级失败时将 override 中的 app 镜像改回该 tag，再执行同一条 `up -d --no-build` 命令。不要用 `latest` 作为唯一回滚依据。
+健康检查失败时将 `.env` 的 tag 改回记录的 SHA，再用相同 Compose 文件组合执行 `up -d --wait --wait-timeout 420 ... app`。不要用 `latest` 作为回滚依据；数据库迁移不会由此自动回滚。
 
 ## 5. 常用排障速查
 

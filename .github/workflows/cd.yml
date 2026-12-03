@@ -1,7 +1,11 @@
 name: CD
 
 on:
-  push:
+  workflow_run:
+    workflows:
+      - CI
+    types:
+      - completed
     branches:
       - main
 
@@ -9,21 +13,116 @@ permissions:
   contents: read
   packages: write
 
+concurrency:
+  group: production-deploy
+  cancel-in-progress: false
+
 jobs:
   publish:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main'
     runs-on: ubuntu-latest
+    outputs:
+      image_tag: ${{ steps.freshness.outputs.image_tag }}
     steps:
-      - name: Check out repository
+      - name: Check out the tested commit
         uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+
+      - name: Skip stale main commits
+        id: freshness
+        env:
+          SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          main_sha="$(git ls-remote origin refs/heads/main | cut -f1)"
+          if [[ -z "$main_sha" ]]; then
+            echo "Could not resolve the current main commit." >&2
+            exit 1
+          fi
+          if [[ "$main_sha" == "$SOURCE_SHA" ]]; then
+            echo "image_tag=$SOURCE_SHA" >> "$GITHUB_OUTPUT"
+          else
+            echo "CI completed for an older main commit; skipping its release."
+            echo "image_tag=" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Log in to GitHub Container Registry
+        if: steps.freshness.outputs.image_tag != ''
         uses: docker/login-action@v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+
       - name: Build and push image
+        if: steps.freshness.outputs.image_tag != ''
         uses: docker/build-push-action@v6
         with:
           context: .
           push: true
-          tags: ghcr.io/${{ github.repository_owner }}/triagedeck:latest
+          tags: |
+            ghcr.io/${{ github.repository_owner }}/triagedeck:${{ steps.freshness.outputs.image_tag }}
+            ghcr.io/${{ github.repository_owner }}/triagedeck:latest
+
+  deploy:
+    needs: publish
+    if: needs.publish.outputs.image_tag != ''
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out deployment files
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.publish.outputs.image_tag }}
+
+      - name: Configure SSH
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_SSH_PRIVATE_KEY: ${{ secrets.DEPLOY_SSH_PRIVATE_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          : "${DEPLOY_HOST:?Set the DEPLOY_HOST repository secret.}"
+          : "${DEPLOY_USER:?Set the DEPLOY_USER repository secret.}"
+          : "${DEPLOY_SSH_PRIVATE_KEY:?Set the DEPLOY_SSH_PRIVATE_KEY repository secret.}"
+          : "${DEPLOY_KNOWN_HOSTS:?Set the DEPLOY_KNOWN_HOSTS repository secret.}"
+
+          install -m 700 -d "$HOME/.ssh"
+          printf '%s\n' "$DEPLOY_SSH_PRIVATE_KEY" > "$HOME/.ssh/triagedeck_deploy"
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/triagedeck_deploy" "$HOME/.ssh/known_hosts"
+
+      - name: Stage standard Compose files
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+          IMAGE_TAG: ${{ needs.publish.outputs.image_tag }}
+        run: |
+          set -euo pipefail
+          port="${DEPLOY_PORT:-22}"
+          if [[ ! "$port" =~ ^[0-9]{1,5}$ ]] || (( 10#$port < 1 || 10#$port > 65535 )); then
+            echo "DEPLOY_PORT must be a valid TCP port." >&2
+            exit 1
+          fi
+          ssh_options=(
+            -i "$HOME/.ssh/triagedeck_deploy"
+            -o BatchMode=yes
+            -o StrictHostKeyChecking=yes
+            -o UserKnownHostsFile="$HOME/.ssh/known_hosts"
+          )
+          remote_dir="/tmp/triagedeck-deploy-${IMAGE_TAG}"
+          ssh -p "$port" "${ssh_options[@]}" "$DEPLOY_USER@$DEPLOY_HOST" \
+            "mkdir -m 700 -p '$remote_dir'"
+          scp -P "$port" "${ssh_options[@]}" \
+            docker-compose.yml \
+            docker-compose.public.yml \
+            compose.server.yml \
+            scripts/deploy-server.sh \
+            "$DEPLOY_USER@$DEPLOY_HOST:$remote_dir/"
+          ssh -p "$port" "${ssh_options[@]}" "$DEPLOY_USER@$DEPLOY_HOST" \
+            "bash '$remote_dir/deploy-server.sh' '$IMAGE_TAG' '$remote_dir'"
