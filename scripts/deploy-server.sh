@@ -187,8 +187,11 @@ ensure_app_image() {
     echo "Image $image_name:$image_tag is already present locally; skipping the registry pull."
     return 0
   fi
+  # timeout(1) can only run an executable, so the Compose command line cannot go
+  # through the compose() shell function here.
   for attempt in 1 2 3; do
-    if timeout 900 compose pull app; then
+    if timeout 900 docker compose "${active_compose_files[@]}" \
+        --profile kafka --profile redis pull app; then
       return 0
     fi
     echo "Registry pull attempt $attempt did not finish; retrying in 15s." >&2
