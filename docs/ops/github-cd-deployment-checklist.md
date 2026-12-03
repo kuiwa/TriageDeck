@@ -24,7 +24,7 @@
 | 部署方式 | GitHub-hosted Actions 经 SSH 部署，固定校验 SSH host key |
 | 部署镜像 | 提交 SHA 标签；`latest` 仅作便利标签，不能作为回滚依据 |
 | 服务器配置切换 | 首次成功部署会从临时 `compose.debug.yml` 切到标准 Compose 文件组合 |
-| 最近验证时间 | 2026-12-03；SSH 可登录 `deploy`，其 Docker 权限和部署前置 Compose 校验已通过。App health 为 `UP`；GHCR 拉取、OIDC TLS 与公网端口仍有阻塞 |
+| 最近验证时间 | 2026-12-03；SSH 可登录 `deploy`，Docker 权限、标准 Compose 校验及服务器本地数据库备份已通过。App health 为 `UP`；GHCR 拉取、OIDC TLS 与公网端口仍有阻塞 |
 | GitHub Actions Secrets | Secret 值不可由工作流/API读取；配置状态仍需仓库管理员确认 |
 
 服务器文档记录的当前状态是临时调试 Compose 覆盖。执行前请重新确认实际状态；在首轮部署成功前，按调试 Compose 文件组合操作，切勿只用基础 Compose 文件启动服务。
@@ -35,7 +35,7 @@
 |---|---|---|---|
 | CD-01 | 将部署实现推送到 GitHub 并创建 PR | 进行中 | PR #9 已开；PR head 为 `cf865fb`，`test` 检查成功。本地后续文档提交推送因网络超时未完成 |
 | CD-02 | 检查服务器前置条件与当前运行状态 | 阻塞 | `deploy` Docker 权限、目录写入权限、`.env` tag 和标准 Compose 校验已通过；仍运行调试 Compose，UFW 对公网开放 8080/8081，OIDC TLS 失败；见 CD-I05、CD-I07 |
-| CD-03 | 完成 PostgreSQL 与 Keycloak 数据库备份 | 阻塞 | 尚未备份；在任何 Compose 切换/服务重启前完成备份，并安排服务器外副本 |
+| CD-03 | 完成 PostgreSQL 与 Keycloak 数据库备份 | 进行中 | 已在服务器 `/home/ubuntu/triagedeck-backups` 生成两份权限 `600` 的 SQL dump；仍需复制到服务器外安全位置 |
 | CD-04 | 确认部署用户可以从 `ghcr.io` 拉取镜像 | 阻塞 | `ubuntu` 与 `deploy` 用户分别尝试拉取 `latest` 均超时，见 CD-I04 |
 | CD-05 | 配置部署 SSH 公钥并验证 SSH 主机指纹 | 进行中 | 本工作区已通过 SSH 以 `deploy` 登录并验证 Docker 可用；GitHub Actions 使用的私钥/host key secrets 尚未确认 |
 | CD-06 | 在 GitHub 仓库配置 Actions Secrets | 未验证 | Secret 值不可读取，需仓库管理员确认配置情况 |
@@ -284,7 +284,7 @@ curl -fsS https://auth.kevivian.com/realms/triagedeck/.well-known/openid-configu
 | CD-I04 | 2026-12-03 | CD-04 | `ubuntu` 和 `deploy` 分别拉取 `ghcr.io/kuiwa/triagedeck:latest` 均在 240 秒内超时，未完成拉取 | 阻塞 | 检查服务器至 GHCR/blob 存储的出站连通性；重试直至 `deploy` 完整拉取成功。不要记录签名下载 URL 或 token | 两次拉取均超时；运行中的服务未重建 |
 | CD-I05 | 2026-12-03 | CD-02、CD-08 | App 本机/公网 health 为 `UP`；`auth.kevivian.com` 解析到服务器公网 IP，TLS 证书仅含 `app.kevivian.com` SAN，OIDC TLS 校验失败 | 阻塞 | 管理员在 DNS/Cloudflare 配置正确的 Auth hostname/Tunnel 路由与有效证书；修复后核对 OIDC issuer 精确匹配预期值。不使用 `curl -k` | 服务器证书检查显示 CN/SAN 为 `app.kevivian.com`；Auth discovery TLS 失败 |
 | CD-I06 | 2026-12-03 | CD-02、CD-08 | `cloudflared-triagedeck.service` 已安装但处于 disabled/inactive；受保护的 token 环境文件存在，未读取其内容 | 阻塞 | 先确认 Cloudflare DNS/hostname 路由指向与服务用途，再决定是否启用 connector；启用可能改变公网流量路径 | `systemctl` 显示 unit disabled/inactive；未启动服务或读取 token |
-| CD-I07 | 2026-12-03 | CD-02、CD-08 | 仍运行调试 Compose：App/Keycloak 绑定 `0.0.0.0:8080/8081`，UFW 也对 Anywhere 放行 8080/8081；云防火墙状态未知 | 阻塞 | 完成数据库备份并确认可接受短暂中断后，切换标准 `compose.server.yml`，验证 App/Keycloak 仅 loopback 绑定；同步确认云防火墙关闭服务端口 | `docker ps` 显示公网绑定；`ufw status` 显示 8080/8081 Anywhere 放行 |
+| CD-I07 | 2026-12-03 | CD-02、CD-08 | 仍运行调试 Compose：App/Keycloak 绑定 `0.0.0.0:8080/8081`，UFW 也对 Anywhere 放行 8080/8081；云防火墙状态未知 | 阻塞 | 已生成服务器本地数据库备份，尚需异地保存；确认维护窗口后再切换标准 `compose.server.yml`，验证仅 loopback 绑定并确认云防火墙关闭服务端口 | `docker ps` 显示公网绑定；`ufw status` 显示 8080/8081 Anywhere 放行 |
 
 ## 12. 完成记录
 
@@ -296,5 +296,5 @@ curl -fsS https://auth.kevivian.com/realms/triagedeck/.well-known/openid-configu
 | App 本机 health | `UP`，2026-12-03（部署前现状） |
 | App 公网 health | `UP`，2026-12-03（部署前现状） |
 | OIDC issuer | 尚未验证；TLS/连接问题见 CD-I05 |
-| 数据库备份位置（不含备份内容） | 尚未备份 |
+| 数据库备份位置（不含备份内容） | `/home/ubuntu/triagedeck-backups`（PostgreSQL 与 Keycloak SQL dump，权限 `600`；待异地保存） |
 | 遗留问题/后续动作 | 解决 CD-I04～CD-I07，完成备份并确认部署 Secrets/可接受的维护窗口后再合并部署 PR |
