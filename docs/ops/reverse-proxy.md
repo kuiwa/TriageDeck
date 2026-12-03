@@ -82,11 +82,22 @@ cd /opt/triagedeck && git pull   # 或由 CI 下发
 sudo ./scripts/install-reverse-proxy.sh          # 证书已存在时不会重复申请
 ```
 
-### 4.1 服务器上的 `/opt/triagedeck` 怎么更新
+### 4.1 服务器上的 `/opt/triagedeck` 怎么保持与 main 一致
 
-`/opt/triagedeck` 是**运行目录**，不是干净的 `main` 工作树：历史 checkout 停在
-`ubuntu-server` 分支，且 CD 会直接覆盖 `docker-compose.yml` / `compose.server.yml`。
-**不要**在那里整棵工作树 `git pull` / 切分支，只取需要的运维资产：
+`/opt/triagedeck` 是**运行目录**，不是开发目录：CD 只下发 `docker-compose.yml` /
+`compose.server.yml`（属主 `deploy`），不会移动 git HEAD，所以每次 CD 后 HEAD 会落后于 `main`。
+一条命令对齐（只动 git，不碰 `.env` 和容器）：
+
+```bash
+cd /opt/triagedeck
+./scripts/sync-server-repo.sh
+```
+
+脚本等价于 `git fetch origin main && git merge --ff-only origin/main`，并保证当前分支是
+`main`、跟踪 `origin/main`。若报「快进失败」，通常是 CD 刚写过 compose 文件（属主 deploy），
+等部署完成后再跑一次。
+
+只更新运维资产（不移动 HEAD 时）：
 
 ```bash
 cd /opt/triagedeck
