@@ -13,16 +13,19 @@
 | 未开始 | 尚未执行 |
 | 进行中 | 正在处理，尚未通过验收 |
 | 已完成 | 验收通过，并在“证据/备注”中记录结果 |
+| 未验证 | 配置或外部状态无法从当前权限确认 |
 | 阻塞 | 暂时不能继续；必须在问题记录表登记阻塞原因 |
+| 已解决 | 仅用于问题表，且必须已复测通过 |
 
 | 项目 | 当前记录 |
 |---|---|
-| CD 实现 | 已在本地提交 `cf865fb`，分支 `cd-deployment`；仍需确认已推送并合并到 `main` |
+| CD 实现 | PR #9 已打开；远端分支当前包含 `cf865fb`。本地后续文档修正提交 `d480165` 尚未推送 |
 | 工作流触发 | `main` 上的 CI 成功后触发 CD；PR 本身不部署 |
 | 部署方式 | GitHub-hosted Actions 经 SSH 部署，固定校验 SSH host key |
 | 部署镜像 | 提交 SHA 标签；`latest` 仅作便利标签，不能作为回滚依据 |
 | 服务器配置切换 | 首次成功部署会从临时 `compose.debug.yml` 切到标准 Compose 文件组合 |
-| 服务器与 GitHub Secrets | 本次实现时未连接生产服务器，也未检查或配置 GitHub Secrets；需由操作者逐项确认 |
+| 最近验证时间 | 2026-12-03；工作区 SSH 可登录 `deploy`。App 本机及公网 health 为 `UP`，但部署前置条件和 OIDC 检查仍有阻塞 |
+| GitHub Actions Secrets | Secret 值不可由工作流/API读取；配置状态仍需仓库管理员确认 |
 
 服务器文档记录的当前状态是临时调试 Compose 覆盖。执行前请重新确认实际状态；在首轮部署成功前，按调试 Compose 文件组合操作，切勿只用基础 Compose 文件启动服务。
 
@@ -30,21 +33,21 @@
 
 | ID | 项目 | 状态 | 证据/备注 |
 |---|---|---|---|
-| CD-01 | 将部署实现推送到 GitHub 并创建 PR | 未开始 | |
-| CD-02 | 检查服务器前置条件与当前运行状态 | 未开始 | |
-| CD-03 | 完成 PostgreSQL 与 Keycloak 数据库备份 | 未开始 | |
-| CD-04 | 确认部署用户可以从 `ghcr.io` 拉取镜像 | 未开始 | |
-| CD-05 | 配置部署 SSH 公钥并验证 SSH 主机指纹 | 未开始 | |
-| CD-06 | 在 GitHub 仓库配置 Actions Secrets | 未开始 | |
-| CD-07 | CI 通过后合并 PR 到 `main` | 未开始 | |
-| CD-08 | 检查 CD、服务器健康状态和标准 Compose 切换结果 | 未开始 | |
-| CD-09 | 如有失败，登记问题并验证修复 | 未开始 | |
+| CD-01 | 将部署实现推送到 GitHub 并创建 PR | 进行中 | PR #9 已开；PR head 为 `cf865fb`，`test` 检查成功。本地 `d480165` 还未推送 |
+| CD-02 | 检查服务器前置条件与当前运行状态 | 阻塞 | App 当前本机/公网 health 为 `UP`；`deploy` 无 Docker socket 权限、部署目录不可写、`.env` 缺少镜像 tag；见 CD-I01～CD-I03 |
+| CD-03 | 完成 PostgreSQL 与 Keycloak 数据库备份 | 阻塞 | 尚未备份；需先恢复部署用户 Docker 权限 |
+| CD-04 | 确认部署用户可以从 `ghcr.io` 拉取镜像 | 阻塞 | 用 `ubuntu` 用户直接拉取时 GHCR blob 请求超时；未得到完整拉取结果，见 CD-I04 |
+| CD-05 | 配置部署 SSH 公钥并验证 SSH 主机指纹 | 进行中 | 本工作区已通过 SSH 以 `deploy` 登录成功；尚未确认 GitHub Actions 使用的私钥/host key secrets |
+| CD-06 | 在 GitHub 仓库配置 Actions Secrets | 未验证 | Secret 值不可读取，需仓库管理员确认配置情况 |
+| CD-07 | CI 通过后合并 PR 到 `main` | 未开始 | PR #9 仍打开、未合并；其 `test` check 对 `cf865fb` 成功 |
+| CD-08 | 检查 CD、服务器健康状态和标准 Compose 切换结果 | 阻塞 | 尚未部署；标准 Compose 校验因缺少 `TRIAGEDECK_IMAGE_TAG` 失败；公网 OIDC TLS 校验失败，见 CD-I03、CD-I05 |
+| CD-09 | 如有失败，登记问题并验证修复 | 进行中 | 已登记 CD-I01～CD-I06 |
 
 完成一项后，将该项状态改为 `已完成`，并记录时间、Actions run 链接、commit SHA 或服务器检查结果。不要把秘密值记入证据栏。
 
 ## 3. CD-01：推送实现并创建 PR
 
-当前实现提交为 `cf865fb`，位于 `cd-deployment` 分支。先确认提交和工作区，再推送：
+实现提交为 `cf865fb`，后续 SSH host key 文档修正为 `d480165`。目前 PR #9 的远端 head 仍是 `cf865fb`，推送前先确认本地工作区：
 
 ```bash
 cd /Users/wangkui/repository/TriageDeck
@@ -275,17 +278,22 @@ curl -fsS https://auth.kevivian.com/realms/triagedeck/.well-known/openid-configu
 
 | ID | 日期 | 关联步骤 | 问题/影响 | 状态 | 解决方式 | 验证证据/链接 |
 |---|---|---|---|---|---|---|
-| | | | | | | |
+| CD-I01 | 2026-12-03 | CD-02、CD-03 | `deploy` 可 SSH 登录，但不能访问 Docker socket；因此不能执行备份、Compose 或 Docker 操作 | 阻塞 | 管理员确认权限后，将部署用户加入 Docker 组并重新登录；复验 `id -nG` 和 `docker info`。Docker 组具有高权限 | 工作区 SSH 以 `deploy` 登录成功；该用户运行 Docker API 返回 permission denied |
+| CD-I02 | 2026-12-03 | CD-02、CD-08 | `/opt/triagedeck` 当前归属/权限不满足部署用户写入要求；运行配置文件权限也需收紧。具体权限值不记录在公开仓库 | 阻塞 | 管理员确认目录用途后，调整部署目录可写归属，并将 `.env` 限制为仅部署/服务账户可读写；不要更改或记录密钥值 | 只读检查显示部署目录由其他账户拥有；部署脚本需要在目录内替换 Compose 文件并原子更新 `.env` |
+| CD-I03 | 2026-12-03 | CD-02、CD-08 | `.env` 中没有 `TRIAGEDECK_IMAGE_TAG`；标准 Compose `config` 因必需变量缺失而失败 | 阻塞 | 在服务器 `.env` 中补一条且仅一条 `TRIAGEDECK_IMAGE_TAG=latest` 作为首轮基线，再以部署用户验证标准 Compose config | 只统计变量行数并运行 Compose config；未读取或记录 `.env` 内容 |
+| CD-I04 | 2026-12-03 | CD-04 | 服务器以 `ubuntu` 用户拉取 `ghcr.io/kuiwa/triagedeck:latest` 时，下载 blob 请求超时；不是明确的认证拒绝，权限状态仍未确认 | 阻塞 | Docker 权限问题修复后重试直接 GHCR 拉取；核对服务器对 GHCR blob 存储的出站网络。不要把签名下载 URL 或 token 写入记录 | `docker pull` 部分下载后因远端 blob 响应超时失败；运行中的服务未重建 |
+| CD-I05 | 2026-12-03 | CD-02、CD-08 | App 本机与公网 health 为 `UP`；公网 Keycloak OIDC 未通过：服务器侧出现证书主机名不匹配，工作区侧连接被重置 | 阻塞 | 管理员检查 Cloudflare Auth Public Hostname、Tunnel origin、证书与 DNS；修复后验证 OIDC issuer 精确匹配预期值。不使用 `curl -k` 绕过证书验证 | 服务器 `curl` TLS 校验失败；工作区 `curl` 连接重置。未验证 OIDC issuer |
+| CD-I06 | 2026-12-03 | CD-02、CD-08 | 未发现处于 active 状态的预期 Cloudflare Tunnel systemd unit；公网 App 当前仍可访问，实际 connector 来源需确认 | 阻塞 | 管理员确认服务器实际 Tunnel unit/connector 和两条 Public Hostname origin，再执行 health/OIDC 检查 | 只读 systemd 检查未发现 active 的 `cloudflared*` unit |
 
 ## 12. 完成记录
 
 | 项目 | 记录 |
 |---|---|
-| 首次成功部署时间 | |
-| 部署 commit SHA | |
-| GitHub Actions CD run | |
-| App 本机 health | |
-| App 公网 health | |
-| OIDC issuer | |
-| 数据库备份位置（不含备份内容） | |
-| 遗留问题/后续动作 | |
+| 首次成功部署时间 | 尚未部署 |
+| 部署 commit SHA | 尚未部署 |
+| GitHub Actions CD run | 尚未触发；PR #9 的 CI `test` 对 `cf865fb` 成功 |
+| App 本机 health | `UP`，2026-12-03（部署前现状） |
+| App 公网 health | `UP`，2026-12-03（部署前现状） |
+| OIDC issuer | 尚未验证；TLS/连接问题见 CD-I05 |
+| 数据库备份位置（不含备份内容） | 尚未备份 |
+| 遗留问题/后续动作 | 解决 CD-I01～CD-I06 后再合并部署 PR |
