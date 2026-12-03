@@ -86,7 +86,8 @@ Kafka 单节点 KRaft。容器内 app 连 `kafka:9092`；宿主机工具连 `loc
 ├── tools/device-simulator/ 告警模拟器（不参与应用运行）
 ├── frontend/               React SPA（独立 npm 工程）
 ├── keycloak/               realm-export.json（realm、客户端、演示账号）
-├── scripts/                start-stack / start-frontend / Kafka 造数 / 建 topic
+├── scripts/                start-stack / start-frontend / Kafka 造数 / 建 topic / 装反代
+├── deploy/nginx/           服务器单域名 HTTPS 反代配置（app.kevivian.com → app/keycloak）
 ├── docs/                   需求、契约、设计、LLD、ADR、任务与追溯
 ├── Dockerfile              多阶段构建（Gradle → bootJar → JRE）
 ├── docker-compose.yml      手工启动（本机开发 / 服务器手工运维）：全栈一条命令
@@ -125,6 +126,11 @@ curl -s localhost:8080/actuator/health   # {"status":"UP"}
 >
 > 服务器上用 `compose.server.yml`（GitHub CD 与手工运维都只用它），两个文件的分工与命令见
 > [docs/ops/cd-deployment.md](./docs/ops/cd-deployment.md) §0。
+>
+> 服务器公网入口是 **`https://app.kevivian.com`**：nginx 终结 TLS，`/` 转 app（8080），
+> `/realms/` `/resources/` `/admin/` 转 Keycloak（8081），因此 OIDC issuer 与前端同源。
+> `.env` 的 `KEYCLOAK_PUBLIC_URL` 必须等于这个域名；配置与安装脚本见
+> [docs/ops/reverse-proxy.md](./docs/ops/reverse-proxy.md)。
 
 首次启动时：Flyway 自动建表；`kafka-init` 显式创建 4 个 topic；Keycloak 导入 `keycloak/realm-export.json`，其中演示密码与客户端密钥使用 `${KC_...}` 占位符，由 Keycloak 容器环境变量解析。
 

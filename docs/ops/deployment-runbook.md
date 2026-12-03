@@ -6,7 +6,8 @@
 >
 > 目标：提供 GitHub Codespace 验证（方案 B）和自有服务器自动部署（方案 D）的操作说明。
 > CD 在 `main` 的 CI 成功后发布提交 SHA 镜像并通过 SSH 部署；部署等待本地容器健康，并在容器网络内校验 Keycloak OIDC issuer 与 App 的 `KEYCLOAK_ISSUER_URI` 一致；公网可达性只记录日志，不作为回滚依据。部署失败时会恢复先前运行的 App 镜像。
-> Cloudflare Tunnel 当前**已停用**（用户因延迟要求停用），不属于 CD 必需项；公网入口问题与 CD 无关，详见 [cd-deployment.md](./cd-deployment.md) 与 [cloudflare-tunnel.md](./cloudflare-tunnel.md)。
+> Cloudflare Tunnel 当前**已停用**（用户因延迟要求停用），不属于 CD 必需项；公网入口现在是 nginx 单域名 HTTPS：
+> `https://app.kevivian.com`，见 [reverse-proxy.md](./reverse-proxy.md)。
 > Ubuntu 24.04 LTS 服务器从零搭建步骤详见 [ubuntu-24.04-server-setup.md](./ubuntu-24.04-server-setup.md)。
 
 ## 1. 部署路线
@@ -102,7 +103,7 @@ curl -fsS http://localhost:8082/realms/triagedeck/.well-known/openid-configurati
 
 - `postgres`、`keycloak`、`kafka`、`redis`、`app` 显示运行/健康；`kafka-init` 完成后可退出。
 - app 健康检查返回 `{"status":"UP",...}`。
-- Keycloak discovery JSON 中 `issuer` 为 `https://auth.kevivian.com/realms/triagedeck`。
+- Keycloak discovery JSON 中 `issuer` 为 `https://app.kevivian.com/realms/triagedeck`。
 
 如果 app 不是 healthy，先看日志和各容器状态：
 
@@ -116,7 +117,7 @@ curl -fsS http://localhost:8082/realms/triagedeck/.well-known/openid-configurati
 
 ```bash
 curl -fsS https://app.kevivian.com/actuator/health
-curl -fsS https://auth.kevivian.com/realms/triagedeck/.well-known/openid-configuration
+curl -fsS https://app.kevivian.com/realms/triagedeck/.well-known/openid-configuration
 ```
 
 浏览器打开 `https://app.kevivian.com`，实际验证登录、页面刷新和退出。Keycloak 根路径返回 HTTP 302 可以是正常重定向；用 OIDC discovery URL 判断 realm 是否可用。
@@ -194,7 +195,7 @@ curl -fsS http://localhost:8080/actuator/health
 1. 服务器已有 `/opt/triagedeck`、有效的 `.env`、`keycloak/realm-export.json`、Docker Compose v2.24.4+，且部署用户可运行 Docker。`.env` 必须恰有一行 `TRIAGEDECK_IMAGE_TAG=...`。
 2. 服务器需能拉取 GHCR 包：预先以只读 Package 凭据登录，或按仓库策略将镜像设为公开。不要把运行时 `.env` 或 GHCR 凭据放入 GitHub Actions secrets。
    手动初始化文档使用的 GHCR 代理地址与自动部署地址不同；当前 CD Compose 和部署脚本直接使用 `ghcr.io`。只有在验证代理可取到 commit-SHA 与 rollback tag、并明确批准修改镜像源后，才能让 CD 改用代理。
-3. 服务器当前需有可运行的 App 容器，以便自动部署前制作回滚镜像快照。确保服务器可出站访问 GHCR、`app.kevivian.com` 和 `auth.kevivian.com`。
+3. 服务器当前需有可运行的 App 容器，以便自动部署前制作回滚镜像快照。确保服务器可出站访问 GHCR。公网入口由 nginx 提供，不需要服务器出站访问自己的域名。
 4. 在仓库 GitHub Actions secrets 中配置：
    - `DEPLOY_HOST`：服务器 SSH 主机名或 IP。
    - `DEPLOY_USER`：已加入 Docker 组的专用非 root 部署用户。
@@ -255,7 +256,7 @@ docker compose \
   ps
 curl -fsS http://localhost:8080/actuator/health
 curl -fsS https://app.kevivian.com/actuator/health
-curl -fsS https://auth.kevivian.com/realms/triagedeck/.well-known/openid-configuration
+curl -fsS https://app.kevivian.com/realms/triagedeck/.well-known/openid-configuration
 ```
 
 健康检查失败时将 `.env` 的 tag 改回记录的 SHA，再用相同 Compose 文件组合执行 `up -d --wait --wait-timeout 420 ... app`。不要用 `latest` 作为回滚依据；数据库迁移不会由此自动回滚。

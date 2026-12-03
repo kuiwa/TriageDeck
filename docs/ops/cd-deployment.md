@@ -1,8 +1,24 @@
 # CD 自动部署（当前实现与执行清单）
 
-> 范围：**只覆盖 GitHub Actions 对服务器的自动部署**。公网访问（域名未备案被腾讯云按 SNI 拦截）与本流程无关，另行处理，见 §6。
+> 范围：**覆盖 GitHub Actions 对服务器的自动部署**，以及部署后浏览器可用的公网入口。
+> 公网入口现在是 `https://app.kevivian.com`（nginx 统一反代），见 §0.1 与
+> [`reverse-proxy.md`](./reverse-proxy.md)。
 > 本文替代 `docs/ops/github-cd-deployment-checklist.md`（旧文档已停用，仅留作历史记录）。
 > 更新时间：2026-12-03。
+
+## 0.1 公网入口（2026-12-03 起）
+
+| 项 | 值 |
+|---|---|
+| 浏览器入口 | `https://app.kevivian.com`（Let's Encrypt 证书，nginx 终结 TLS） |
+| Keycloak issuer | `https://app.kevivian.com/realms/triagedeck`（同源 `/realms/` 反代） |
+| `.env` 必备 | `KEYCLOAK_PUBLIC_URL=https://app.kevivian.com` |
+| nginx 配置 | 仓库 [`deploy/nginx/triagedeck.conf`](../../deploy/nginx/triagedeck.conf)，安装脚本 [`scripts/install-reverse-proxy.sh`](../../scripts/install-reverse-proxy.sh) |
+| 文档 | [`reverse-proxy.md`](./reverse-proxy.md) |
+
+> 早期文档里的「域名被云厂商 SNI 拦截、只能 IP 明文」已不成立：2026-12-03 23:40
+> 从服务器实测 `https://app.kevivian.com/` 返回 200。IP 明文（`http://1.15.146.245:8080`）
+> 现在只作应急兜底，见 §6。
 
 ## 0. 只有两个 Compose 文件，用哪个一目了然
 
@@ -59,7 +75,7 @@ push / merge to main
 9. **健康判据（方案甲）**：
    - 硬判据：`http://127.0.0.1:8080/actuator/health` 返回 `UP`；
    - 硬判据：容器网络内读取 Keycloak discovery，`issuer` 必须等于 app 的 `KEYCLOAK_ISSUER_URI`（由 `docker compose config --format json` 读取）；
-   - 公网 `https://app.kevivian.com/actuator/health` 与 `https://auth.kevivian.com/...` **只打印日志**，失败不阻断、不触发回滚；
+   - 公网 `https://app.kevivian.com/actuator/health` **只打印日志**，失败不阻断、不触发回滚；
 10. 任一步失败 → **完整回滚**：还原部署前的两份 Compose 文件、按部署前实际使用的文件集合（含临时 override）重建容器，并用 `:rollback` 固定部署前镜像；随后重新计算该配置的 issuer 期望值，`compose up -d --wait` 并校验本地健康与容器内 issuer。**数据库与 Flyway schema 不会回滚。**
 
 ## 2. 当前状态（逐项）
@@ -75,7 +91,7 @@ push / merge to main
 | CD-7 | 合并 PR | 已完成 | PR #9（本地判据）、#10（完整回滚）、#11（镜像代理）、#12（`timeout` 调用修复）均已合入 `main` |
 | CD-8 | 自动部署验证 | 已完成 | run 47103323616（merge `d91e250`）：publish + deploy 全绿，镜像经代理 40s 拉完，容器 healthy，见 §2.3 |
 | CD-9 | 回滚验证 | 已完成 | run 47074337756 拉取失败后自动回滚，镜像/端口/issuer/访问均恢复 |
-| CD-10 | 公网入口 | 非阻塞 | 腾讯云未备案 SNI 拦截，另行处理，见 §6 |
+| CD-10 | 公网入口 | 已完成 | nginx 单域名 HTTPS 统一入口 `https://app.kevivian.com`；`KEYCLOAK_PUBLIC_URL` 同值；配置入库见 [`reverse-proxy.md`](./reverse-proxy.md) |
 | CD-11 | Actions 访问服务器 22 端口 | 已完成 | 2026-12-03 `ufw limit 22/tcp`，境外多点实测可达 |
 | CD-12 | 端口绑定 | 已完成 | `compose.server.yml`：app `${TRIAGEDECK_APP_HOST_BIND:-0.0.0.0}:8080:8080`、keycloak `${TRIAGEDECK_KEYCLOAK_HOST_BIND:-0.0.0.0}:8081:8080`；postgres/kafka/redis 不发布宿主端口。想只留 loopback 就在 `.env` 把两个 BIND 设成 `127.0.0.1` |
 | CD-14 | 镜像拉取加固 | 已完成 | 单次 `docker pull` 限时 180s、最多 4 次（挂死时逼出新连接），代理失败回退直连 `ghcr.io`。run 47127002381（merge `4c2372e5`）deploy 97s 全绿 |
@@ -154,7 +170,36 @@ postgres/kafka/redis             healthy   无宿主端口
 | `https://app.kevivian.com/` | `Connection reset by peer`（云厂商 SNI 拦截，见 §6） |
 | `http://app.kevivian.com/` | 302 到 `dnspod.qcloud.com/static/webblock.html`（未备案拦截） |
 
-结论：**用 `http://1.15.146.245:8080` 访问并登录是通的**；域名不可用与 Compose 无关。
+结论：**用 `http://1.15.146.245:8080` 访问并登录是通的**；当时域名还不可用，与 Compose 无关。
+（2026-12-03 23:40 后域名已恢复可用，见 §2.5。）
+
+### 2.5 切到域名 HTTPS 统一入口（2026-12-03 23:35–23:50）
+
+服务器上已有 nginx（80/443）+ Let's Encrypt 证书（`app.kevivian.com`，SAN 仅该域名），
+把 `/` 反代到 8080、`/realms/` `/resources/` `/admin/` 反代到 8081。原来的问题是
+`KC_HOSTNAME` 与 `KEYCLOAK_ISSUER_URI` 还指向 `http://1.15.146.245:8081`，于是：
+
+- discovery 的 `issuer` 是 IP 明文地址；
+- `/runtime-config.js` 下发 `http://1.15.146.245:8081`；
+- 浏览器把地址栏 `http://` 升级成 `https://` 打向明文端口 → `ERR_SSL_PROTOCOL_ERROR`
+  （服务器 app 日志里的 `Invalid character found in method name [0x16 0x03 0x01...]`
+  就是 TLS ClientHello 打到了 8080）。
+
+修复：`.env` 的 `KEYCLOAK_PUBLIC_URL` 改为 `https://app.kevivian.com`，重建 keycloak 与 app。
+实测：
+
+| 检查（服务器上 `--resolve ...:127.0.0.1`） | 结果 |
+|---|---|
+| `https://app.kevivian.com/` | 200 |
+| `/actuator/health` | 200 `UP` |
+| `/runtime-config.js` | `{"keycloakUrl":"https://app.kevivian.com"}` |
+| `/realms/triagedeck/.well-known/openid-configuration` | 200，`issuer=https://app.kevivian.com/realms/triagedeck` |
+| PKCE 登录页 | 200，`Sign in to triagedeck`，表单 action 同源 |
+| `/resources/...` 静态资源 | 200 |
+| `admin-cli` password grant 拿到的 token | `iss=https://app.kevivian.com/realms/triagedeck` |
+| 带 token 调 `/api/whoami` | `403 ACCESS_DENIED`（token 有效、缺角色，非 401） |
+| 服务器访问公网 `https://app.kevivian.com/` | 200（腾讯云未备案拦截已不存在） |
+| 用户浏览器登录 | ✅ 已确认可登录 |
 
 ## 3. 必须由你做的事
 
@@ -311,25 +356,37 @@ sed -i 's/^TRIAGEDECK_IMAGE_TAG=.*/TRIAGEDECK_IMAGE_TAG=rollback/' .env
 docker compose -f compose.server.yml up -d --wait --wait-timeout 420 postgres keycloak kafka redis app
 ```
 
-## 6. 为什么 `https://auth.kevivian.com` 打不开，以及现在的可用方案
+## 6. 公网入口：统一域名 HTTPS，IP 明文只作兜底
 
-**不是 Compose 配置错，是域名被云厂商拦截。** 证据（2026-12-03 多次复测，本机与服务器都一致）：
+**2026-12-03 23:40 起，`https://app.kevivian.com` 已可正常访问。** 此前记录过的
+「腾讯云按 SNI 拦截未备案域名」现象，在服务器本机实测时已经消失（服务器 `curl
+https://app.kevivian.com/` 返回 200）。当前生效的是 nginx 统一入口：
 
 | 探测 | 结果 |
 |---|---|
-| `https://auth.kevivian.com/...` / `https://app.kevivian.com/...` | 0.1–0.6s 内 `Connection reset by peer`（TLS 握手阶段） |
-| `http://<IP>/` 带 `Host: auth.kevivian.com` | 302 到 `dnspod.qcloud.com/static/webblock.html`（未备案拦截页） |
-| `https://<IP>/`（SNI=IP） | 200 |
-| 服务器内部 `curl http://127.0.0.1:8080` / Keycloak discovery | 200，issuer 与 app 一致 |
+| `https://app.kevivian.com/` | 200（nginx → app） |
+| `https://app.kevivian.com/realms/triagedeck/.well-known/openid-configuration` | 200，issuer 同源 |
+| `http://app.kevivian.com/` | 301 → `https://app.kevivian.com/` |
+| `http://1.15.146.245:8080` / `:8081` | 仍监听（容器绑定 0.0.0.0），应急可用 |
+| `https://1.15.146.245:8080` / `:8081` | 失败（明文端口）——**不要用 HTTPS 访问 IP** |
 
-即腾讯云对**未备案域名**按 SNI/Host 拦截，域名访问原本只靠已停用的 Cloudflare Tunnel 撑着（隧道自外向内建连，绕开了 SNI 拦截）。
+**关键配置只有一处**：`/opt/triagedeck/.env` 的 `KEYCLOAK_PUBLIC_URL` 必须等于
+浏览器地址栏里的那个 origin：
 
-**现在用的方案：全程 IP 明文**（不需要你做任何操作，已在 Compose 里落地）：
+```bash
+# 正确（当前生产）
+KEYCLOAK_PUBLIC_URL=https://app.kevivian.com
+# 改完必须重建 keycloak 与 app（环境变量变了，restart 不生效）
+sudo docker compose -f compose.server.yml up -d --wait --wait-timeout 300 keycloak app
+```
 
-- 浏览器访问 `http://1.15.146.245:8080`；
-- 登录跳 `http://1.15.146.245:8081`（Keycloak），issuer = `http://1.15.146.245:8081/realms/triagedeck`；
-- 对应配置：`.env` 的 `KEYCLOAK_PUBLIC_URL=http://1.15.146.245:8081` + `TRIAGEDECK_KEYCLOAK_HOST_BIND=0.0.0.0`；
-- realm 侧还需：`sslRequired=none`（否则 Keycloak 拒绝明文外部请求）和 SPA 客户端的 `http://1.15.146.245:8080/callback` / webOrigin。仓库里的 `keycloak/realm-export.json` 已包含这两项（只在**首次导入**生效）；已在运行的 realm 用下面命令补：
+派生关系：`KC_HOSTNAME = KEYCLOAK_PUBLIC_URL`，
+`KEYCLOAK_ISSUER_URI = KEYCLOAK_PUBLIC_URL + /realms/triagedeck`。
+nginx 侧配置与安装脚本见 [`reverse-proxy.md`](./reverse-proxy.md)。
+
+realm 侧已包含 `https://app.kevivian.com/callback` 与对应 webOrigin
+（`keycloak/realm-export.json`，且 live realm 已用 kcadm 补齐）。
+若重建了数据库需要重新补，命令：
 
 ```bash
 # 在服务器上执行；口令从 /opt/triagedeck/.env 读取，不打印
@@ -340,17 +397,20 @@ sudo -n bash -c 'set -a; . /opt/triagedeck/.env; set +a
   CID=$(docker exec triagedeck-keycloak-1 /opt/keycloak/bin/kcadm.sh \
     get clients -r triagedeck -q clientId=triagedeck-spa --fields id --format csv --noquotes | tail -1)
   docker exec triagedeck-keycloak-1 /opt/keycloak/bin/kcadm.sh update clients/$CID -r triagedeck \
-    -s "redirectUris=[\"http://1.15.146.245:8080/callback\",\"http://localhost:5173/callback\",\"http://localhost:5174/callback\",\"http://localhost:8080/callback\",\"http://localhost:8082/callback\",\"http://127.0.0.1:5173/callback\",\"http://127.0.0.1:5174/callback\",\"http://127.0.0.1:8080/callback\",\"http://127.0.0.1:8082/callback\",\"https://app.kevivian.com/callback\"]" \
-    -s "webOrigins=[\"http://1.15.146.245:8080\",\"http://localhost:5173\",\"http://localhost:5174\",\"http://localhost:8080\",\"http://localhost:8082\",\"http://127.0.0.1:5173\",\"http://127.0.0.1:5174\",\"http://127.0.0.1:8080\",\"http://127.0.0.1:8082\",\"https://app.kevivian.com\"]"'
+    -s "redirectUris=[\"https://app.kevivian.com/callback\",\"http://1.15.146.245:8080/callback\",\"http://localhost:5173/callback\",\"http://localhost:5174/callback\",\"http://localhost:8080/callback\",\"http://localhost:8082/callback\",\"http://127.0.0.1:5173/callback\",\"http://127.0.0.1:5174/callback\",\"http://127.0.0.1:8080/callback\",\"http://127.0.0.1:8082/callback\"]" \
+    -s "webOrigins=[\"https://app.kevivian.com\",\"http://1.15.146.245:8080\",\"http://localhost:5173\",\"http://localhost:5174\",\"http://localhost:8080\",\"http://localhost:8082\",\"http://127.0.0.1:5173\",\"http://127.0.0.1:5174\",\"http://127.0.0.1:8080\",\"http://127.0.0.1:8082\"]"'
 ```
 
-**风险（必须知道）**：IP 明文意味着登录口令在公网明文传输。仅作临时可用方案；一旦走回域名 HTTPS，把 `.env` 的 `KEYCLOAK_PUBLIC_URL` 改成 `https://auth.kevivian.com`、两个 `*_HOST_BIND` 设回 `127.0.0.1`，再按 `docs/ops/cloudflare-tunnel.md` 或 8443 方案加一层 TLS 即可。
+应急回退到 IP 明文（仅在域名/证书故障时）：
 
-**要真正恢复域名 HTTPS，需要你在三件事里选一件**（都不是 Compose 能解决的）：
+```bash
+cd /opt/triagedeck
+sudo sed -i 's|^KEYCLOAK_PUBLIC_URL=.*|KEYCLOAK_PUBLIC_URL=http://1.15.146.245:8081|' .env
+sudo docker compose -f compose.server.yml up -d --wait --wait-timeout 300 keycloak app
+# 浏览器改用 http://1.15.146.245:8080
+```
 
-1. **ICP 备案**（腾讯云控制台提交，最正规，耗时最长）；
-2. **腾讯云安全组放行 8443/TCP**，我这边配置 nginx 8443 + 证书（域名仍可能被按 SNI 拦，需实测）；
-3. **Cloudflare 橙云代理**（DNS 改代理并给 API token / Origin 证书），或恢复 Cloudflare Tunnel（你说延迟大，暂不建议）。
+**风险**：IP 明文意味着登录口令在公网明文传输，只作应急；恢复后立刻改回域名。
 
 ## 7. 变更记录
 
@@ -360,3 +420,4 @@ sudo -n bash -c 'set -a; . /opt/triagedeck/.env; set +a
 | 2026-12-03 | 修复回滚：部署前备份 Compose 文件并记录运行时文件集合；失败时同时恢复镜像、文件与端口绑定，而非只改 `.env` tag |
 | 2026-12-03 | 镜像拉取加固：单次 180s × 4 次 + 回退 `ghcr.io`；merge `4c2372e5` 部署 97s 全绿，IP 明文登录链路实测通过（§2.4） |
 | 2026-12-03 | Compose 收敛为两个文件（删 `docker-compose.public.yml` / `compose.debug.yml`，`compose.server.yml` include 基础文件）；公网地址统一走 `KEYCLOAK_PUBLIC_URL`；域名被云厂商拦，改为 IP 明文可用 |
+| 2026-12-03 | 公网入口切到 `https://app.kevivian.com`（nginx 反代 + Let's Encrypt）：`KEYCLOAK_PUBLIC_URL` 改为 https 域名，发现 issuer / runtime-config / 登录页 / 静态资源 / token 端点全部同源通过，用户浏览器登录确认；nginx 配置与安装脚本入库（`deploy/nginx/`、`scripts/install-reverse-proxy.sh`），新增 [`reverse-proxy.md`](./reverse-proxy.md)。见 §2.5、§6 |
