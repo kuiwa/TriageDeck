@@ -179,24 +179,45 @@ print(f"Registry mirror {mirror} serves the published manifest {expected}.")
 PY
 }
 
-# GitHub's container CDN is unreachable from this host for minutes at a time, so
-# reuse an image that is already local and retry instead of hanging on one socket.
-ensure_app_image() {
+# Transfers from this host to the container CDN stall without erroring: the TCP
+# connection stays open while no byte arrives, so a single long pull can burn
+# 15 minutes and still fail. Retry with a short timeout to force a fresh
+# connection, and fall back to the canonical registry if the mirror keeps stalling.
+pull_image_with_retries() {
+  local ref="$1"
   local attempt
+  for attempt in 1 2 3 4; do
+    if timeout 180 docker pull --quiet "$ref"; then
+      return 0
+    fi
+    echo "Pull attempt $attempt for $ref did not finish; retrying in 15s." >&2
+    sleep 15
+  done
+  return 1
+}
+
+ensure_app_image() {
   if docker image inspect "$image_name:$image_tag" >/dev/null 2>&1; then
     echo "Image $image_name:$image_tag is already present locally; skipping the registry pull."
     return 0
   fi
-  # timeout(1) can only run an executable, so the Compose command line cannot go
-  # through the compose() shell function here.
-  for attempt in 1 2 3; do
-    if timeout 900 docker compose "${active_compose_files[@]}" pull app; then
-      return 0
-    fi
-    echo "Registry pull attempt $attempt did not finish; retrying in 15s." >&2
-    sleep 15
-  done
-  echo "Could not pull $image_name:$image_tag from the registry." >&2
+  local mirror="${image_name%%/*}"
+  local repository="${image_name#*/}"
+  local canonical_reference="$canonical_registry/$repository:$image_tag"
+  if pull_image_with_retries "$image_name:$image_tag"; then
+    return 0
+  fi
+  if [[ "$mirror" == "$canonical_registry" ]]; then
+    echo "Could not pull $image_name:$image_tag." >&2
+    return 1
+  fi
+  echo "Mirror $mirror kept stalling; trying $canonical_registry directly." >&2
+  if pull_image_with_retries "$canonical_reference"; then
+    # Compose still resolves the configured repository, so keep that name.
+    docker tag "$canonical_reference" "$image_name:$image_tag"
+    return 0
+  fi
+  echo "Could not pull $image_name:$image_tag from $mirror or $canonical_registry." >&2
   return 1
 }
 

@@ -1,9 +1,11 @@
 # TriageDeck 全栈编排（唯一的手工启动入口）
 #
 # 本机开发 / 调试 / 服务器手工运维都用这一个文件，一条命令起全部服务：
-#   docker compose up -d
+#   docker compose up -d --build     # 本地构建 app 镜像并启动全栈
 #   docker compose ps
 #   docker compose logs -f app
+# 交互式（只起部分服务 / 重建 app）仍用 scripts/start-stack.sh；
+# 后端跑宿主机用 ./gradlew :app:bootRun（依赖仍由本文件提供）。
 #
 # 服务器（含 GitHub CD）改用 compose.server.yml，它 include 了本文件并只覆盖
 # 「服务器与本地不同」的部分（镜像来源、重启策略、端口暴露、公网地址）。
@@ -96,9 +98,10 @@ services:
     environment:
       KC_HEALTH_ENABLED: "true"
       # 浏览器访问 Keycloak 的基址。JWT 的 iss 由它生成，app 用同一个值校验，
-      # 不一致就是登录后 401 循环。默认本机开发地址；换端口/换域名只改 .env 的
-      # KEYCLOAK_PUBLIC_URL（服务器上由 compose.server.yml 强制要求）。
-      KC_HOSTNAME: ${KEYCLOAK_PUBLIC_URL:-http://localhost:8081}
+      # 不一致就是登录后 401 循环。本机默认跟随 KEYCLOAK_HOST_PORT（换端口不用改这里），
+      # 要换域名/公网地址就设 .env 的 KEYCLOAK_PUBLIC_URL 覆盖
+      # （服务器上由 compose.server.yml 强制要求）。
+      KC_HOSTNAME: ${KEYCLOAK_PUBLIC_URL:-http://localhost:${KEYCLOAK_HOST_PORT:-8081}}
       KC_PROXY_HEADERS: xforwarded
       # 用 PostgreSQL 独立库 keycloak（库由 start-stack 幂等创建，见 scripts/start-stack.sh）
       # 不再使用 dev 模式内嵌 H2：H2 在容器可写层，异常终止会损坏 keycloakdb.mv.db
@@ -146,7 +149,7 @@ services:
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       # issuer 必须与浏览器看到的 Keycloak 地址一致，否则前端拿到的 id/access token
       # 里 iss 与后端校验用的 issuer 不匹配 → 401 循环。与 KC_HOSTNAME 同源。
-      KEYCLOAK_ISSUER_URI: ${KEYCLOAK_PUBLIC_URL:-http://localhost:8081}/realms/triagedeck
+      KEYCLOAK_ISSUER_URI: ${KEYCLOAK_PUBLIC_URL:-http://localhost:${KEYCLOAK_HOST_PORT:-8081}}/realms/triagedeck
       KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/triagedeck/protocol/openid-connect/certs
       KC_COLLECTOR_SECRET: ${KC_COLLECTOR_SECRET:?KC_COLLECTOR_SECRET is required, see .env.example}
       KC_ADMIN_BASE_URL: ${KC_ADMIN_BASE_URL:-http://keycloak:8080}
