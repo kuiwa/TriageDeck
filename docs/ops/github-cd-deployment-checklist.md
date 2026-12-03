@@ -153,20 +153,29 @@ ssh-keygen -t ed25519 \
 
 把 `~/.ssh/triagedeck_actions.pub` 公钥添加到服务器部署用户的 `~/.ssh/authorized_keys`。用现有管理员登录方式编辑时，确保 `.ssh` 目录权限为 `700`、`authorized_keys` 权限为 `600`，属主为部署用户。**只将私钥放入 GitHub Secret，不要提交或复制进项目目录。** Docker 组具有接近 root 的权限，应限制对部署账户和该 Secret 的访问。
 
-在管理员电脑收集服务器 host key：
+以下步骤分开在两台机器上执行：先从服务器控制台/现有管理员会话获取服务器自身 host key 指纹，再在 Mac 管理员电脑收集待校验的 host key。`known_hosts` 是客户端保存服务器身份的文件；它与上一步供 `deploy` 登录的客户端公钥用途不同。
 
-```bash
-ssh-keyscan -p 22 -t ed25519 SERVER_HOST > ~/.ssh/triagedeck_known_hosts
-ssh-keygen -lf ~/.ssh/triagedeck_known_hosts
-```
-
-将显示的指纹与服务器控制台/可信管理通道确认的指纹核对，例如由管理员在服务器查看：
+在服务器（VM）上查看真实 host key 指纹：
 
 ```bash
 sudo ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
 ```
 
-若服务器未启用 Ed25519 host key，改用服务器实际启用的 host key 类型。核对一致后，才可把 `triagedeck_known_hosts` 中对应的原始行放入 GitHub Secret。若 SSH 使用非默认端口，`ssh-keyscan -p PORT` 生成的主机字段应为 `[HOST]:PORT`，并且本地测试、`DEPLOY_HOST` 和 Secret 中的主机名要一致。
+在 Mac 的本地终端收集服务器提供的 host key，并将 known_hosts 格式转换为公钥格式后计算指纹：
+
+```bash
+mkdir -p "$HOME/.ssh"
+chmod 700 "$HOME/.ssh"
+ssh-keyscan -p 22 -t ed25519 SERVER_HOST \
+  > "$HOME/.ssh/triagedeck_known_hosts"
+test -s "$HOME/.ssh/triagedeck_known_hosts"
+awk '{print $2, $3}' "$HOME/.ssh/triagedeck_known_hosts" \
+  > /tmp/triagedeck_host_key.pub
+ssh-keygen -lf /tmp/triagedeck_host_key.pub
+chmod 600 "$HOME/.ssh/triagedeck_known_hosts"
+```
+
+将 Mac 上计算出的指纹与服务器上查到的指纹逐字比对。`ssh-keyscan` 本身不能证明服务器身份；指纹不一致或无法核实时，停止操作，不要信任该 host key。若服务器未启用 Ed25519 host key，改用服务器实际启用的 host key 类型。确认一致后，将 Mac 上 `~/.ssh/triagedeck_known_hosts` 的原始行用于 SSH 测试和 `DEPLOY_KNOWN_HOSTS` Secret。若 SSH 使用非默认端口，`ssh-keyscan -p PORT` 生成的主机字段应为 `[HOST]:PORT`，并且本地测试、`DEPLOY_HOST` 和 Secret 中的主机名要一致。
 
 验证部署 key 可以非交互登录并运行 Docker：
 
@@ -175,7 +184,7 @@ ssh -i ~/.ssh/triagedeck_actions \
   -p 22 \
   -o BatchMode=yes \
   -o StrictHostKeyChecking=yes \
-  -o UserKnownHostsFile=~/.ssh/triagedeck_known_hosts \
+  -o "UserKnownHostsFile=$HOME/.ssh/triagedeck_known_hosts" \
   deploy@SERVER_HOST \
   'id -un && docker compose version && docker info >/dev/null'
 ```
