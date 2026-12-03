@@ -36,9 +36,9 @@ push / merge to main
 
 | ID | 项目 | 状态 | 说明 |
 |---|---|---|---|
-| CD-1 | 工作流 `.github/workflows/cd.yml` | 已完成 | `main` 的 CI 成功后触发；`publish` + `deploy`；跳过旧于 main HEAD 的 CI 结果 |
+| CD-1 | 工作流 `.github/workflows/cd.yml` | 已完成 | `main` 的 CI 成功后触发；`publish` + `deploy`；跳过旧于 main HEAD 的 CI 结果。PR #9 head `942e421`，`test` 成功 |
 | CD-2 | 部署脚本 `scripts/deploy-server.sh` | 已完成 | 快照 / 切换 tag / 拉取 / 等待健康 / 失败回滚 |
-| CD-3 | 健康判据改为本地校验（方案甲） | 已完成 | 2026-12-03 修改；公网检查降级为日志 |
+| CD-3 | 健康判据改为本地校验（方案甲） | 已完成 | 提交 `942e421`；公网检查降级为日志 |
 | CD-4 | 服务器前置条件 | 已完成 | `deploy` 有 Docker 权限；`/opt/triagedeck` 可写；`.env` 有 1 条 tag；标准 Compose 校验通过 |
 | CD-5 | 服务器拉取 GHCR | 已完成 | 以 `deploy` 直拉成功，digest 与官方一致；继续用 `ghcr.io`，不改代理 |
 | CD-6 | GitHub Actions Secrets 名称 | **待你确认** | 见 §3.1 |
