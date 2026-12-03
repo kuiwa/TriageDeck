@@ -78,6 +78,7 @@ push / merge to main
 | CD-10 | 公网入口 | 非阻塞 | 腾讯云未备案 SNI 拦截，另行处理，见 §6 |
 | CD-11 | Actions 访问服务器 22 端口 | 已完成 | 2026-12-03 `ufw limit 22/tcp`，境外多点实测可达 |
 | CD-12 | 端口绑定 | 已完成 | `compose.server.yml`：app `${TRIAGEDECK_APP_HOST_BIND:-0.0.0.0}:8080:8080`、keycloak `${TRIAGEDECK_KEYCLOAK_HOST_BIND:-0.0.0.0}:8081:8080`；postgres/kafka/redis 不发布宿主端口。想只留 loopback 就在 `.env` 把两个 BIND 设成 `127.0.0.1` |
+| CD-14 | 镜像拉取加固 | 已完成 | 单次 `docker pull` 限时 180s、最多 4 次（挂死时逼出新连接），代理失败回退直连 `ghcr.io`。run 47127002381（merge `4c2372e5`）deploy 97s 全绿 |
 | CD-13 | Compose 文件收敛为两个 | 已完成 | 删除 `docker-compose.public.yml`、`compose.debug.yml`；`compose.server.yml` 用 `include:` 引用 `docker-compose.yml` 并只覆盖服务器差异；公网地址统一走 `KEYCLOAK_PUBLIC_URL`；两个文件都去掉 profiles（`up -d` = 全栈）。用法见 §0 |
 
 ### 2.1 最近一次部署尝试（2026-12-03 17:16–17:31）
@@ -127,6 +128,33 @@ push / merge to main
   - `http://127.0.0.1:8080/actuator/health` → `200`；`http://1.15.146.245:8080/actuator/health` → `200`
   - Keycloak issuer：`https://auth.kevivian.com/realms/triagedeck`，与 app 的 `KEYCLOAK_ISSUER_URI` 一致
 - 遗留告警：`[public] WARN: https://auth.kevivian.com OIDC discovery is unreachable from this host.`——公网入口问题（§6），不影响 CD。
+
+### 2.4 两个 Compose 文件 + IP 明文的验收（2026-12-03 22:29）
+
+CD run <https://github.com/kuiwa/TriageDeck/actions/runs/47127002381>（merge `4c2372e5`）：publish + deploy 全绿，deploy 耗时 97s。
+
+服务器状态：
+
+```text
+TRIAGEDECK_IMAGE_TAG=4c2372e5d5402a90e63d526bc515d34eac580ec4
+app       0.0.0.0:8080->8080/tcp  healthy   镜像 ghcr.dockerproxy.net/kuiwa/triagedeck:4c2372e5…
+keycloak  0.0.0.0:8081->8080/tcp  healthy
+postgres/kafka/redis             healthy   无宿主端口
+```
+
+从本机（浏览器视角）实测：
+
+| 检查 | 结果 |
+|---|---|
+| `http://1.15.146.245:8080/` | 200（SPA） |
+| `http://1.15.146.245:8080/actuator/health` | 200 `UP` |
+| `http://1.15.146.245:8080/runtime-config.js` | `{"keycloakUrl":"http://1.15.146.245:8081"}` |
+| `http://1.15.146.245:8081/realms/triagedeck/.well-known/openid-configuration` | 200，`issuer=http://1.15.146.245:8081/realms/triagedeck` |
+| 同域 `/protocol/openid-connect/auth?...redirect_uri=http://1.15.146.245:8080/callback` | 200，渲染出 `Sign in to triagedeck` 登录表单 |
+| `https://app.kevivian.com/` | `Connection reset by peer`（云厂商 SNI 拦截，见 §6） |
+| `http://app.kevivian.com/` | 302 到 `dnspod.qcloud.com/static/webblock.html`（未备案拦截） |
+
+结论：**用 `http://1.15.146.245:8080` 访问并登录是通的**；域名不可用与 Compose 无关。
 
 ## 3. 必须由你做的事
 
@@ -330,4 +358,5 @@ sudo -n bash -c 'set -a; . /opt/triagedeck/.env; set +a
 |---|---|
 | 2026-12-03 | 新建本文；健康判据改为本地校验（方案甲）：公网 health/OIDC 只记日志，不再触发回滚 |
 | 2026-12-03 | 修复回滚：部署前备份 Compose 文件并记录运行时文件集合；失败时同时恢复镜像、文件与端口绑定，而非只改 `.env` tag |
+| 2026-12-03 | 镜像拉取加固：单次 180s × 4 次 + 回退 `ghcr.io`；merge `4c2372e5` 部署 97s 全绿，IP 明文登录链路实测通过（§2.4） |
 | 2026-12-03 | Compose 收敛为两个文件（删 `docker-compose.public.yml` / `compose.debug.yml`，`compose.server.yml` include 基础文件）；公网地址统一走 `KEYCLOAK_PUBLIC_URL`；域名被云厂商拦，改为 IP 明文可用 |
