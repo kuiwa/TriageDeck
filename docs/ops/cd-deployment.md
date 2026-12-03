@@ -41,7 +41,7 @@ push / merge to main
 | CD-3 | 健康判据改为本地校验（方案甲） | 已完成 | 提交 `942e421`；公网检查降级为日志 |
 | CD-4 | 服务器前置条件 | 已完成 | `deploy` 有 Docker 权限；`/opt/triagedeck` 可写；`.env` 有 1 条 tag；标准 Compose 校验通过 |
 | CD-5 | 服务器拉取 GHCR | 已完成 | 以 `deploy` 直拉成功，digest 与官方一致；继续用 `ghcr.io`，不改代理 |
-| CD-6 | GitHub Actions Secrets 名称 | **待你确认** | 见 §3.1 |
+| CD-6 | GitHub Actions Secrets 名称 | 已完成 | 2026-12-03 用户确认 5 个名称均已添加（含 `DEPLOY_PORT=22`） |
 | CD-7 | 合并 PR #9 | **待你执行** | 见 §3.2；合并即首轮部署 |
 | CD-8 | 首轮部署验证 | 未开始 | 合并后由助手执行 §4 |
 | CD-9 | 回滚演练（可选） | 未开始 | 需要一次可控的失败注入，建议稳定后再做 |
@@ -49,7 +49,7 @@ push / merge to main
 
 ## 3. 必须由你做的事
 
-### 3.1 确认 4 个 Actions Secrets 名称（必须）
+### 3.1 Actions Secrets（已完成，2026-12-03）
 
 GitHub 仓库 → **Settings → Secrets and variables → Actions → Repository secrets**，确认以下名称存在：
 
@@ -58,7 +58,65 @@ GitHub 仓库 → **Settings → Secrets and variables → Actions → Repositor
 - `DEPLOY_SSH_PRIVATE_KEY`
 - `DEPLOY_KNOWN_HOSTS`
 
-`DEPLOY_PORT` 可选（默认 `22`）。**只回答名称是否存在，不要发送任何值。**
+`DEPLOY_PORT` 建议显式写 `22`（工作流允许缺省，显式设置更清晰）。**不要把任何值发到聊天或提交到仓库。**
+
+各 Secret 的取值来源：
+
+| Secret | 值 | 来源 |
+|---|---|---|
+| `DEPLOY_HOST` | 服务器公网 IP `1.15.146.245`（或可 SSH 的域名） | 不带 `user@`、不带端口、不带路径 |
+| `DEPLOY_USER` | `deploy` | 已建好的非 root 部署账号 |
+| `DEPLOY_PORT` | `22` | 与服务器 SSH 端口一致；工作流会校验为合法端口 |
+| `DEPLOY_SSH_PRIVATE_KEY` | 专用私钥全文（含 `BEGIN/END` 行） | 按下述步骤生成 `~/.ssh/triagedeck_actions`，私钥只进 Secret |
+| `DEPLOY_KNOWN_HOSTS` | `known_hosts` 的一行（`1.15.146.245 ssh-ed25519 AAAA...`） | `ssh-keyscan` 取得并与服务器指纹核对 |
+
+生成专用部署密钥（在 Mac 上；已存在则跳过）：
+
+```bash
+test -e ~/.ssh/triagedeck_actions || \
+  ssh-keygen -t ed25519 -C "github-actions-triagedeck" -f ~/.ssh/triagedeck_actions -N ""
+cat ~/.ssh/triagedeck_actions.pub
+```
+
+把公钥装到服务器的 `deploy` 账号（用现有管理员账号 `ubuntu`）：
+
+```bash
+scp -i ~/.ssh/id_ed25519 ~/.ssh/triagedeck_actions.pub ubuntu@1.15.146.245:/tmp/td_actions.pub
+ssh -i ~/.ssh/id_ed25519 ubuntu@1.15.146.245 \
+  'sudo install -d -m 700 -o deploy -g deploy /home/deploy/.ssh && \
+   sudo sh -c "cat /tmp/td_actions.pub >> /home/deploy/.ssh/authorized_keys" && \
+   sudo chown deploy:deploy /home/deploy/.ssh/authorized_keys && \
+   sudo chmod 600 /home/deploy/.ssh/authorized_keys && rm -f /tmp/td_actions.pub'
+```
+
+取得并核对 host key：
+
+```bash
+# 服务器上（管理员）
+sudo ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
+
+# Mac 上
+ssh-keyscan -p 22 -t ed25519 1.15.146.245 > ~/.ssh/triagedeck_known_hosts
+awk '{print $2, $3}' ~/.ssh/triagedeck_known_hosts > /tmp/td_host.pub
+ssh-keygen -lf /tmp/td_host.pub
+```
+
+两处指纹必须逐字一致。然后验证非交互登录：
+
+```bash
+ssh -i ~/.ssh/triagedeck_actions -p 22 -o BatchMode=yes \
+  -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$HOME/.ssh/triagedeck_known_hosts" \
+  deploy@1.15.146.245 'id -un && docker info >/dev/null && echo OK'
+```
+
+预期输出 `deploy` 与 `OK`。写入 GitHub 时建议用剪贴板，避免换行被破坏：
+
+```bash
+pbcopy < ~/.ssh/triagedeck_actions      # 粘贴到 DEPLOY_SSH_PRIVATE_KEY
+pbcopy < ~/.ssh/triagedeck_known_hosts  # 粘贴到 DEPLOY_KNOWN_HOSTS
+```
+
+注意：私钥、数据库口令、`.env` 内容都不要提交到仓库或贴到聊天。
 
 ### 3.2 确认维护窗口并合并 PR #9（必须）
 
