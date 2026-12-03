@@ -4,9 +4,10 @@
 > `compose.debug.yml` 已删除。当前 Compose 只有两份：`docker-compose.yml`（手工启动）与
 > `compose.server.yml`（服务器/CD，include 前者），用法见 [cd-deployment.md](./cd-deployment.md) §0。
 >
-> 适用：在 Ubuntu 24.04 LTS 单机上运行 TriageDeck Compose 栈，通过 Cloudflare Tunnel 提供公网访问。
-> Codespace 验证和后续 GitHub Actions 自动发布流程见 [deployment-runbook.md](./deployment-runbook.md)；
-> Tunnel 域名和 Keycloak 公网配置见 [cloudflare-tunnel.md](./cloudflare-tunnel.md)。
+> 适用：在 Ubuntu 24.04 LTS 单机上运行 TriageDeck Compose 栈。
+> **公网入口（2026-12-03 起）：nginx 单域名 HTTPS `https://app.kevivian.com`**，
+> 见 [reverse-proxy.md](./reverse-proxy.md)；Cloudflare Tunnel 已停用（§6 仅保留历史）。
+> Codespace 验证和后续 GitHub Actions 自动发布流程见 [deployment-runbook.md](./deployment-runbook.md)。
 
 ## 0. 先确认用途和风险
 
@@ -98,6 +99,25 @@ sudo usermod -aG docker deploy
 ```
 
 退出并重新 SSH 登录后再执行 `docker info`。注意：`docker` 组成员实质上具有接近 root 的权限，只给可信管理员，不能给普通应用账号。
+
+## 3.1 安装 nginx 与 certbot（公网 HTTPS 入口）
+
+浏览器只访问统一域名，由 nginx 终结 TLS 并反代到 app/keycloak（见
+[reverse-proxy.md](./reverse-proxy.md)）：
+
+```bash
+sudo apt install -y nginx certbot
+sudo systemctl enable --now nginx
+```
+
+腾讯云安全组放行 **80/TCP、443/TCP**；域名 A 记录指向公网 IP。栈起来之后执行：
+
+```bash
+cd /opt/triagedeck
+sudo ./scripts/install-reverse-proxy.sh --domain app.kevivian.com --email you@example.com --prune-legacy
+```
+
+脚本会申请证书、安装 site/snippet、`nginx -t` 后 reload。
 
 ## 4. 部署目录、环境变量和服务器专用 Compose 覆盖
 
@@ -254,7 +274,9 @@ dc logs --tail=100 kafka
 
 `kafka-init` 会在 Kafka profile 下创建 topic，成功后以已退出的 one-shot 容器状态显示，这是正常的。
 
-## 6. Cloudflare Tunnel 常驻运行
+## 6. Cloudflare Tunnel 常驻运行（已停用，仅历史）
+
+> 当前生产公网入口是 nginx，见 [reverse-proxy.md](./reverse-proxy.md)。本节不用于新服务器搭建。
 
 ### 6.1 配置 Cloudflare 路由
 

@@ -14,7 +14,8 @@
 #
 # 依赖 /opt/triagedeck/.env 提供：
 #   TRIAGEDECK_IMAGE_TAG         必填，40 位 commit SHA（由 CD 自动改写）
-#   KEYCLOAK_PUBLIC_URL          必填，例如 http://1.15.146.245:8081
+#   KEYCLOAK_PUBLIC_URL          必填，浏览器地址栏里的 origin，例如 https://app.kevivian.com
+#                                （与 nginx server_name 一致，见 docs/ops/reverse-proxy.md）
 #   TRIAGEDECK_IMAGE_REPOSITORY  可选，默认 ghcr.dockerproxy.net/kuiwa/triagedeck
 #   TRIAGEDECK_APP_HOST_BIND     可选，默认 0.0.0.0
 #   TRIAGEDECK_KEYCLOAK_HOST_BIND 可选，默认 0.0.0.0
