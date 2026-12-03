@@ -11,12 +11,12 @@
 #
 # 用法：
 #   ./scripts/codespace-resume.sh                 # 恢复依赖栈，打印隧道启动命令
-#   ./scripts/codespace-resume.sh --public        # 恢复并叠加 docker-compose.public.yml
+#   ./scripts/codespace-resume.sh --public        # 恢复并把 KC_HOSTNAME/issuer 设为公网域名
 #   ./scripts/codespace-resume.sh --tunnel        # 恢复后直接前台跑隧道
 #   ./scripts/codespace-resume.sh --public --tunnel
-#   ./scripts/codespace-resume.sh --no-kafka --no-redis      # 少起这两个 profile
+#   ./scripts/codespace-resume.sh --no-kafka --no-redis      # 少起这两个服务
 #
-# 默认会启用 kafka 与 redis 两个 profile（app 启动依赖 kafka，健康检查依赖 redis）。
+# 默认起 kafka 与 redis（app 启动依赖 kafka，健康检查依赖 redis）。
 #
 # 详见 docs/ops/cloudflare-tunnel.md §12
 set -euo pipefail
@@ -80,7 +80,7 @@ if grep -qE '^[[:space:]]*CLOUDFLARE_TUNNEL_TOKEN=.+' .env 2>/dev/null; then
 fi
 
 # ---------- 4. 起依赖栈 ----------
-# 两个 profile 默认都开，原因不同：
+# kafka 与 redis 默认都起，原因不同：
 #   kafka：app 的 KAFKA_BOOTSTRAP_SERVERS 默认 kafka:9092，不起会以
 #          "No resolvable bootstrap urls given in bootstrap.servers" 崩溃重启。
 #   redis：/actuator/health 里有 redis 健康指标，redis 不通 → 整体 503 DOWN，
@@ -90,12 +90,15 @@ INGRESS_MODE="$(env_value APP_ALERT_INGRESS_MODE)"
 INGRESS_MODE="${INGRESS_MODE:-kafka}"
 
 COMPOSE_ARGS=(-f docker-compose.yml)
-[[ "${USE_PUBLIC}" -eq 1 ]] && COMPOSE_ARGS+=(-f docker-compose.public.yml)
-[[ "${NO_KAFKA}" -eq 0 ]] && COMPOSE_ARGS+=(--profile kafka)
-[[ "${NO_REDIS}" -eq 0 ]] && COMPOSE_ARGS+=(--profile redis)
+# --public：KC_HOSTNAME 与 app 的 issuer 都从 KEYCLOAK_PUBLIC_URL 派生
+[[ "${USE_PUBLIC}" -eq 1 ]] && export KEYCLOAK_PUBLIC_URL="https://auth.kevivian.com"
 
-log "启动容器（ingress.mode=${INGRESS_MODE}）：docker compose ${COMPOSE_ARGS[*]} up -d"
-docker compose "${COMPOSE_ARGS[@]}" up -d
+SERVICES=(postgres keycloak app)
+[[ "${NO_KAFKA}" -eq 0 ]] && SERVICES+=(kafka kafka-init)
+[[ "${NO_REDIS}" -eq 0 ]] && SERVICES+=(redis)
+
+log "启动容器（ingress.mode=${INGRESS_MODE}，KEYCLOAK_PUBLIC_URL=${KEYCLOAK_PUBLIC_URL:-http://localhost:${KEYCLOAK_HOST_PORT:-8081}}）：docker compose ${COMPOSE_ARGS[*]} up -d ${SERVICES[*]}"
+docker compose "${COMPOSE_ARGS[@]}" up -d "${SERVICES[@]}"
 
 # ---------- 5. 等待并自检 ----------
 KC_PORT="$(env_value KEYCLOAK_HOST_PORT)"
@@ -163,7 +166,7 @@ fi
 
 if [[ "${USE_PUBLIC}" -eq 0 ]]; then
   cat <<'EOF'
-提示：这次没带公网 overlay，app/keycloak 仍用 localhost 地址。
+提示：这次没带 --public，app/keycloak 仍用 localhost 地址（KEYCLOAK_PUBLIC_URL 默认）。
      要测公网登录，重跑：./scripts/codespace-resume.sh --public
 EOF
 fi

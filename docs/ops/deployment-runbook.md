@@ -1,5 +1,9 @@
 # TriageDeck 部署操作手册
 
+> ⚠️ **现状（2026-12-03）**：Compose 只剩两份——`docker-compose.yml`（手工启动）与 `compose.server.yml`
+> （服务器/CD，include 前者，`-f compose.server.yml` 一个参数即可）。本文中的 `compose.debug.yml`、
+> `docker-compose.public.yml` 与 `--profile` 写法均已过期，以 [cd-deployment.md](./cd-deployment.md) 为准。
+>
 > 目标：提供 GitHub Codespace 验证（方案 B）和自有服务器自动部署（方案 D）的操作说明。
 > CD 在 `main` 的 CI 成功后发布提交 SHA 镜像并通过 SSH 部署；部署等待本地容器健康，并在容器网络内校验 Keycloak OIDC issuer 与 App 的 `KEYCLOAK_ISSUER_URI` 一致；公网可达性只记录日志，不作为回滚依据。部署失败时会恢复先前运行的 App 镜像。
 > Cloudflare Tunnel 当前**已停用**（用户因延迟要求停用），不属于 CD 必需项；公网入口问题与 CD 无关，详见 [cd-deployment.md](./cd-deployment.md) 与 [cloudflare-tunnel.md](./cloudflare-tunnel.md)。

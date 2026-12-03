@@ -50,7 +50,7 @@ echo ""
 
 # ---------- 第 1 步：选择要部署的 container ----------
 echo "请选择要部署的 container 服务："
-echo "  1) 全部 (postgres, keycloak, app) + 默认启用 Kafka profile"
+echo "  1) 全部 (postgres, keycloak, app + kafka)，按下一步选择队列"
 echo "  2) 仅 postgres"
 echo "  3) 仅 keycloak"
 echo "  4) 仅 app"
@@ -76,12 +76,12 @@ esac
 
 if [[ "$NEEDS_INGRESS_MODE" -eq 0 ]]; then
   echo ""
-  echo "本次不启动 app，跳过告警摄入入口模式选择（不启用 kafka / redis profile）。"
+  echo "本次不启动 app，跳过告警摄入入口模式选择（不启动 kafka / redis）。"
 else
   echo ""
   echo "请选择告警摄入入口模式："
-  echo "  1) Kafka（启用 --profile kafka，不启动 Redis）"
-  echo "  2) Redis（启用 --profile redis，不启动 Kafka）"
+  echo "  1) Kafka（启动 kafka，不启动 Redis）"
+  echo "  2) Redis（启动 redis，不启动 Kafka）"
   echo "  3) 不启动任何队列（app 只提供 HTTP 接口）"
   echo ""
   read -rp "请输入选项 [1-3] (默认 1): " MODE_CHOICE
@@ -113,9 +113,9 @@ else
   fi
 
   if [[ -n "${COMPOSE_PROFILE}" ]]; then
-    echo "已选择入口模式: ${COMPOSE_PROFILE}（将启用 docker compose --profile ${COMPOSE_PROFILE}）"
+    echo "已选择入口模式: ${COMPOSE_PROFILE}（将启动 ${COMPOSE_PROFILE}）"
   else
-    echo "未启用任何队列 profile（app 仅提供 HTTP 接口，Kafka 监听已关闭）"
+    echo "未启用任何队列（app 仅提供 HTTP 接口，Kafka 监听已关闭）"
   fi
   if [[ "${COMPOSE_PROFILE}" == "redis" ]]; then
     echo "  注意: Redis 模式只接管 alert.ingested 入口；alert.cleared → notify 链路仍依赖 Kafka，本次不消费。"
@@ -164,14 +164,14 @@ case "$SVC_CHOICE" in
     ;;
 esac
 
-# 自定义组合里可能没选 app：此时入口模式无意义，丢弃 profile，避免白起 kafka/redis。
+# 自定义组合里可能没选 app：此时入口模式无意义，丢弃它，避免白起 kafka/redis。
 if [[ " ${SERVICES[*]} " != *" app "* ]] && [[ -n "${COMPOSE_PROFILE}" ]]; then
   echo ""
-  echo "未选择 app，忽略入口模式 ${COMPOSE_PROFILE}（不启用对应 profile）。"
+  echo "未选择 app，忽略入口模式 ${COMPOSE_PROFILE}（不启动对应队列）。"
   COMPOSE_PROFILE=""
 fi
 
-# 根据入口模式自动加入对应的队列服务（--profile 仅激活，不自动启动容器）
+# 根据入口模式自动加入对应的队列服务
 if [[ "${COMPOSE_PROFILE}" == "kafka" ]]; then
   SERVICES+=(kafka)
 elif [[ "${COMPOSE_PROFILE}" == "redis" ]]; then
@@ -181,32 +181,10 @@ fi
 echo ""
 echo "已选择部署: ${SERVICES[*]}"
 
-# ---------- 公网叠加文件检测 ----------
-# 本脚本只用 docker-compose.yml。若当前 keycloak 是用 docker-compose.public.yml 起的
-# （KC_HOSTNAME 为 https://...），直接重跑会把公网配置覆盖回 localhost，
-# token 的 iss 与后端校验的 issuer 随即不匹配 → 公网登录立刻失效。
-PUBLIC_OVERLAY="${REPO_ROOT}/docker-compose.public.yml"
-KEEP_PUBLIC=0
-CUR_KC_HOSTNAME="$(docker inspect triagedeck-keycloak-1 \
-  --format '{{range .Config.Env}}{{println .}}{{end}}' 2>/dev/null \
-  | sed -n 's/^KC_HOSTNAME=//p' | head -1)"
-if [[ -f "${PUBLIC_OVERLAY}" && "${CUR_KC_HOSTNAME}" == https://* ]]; then
-  echo ""
-  echo "检测到 keycloak 当前运行在公网模式（KC_HOSTNAME=${CUR_KC_HOSTNAME}）。"
-  echo "本脚本默认只用 docker-compose.yml，继续会把它覆盖回 localhost，公网登录随之失效。"
-  read -rp "是否保留公网配置（叠加 docker-compose.public.yml）？[Y/n] (默认 Y): " KEEP_ANS
-  KEEP_ANS="${KEEP_ANS:-Y}"
-  if [[ ! "${KEEP_ANS}" =~ ^[Nn]$ ]]; then
-    KEEP_PUBLIC=1
-  fi
-fi
-
-# 后续所有 compose 调用统一走 $DC，公网模式下自动带上叠加文件
+# ---------- 公网地址 ----------
+# 浏览器看到的 Keycloak 地址只由 .env 的 KEYCLOAK_PUBLIC_URL 决定（KC_HOSTNAME 与
+# app 的 KEYCLOAK_ISSUER_URI 都从它派生），不再有叠加文件。要切地址就改这一行再重跑。
 DC="docker compose"
-if [[ "${KEEP_PUBLIC}" -eq 1 ]]; then
-  DC="docker compose -f docker-compose.yml -f docker-compose.public.yml"
-  echo "将使用: ${DC}"
-fi
 
 # ---------- 依赖补齐：缺依赖一定起不来 ----------
 ORIGINAL_SERVICES=("${SERVICES[@]}")
@@ -332,12 +310,7 @@ fi
 echo "正在启动 container: ${SERVICES[*]}"
 set +e
 # 依赖已在前面补齐，--no-deps 只用于避免 compose 连带处理未选中的服务
-# --profile 仅在选择了 Kafka 或 Redis 入口模式时传入
-if [[ -n "${COMPOSE_PROFILE}" ]]; then
-  ${DC} --profile "${COMPOSE_PROFILE}" up -d --wait --wait-timeout 420 --no-deps "${SERVICE_ARGS[@]}"
-else
-  ${DC} up -d --wait --wait-timeout 420 --no-deps "${SERVICE_ARGS[@]}"
-fi
+${DC} up -d --wait --wait-timeout 420 --no-deps "${SERVICE_ARGS[@]}"
 UP_RC=$?
 set -e
 
@@ -347,7 +320,7 @@ ${DC} ps
 if [[ "${COMPOSE_PROFILE}" == "kafka" && "$UP_RC" -eq 0 ]]; then
   echo ""
   echo "正在创建 Kafka topic（kafka-init）..."
-  ${DC} --profile kafka up -d --no-deps kafka-init >/dev/null 2>&1 || true
+  ${DC} up -d --no-deps kafka-init >/dev/null 2>&1 || true
   for _ in $(seq 1 36); do
     INIT_CID="$(${DC} ps -a -q kafka-init 2>/dev/null | head -1)"
     INIT_STATE="$(docker inspect -f '{{.State.Status}}' "$INIT_CID" 2>/dev/null || echo missing)"

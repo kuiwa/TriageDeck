@@ -1,9 +1,0 @@
-# 已停用（2026-12-03）
-# 服务器标准部署使用 compose.server.yml：keycloak 只绑 loopback，app 的对外绑定由
-# .env 的 TRIAGEDECK_APP_HOST_BIND 控制。本文件仅保留历史调试记录，不要在服务器上叠加。
-services:
-  keycloak:
-    ports: !override
-      - "0.0.0.0:8081:8080"
-  postgres:
-    ports: !override []

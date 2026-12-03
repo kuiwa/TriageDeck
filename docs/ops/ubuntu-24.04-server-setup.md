@@ -1,5 +1,9 @@
 # Ubuntu 24.04 LTS 服务器搭建手册
 
+> ⚠️ **现状（2026-12-03）**：`compose.server.yml` 已入库并由 CD 下发，**不要**再按 §4.3 在服务器上手写；
+> `compose.debug.yml` 已删除。当前 Compose 只有两份：`docker-compose.yml`（手工启动）与
+> `compose.server.yml`（服务器/CD，include 前者），用法见 [cd-deployment.md](./cd-deployment.md) §0。
+>
 > 适用：在 Ubuntu 24.04 LTS 单机上运行 TriageDeck Compose 栈，通过 Cloudflare Tunnel 提供公网访问。
 > Codespace 验证和后续 GitHub Actions 自动发布流程见 [deployment-runbook.md](./deployment-runbook.md)；
 > Tunnel 域名和 Keycloak 公网配置见 [cloudflare-tunnel.md](./cloudflare-tunnel.md)。

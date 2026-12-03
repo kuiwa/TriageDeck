@@ -324,8 +324,9 @@ print_next_steps() {
 ────────────────────────────────────────────────────────────────────
 
 下一步 1：让 Origin 走公网地址（否则登录会 401 循环）
-  仓库已提供 docker-compose.public.yml，直接用叠加文件启动：
-    docker compose -f docker-compose.yml -f docker-compose.public.yml up -d keycloak app
+  公网地址由 .env 的 KEYCLOAK_PUBLIC_URL 决定，设好后重建 keycloak 与 app：
+    echo 'KEYCLOAK_PUBLIC_URL=https://${AUTH_HOST}' >> .env
+    docker compose up -d keycloak app
 
 下一步 2：在 Keycloak 给 SPA 客户端加公网回跳地址
   直接跑（幂等，失败再手工改 Admin Console）：

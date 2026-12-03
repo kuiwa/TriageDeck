@@ -120,7 +120,6 @@ jobs:
             "mkdir -m 700 -p '$remote_dir'"
           scp -P "$port" "${ssh_options[@]}" \
             docker-compose.yml \
-            docker-compose.public.yml \
             compose.server.yml \
             scripts/deploy-server.sh \
             "$DEPLOY_USER@$DEPLOY_HOST:$remote_dir/"
