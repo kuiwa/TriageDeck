@@ -24,14 +24,14 @@
 | 部署方式 | GitHub-hosted Actions 经 SSH 部署，固定校验 SSH host key |
 | 部署镜像 | 提交 SHA 标签；`latest` 仅作便利标签，不能作为回滚依据 |
 | 服务器配置切换 | 首次成功部署会从临时 `compose.debug.yml` 切到标准 Compose 文件组合 |
-| 最近验证时间 | 2026-12-03；SSH 可登录 `deploy`，Docker 权限、标准 Compose 校验及服务器本地数据库备份已通过。App health 为 `UP`；GHCR 拉取、OIDC TLS 与公网端口仍有阻塞 |
+| 最近验证时间 | 2026-12-03；SSH 可登录 `deploy`，Docker 权限、标准 Compose 校验及服务器本地数据库备份已通过。App health 为 `UP`；官方 GHCR 直拉、OIDC TLS 与公网端口仍有阻塞；代理镜像已验证 |
 | GitHub Actions Secrets | Secret 值不可由工作流/API读取；配置状态仍需仓库管理员确认 |
 
 服务器文档记录的当前状态是临时调试 Compose 覆盖。执行前请重新确认实际状态；在首轮部署成功前，按调试 Compose 文件组合操作，切勿只用基础 Compose 文件启动服务。
 
 ### 当前交接：谁来做什么（2026-12-03）
 
-**现在需要你/仓库管理员执行的只有以下三项。** 其余服务器复测、重试 GHCR、更新本清单由助手继续处理。不要合并 PR，也不要切换 Compose。
+**现在需要你/仓库管理员执行 A-C，并对 D 作一次选择。** 其余服务器复测和更新本清单由助手继续处理。不要合并 PR，也不要切换 Compose。
 
 #### A. 你：把服务器备份复制到服务器外并加密
 
@@ -43,8 +43,10 @@
 在 Mac 终端运行；按提示输入 `.local/server-ssh.sh` 中 `ubuntu@...` 对应的主机地址（只输入主机地址，不带 `ubuntu@`）。主机地址只在本机 shell 使用，不要提交到仓库：
 
 ```bash
+set -e
 printf 'Server host from .local/server-ssh.sh: '
 read -r SERVER_HOST
+: "${SERVER_HOST:?Server host is required}"
 mkdir -p -m 700 "$HOME/triagedeck-backups"
 chmod 700 "$HOME/triagedeck-backups"
 scp -i "$HOME/.ssh/id_ed25519" \
@@ -63,7 +65,7 @@ ssh -i "$HOME/.ssh/id_ed25519" "ubuntu@${SERVER_HOST}" \
 验收应显示两份文件大小与上表一致、权限为 `600`，并确认本地 `shasum` 与服务器 `sha256sum` 对应文件的哈希一致。然后在 Mac 上加密并验证加密副本；OpenSSL 会交互式提示输入口令，口令不要放进命令、聊天或备份同目录：
 
 ```bash
-set -o pipefail
+set -euo pipefail
 for f in "$HOME/triagedeck-backups/"*.sql; do
   openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt \
     -in "$f" -out "$f.enc"
@@ -86,7 +88,7 @@ chmod 600 "$HOME/triagedeck-backups/"*.sql.enc
 3. 确认该 hostname 使用 Tunnel 管理的 DNS/CNAME；移除或替换当前指向服务器公网 IP 的旧 `A` 记录，避免同时保留冲突记录。
 4. 确认 Cloudflare edge certificate 对 `auth.kevivian.com` 已生效。保留现有 App 路由；不要在本步骤改 Compose 或服务器防火墙。
 
-完成后回复“Auth DNS/hostname 已改好”。**助手接着**会启用已安装的 `cloudflared-triagedeck.service`，并运行以下验收，不需要你再执行服务器命令：
+完成后回复“Auth DNS/hostname 已改好”。**助手接着**先只读复验 DNS/TLS；确认 hostname 与证书正确后，才启用已安装的 `cloudflared-triagedeck.service` 并运行以下验收，不需要你再执行服务器命令：
 
 ```bash
 systemctl is-active cloudflared-triagedeck.service
@@ -107,21 +109,35 @@ curl -fsS https://auth.kevivian.com/realms/triagedeck/.well-known/openid-configu
 
 `DEPLOY_PORT` 可选，未配置时工作流使用 `22`。不要把任何 Secret 值发给助手或写入文档；回复“4 个必需名称均存在”，或只列缺少的名称。
 
+#### D. 你：决定自动部署的服务器拉取地址
+
+目前自动部署用 `ghcr.io`；服务器直拉反复超时。你建议的 `ghcr.docker.proxy.net` 在服务器 DNS 返回 `SERVFAIL`；修正为 `ghcr.dockerproxy.net` 后，`deploy` 已成功拉取 `latest`，且 Linux/amd64 manifest、config、8 个 layer digests 与官方 GHCR 完全一致。
+
+请选择一项：
+
+- **保持官方 `ghcr.io`（不改代码）**：先修复服务器到 GHCR blob 存储的网络，再由助手复验。
+- **授权自动部署也使用 `ghcr.dockerproxy.net`**：助手会修改服务器部署 Compose/脚本的拉取与回滚地址，并验证 commit-SHA tag 和 rollback 流程。构建仍发布到官方 GHCR；服务器运行时镜像下载改经该代理。当前只验证过 `latest` 内容一致，SHA tag 必须另行验收。
+
+在你选择前，助手不会更改自动部署镜像源。
+
 #### 助手继续处理；你无需运行这些命令
 
-收到 A/B/C 的完成状态后，助手将：
+你可以一次完成 A/B/C 后统一回复；如果其中一项先完成，也可以先报告该项，助手会立刻处理依赖已满足的工作，不要求等另外两项：
 
-1. 以 `deploy` 身份重试 `docker pull ghcr.io/kuiwa/triagedeck:latest`（此前两次各等待 240 秒均超时），确认是否完整拉取。
-2. 独立验证 Auth OIDC issuer、App health、Tunnel 状态和 Actions 所需 SSH 连通性；将每条命令及结果写入本清单。
-3. 只有异地备份、GHCR 拉取和 OIDC 均通过后，才安排标准 Compose/端口切换。该操作会重启服务；切换前会向你明确维护窗口并取得确认。
-4. 通过后更新阻塞项状态并给出 PR 合并验收清单。PR #9 仍未合并；**不要在上述阻塞项解除前合并**。
+1. 收到 B 完成后，助手启用已安装的 Tunnel 服务，复测 OIDC issuer 和 App health，并记录命令/返回。
+2. 代理镜像已拉取并核验内容一致；自动部署的镜像源取决于 D 的选择。助手不会继续盲目重复已超时的官方直拉；见 CD-I04。
+3. 收到 A/C 完成后，助手更新备份与 Secrets 状态；Secret 值仍不需要也不应提供。
+4. 若选择让自动部署改用代理，助手会先修改并验证 Compose/部署脚本的拉取与回滚镜像地址，以及未来 SHA tag 可用性；未获确认前不改镜像源。
+5. 只有异地备份、实际部署所用的 GHCR 路径和 OIDC 均通过后，才安排标准 Compose/端口切换。该操作会重启服务；切换前会向你明确维护窗口并取得确认。
+6. 通过后更新阻塞项状态并给出 PR 合并验收清单。PR #9 仍未合并；**不要在上述阻塞项解除前合并**。
 
-你完成 A/B/C 后，用一条回复按此模板报告即可（不含任何秘密值）：
+你完成 A/B/C 并选择 D 后，用一条回复按此模板报告即可（不含任何秘密值）：
 
 ```text
 备份：已加密并上传到异地存储
 Auth：hostname/DNS 已更新
 Actions Secrets：4 个必需名称均存在（或列出缺少的名称）
+部署镜像源：保持官方 GHCR / 授权服务器拉取改用代理
 ```
 
 ## 2. 执行总览
@@ -131,7 +147,7 @@ Actions Secrets：4 个必需名称均存在（或列出缺少的名称）
 | CD-01 | 将部署实现推送到 GitHub 并创建 PR | 已完成 | PR #9 已开；分支已推送，核验时远端 head 与本地一致，`test` 检查成功 |
 | CD-02 | 检查服务器前置条件与当前运行状态 | 阻塞 | `deploy` Docker 权限、目录写入权限、`.env` tag 和标准 Compose 校验已通过；仍运行调试 Compose，UFW 对公网开放 8080/8081，OIDC TLS 失败；见 CD-I05、CD-I07 |
 | CD-03 | 完成 PostgreSQL 与 Keycloak 数据库备份 | 进行中 | 已在服务器 `/home/ubuntu/triagedeck-backups` 生成两份权限 `600` 的 SQL dump；仍需复制到服务器外安全位置 |
-| CD-04 | 确认部署用户可以从 `ghcr.io` 拉取镜像 | 阻塞 | `ubuntu` 与 `deploy` 用户分别尝试拉取 `latest` 均超时，见 CD-I04 |
+| CD-04 | 确认部署用户可以拉取部署所需镜像 | 阻塞 | 代理 `ghcr.dockerproxy.net` 拉取成功且内容与官方一致；部署脚本仍用 `ghcr.io`，其直拉超时，见 CD-I04 |
 | CD-05 | 配置部署 SSH 公钥并验证 SSH 主机指纹 | 进行中 | 本工作区已通过 SSH 以 `deploy` 登录并验证 Docker 可用；GitHub Actions 使用的私钥/host key secrets 尚未确认 |
 | CD-06 | 在 GitHub 仓库配置 Actions Secrets | 未验证 | Secret 值不可读取，需仓库管理员确认配置情况 |
 | CD-07 | CI 通过后合并 PR 到 `main` | 未开始 | PR #9 仍打开、未合并；核验时最新 head 的 `test` check 成功 |
@@ -224,7 +240,7 @@ test -s "$BACKUP_DIR/keycloak-$BACKUP_TS.sql"
 
 ## 6. CD-04：验证 GHCR 拉取权限
 
-在服务器上以**部署用户**测试工作流实际使用的 GHCR 地址：
+在服务器上以**部署用户**测试工作流实际使用的官方 GHCR 地址：
 
 ```bash
 docker pull ghcr.io/kuiwa/triagedeck:latest
@@ -236,7 +252,17 @@ docker pull ghcr.io/kuiwa/triagedeck:latest
 docker login ghcr.io -u GITHUB_USERNAME
 ```
 
-成功标准：部署用户可以拉取 `ghcr.io/kuiwa/triagedeck`。只测试 `ghcr.docker.proxy.net` 不够；当前部署脚本使用 `ghcr.io`。若只有代理地址可用，将此项标为 `阻塞` 并记录问题，先解决地址/网络配置，不要继续合并。
+成功标准：部署用户可以拉取 `ghcr.io/kuiwa/triagedeck`。代理拉取记录（2026-12-03）：文档中的 `ghcr.docker.proxy.net` 在服务器 DNS 返回 `SERVFAIL`；去掉多余的点后，`ghcr.dockerproxy.net` 可用，拉取成功，Linux/amd64 manifest、config 和全部 layer digests 与官方 GHCR 相同。
+
+**但代理成功不等于 CD 路径通过**：当前 `compose.server.yml` 与 `scripts/deploy-server.sh` 仍使用 `ghcr.io`，直接拉取 blob 曾多次超时。若决定让 CD 改用代理，必须一并验证不可变 commit-SHA tag、rollback tag 和完整部署流程；未经明确授权不要改自动部署镜像源。当前仍标为 `阻塞`。
+
+代理拉取复测命令和返回（以 `deploy` 身份执行）：
+
+```bash
+docker pull ghcr.dockerproxy.net/kuiwa/triagedeck:latest
+```
+
+返回成功，digest 为 `sha256:3170e77474fe263c71148848c97d0ccbdda74e7fff7285a952fbde63f35409e5`，状态为 `Downloaded newer image`。直接地址 `ghcr.io` 的重复拉取仍超时；错误域名 `ghcr.docker.proxy.net` 的 DNS 返回 `SERVFAIL`。
 
 ## 7. CD-05：准备 SSH 部署密钥和 host key
 
@@ -376,7 +402,7 @@ curl -fsS https://auth.kevivian.com/realms/triagedeck/.well-known/openid-configu
 | CD-I01 | 2026-12-03 | CD-02、CD-03 | `deploy` 起初不能访问 Docker socket，无法执行 Compose 或 Docker 操作；该账户原已属于 `sudo` 组 | 已解决 | 经用户授权将 `deploy` 加入 `docker` 组；Docker 组具有近似 root 的高权限。现有 `sudo` 组成员资格未变更 | 新 SSH 会话以 `deploy` 登录，`id -nG` 含 `docker`，`docker info` 返回版本 `29.10.1`；sudoers 列出该用户可运行全部命令，未确认是否有密码提示 |
 | CD-I02 | 2026-12-03 | CD-02、CD-08 | 部署目录不可由 `deploy` 写入，且 `.env` 原权限过宽 | 已解决 | `/opt/triagedeck` 设为 `ubuntu:deploy`、模式 `2775`；`.env` 设为 `ubuntu:deploy`、模式 `640`；未读取或修改任何秘密值 | `deploy` 写入目录/读取 `.env` 检查通过；部署所需 Compose 文件权限已验证 |
 | CD-I03 | 2026-12-03 | CD-02、CD-08 | `.env` 起初没有 `TRIAGEDECK_IMAGE_TAG`，标准 Compose 无法配置 | 已解决 | 仅追加一条 `TRIAGEDECK_IMAGE_TAG=latest`；未启动或重启服务 | tag 行数为 1；以 `deploy` 运行标准 Compose `config --quiet` 成功 |
-| CD-I04 | 2026-12-03 | CD-04 | `ubuntu` 和 `deploy` 分别拉取 `ghcr.io/kuiwa/triagedeck:latest` 均在 240 秒内超时，未完成拉取 | 阻塞 | 检查服务器至 GHCR/blob 存储的出站连通性；重试直至 `deploy` 完整拉取成功。不要记录签名下载 URL 或 token | 两次拉取均超时；运行中的服务未重建 |
+| CD-I04 | 2026-12-03 | CD-04 | `ghcr.io/kuiwa/triagedeck:latest` 直拉 blob 多次超时；文档原写的 `ghcr.docker.proxy.net` DNS 为 `SERVFAIL` | 阻塞 | `ghcr.dockerproxy.net`（无额外点）已成功拉取；后续需修复官方 GHCR blob 直连，或经授权把 CD 拉取路径改为代理并验证 SHA/rollback tag | `docker pull ghcr.dockerproxy.net/kuiwa/triagedeck:latest` 成功，返回 digest `sha256:3170e77474fe263c71148848c97d0ccbdda74e7fff7285a952fbde63f35409e5`；官方与代理的 Linux/amd64 manifest、config、8 个 layer digests 完全一致；未重启服务 |
 | CD-I05 | 2026-12-03 | CD-02、CD-08 | App 本机/公网 health 为 `UP`；`auth.kevivian.com` 解析到服务器公网 IP，TLS 证书仅含 `app.kevivian.com` SAN，OIDC TLS 校验失败 | 阻塞 | 管理员在 DNS/Cloudflare 配置正确的 Auth hostname/Tunnel 路由与有效证书；修复后核对 OIDC issuer 精确匹配预期值。不使用 `curl -k` | 服务器证书检查显示 CN/SAN 为 `app.kevivian.com`；Auth discovery TLS 失败 |
 | CD-I06 | 2026-12-03 | CD-02、CD-08 | `cloudflared-triagedeck.service` 已安装但处于 disabled/inactive；受保护的 token 环境文件存在，未读取其内容 | 阻塞 | 先确认 Cloudflare DNS/hostname 路由指向与服务用途，再决定是否启用 connector；启用可能改变公网流量路径 | `systemctl` 显示 unit disabled/inactive；未启动服务或读取 token |
 | CD-I07 | 2026-12-03 | CD-02、CD-08 | 仍运行调试 Compose：App/Keycloak 绑定 `0.0.0.0:8080/8081`，UFW 也对 Anywhere 放行 8080/8081；云防火墙状态未知 | 阻塞 | 已生成服务器本地数据库备份，尚需异地保存；确认维护窗口后再切换标准 `compose.server.yml`，验证仅 loopback 绑定并确认云防火墙关闭服务端口 | `docker ps` 显示公网绑定；`ufw status` 显示 8080/8081 Anywhere 放行 |

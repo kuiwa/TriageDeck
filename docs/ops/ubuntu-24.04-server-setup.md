@@ -200,8 +200,10 @@ docker login ghcr.io -u YOUR_GITHUB_USERNAME
 ```bash
 cd /opt/triagedeck
 export TRIAGEDECK_IMAGE_TAG=latest
-docker pull "ghcr.docker.proxy.net/kuiwa/triagedeck:${TRIAGEDECK_IMAGE_TAG}"
+docker pull "ghcr.dockerproxy.net/kuiwa/triagedeck:${TRIAGEDECK_IMAGE_TAG}"
 ```
+
+该代理地址仅用于手动拉取测试。自动部署的 Compose 与部署脚本目前使用 `ghcr.io`；代理拉取成功不代表自动部署的直连路径已通过。切换 CD 镜像源前，须验证 SHA tag 和 rollback tag 均可由代理取得。
 
 不要用 `cat .env` 或 `env` 输出环境变量来排障。
 

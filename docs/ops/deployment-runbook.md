@@ -187,6 +187,7 @@ curl -fsS http://localhost:8080/actuator/health
 
 1. 服务器已有 `/opt/triagedeck`、有效的 `.env`、`keycloak/realm-export.json`、Docker Compose v2.24.4+，且部署用户可运行 Docker。`.env` 必须恰有一行 `TRIAGEDECK_IMAGE_TAG=...`。
 2. 服务器需能拉取 GHCR 包：预先以只读 Package 凭据登录，或按仓库策略将镜像设为公开。不要把运行时 `.env` 或 GHCR 凭据放入 GitHub Actions secrets。
+   手动初始化文档使用的 GHCR 代理地址与自动部署地址不同；当前 CD Compose 和部署脚本直接使用 `ghcr.io`。只有在验证代理可取到 commit-SHA 与 rollback tag、并明确批准修改镜像源后，才能让 CD 改用代理。
 3. 服务器当前需有可运行的 App 容器，以便自动部署前制作回滚镜像快照。确保服务器可出站访问 GHCR、`app.kevivian.com` 和 `auth.kevivian.com`。
 4. 在仓库 GitHub Actions secrets 中配置：
    - `DEPLOY_HOST`：服务器 SSH 主机名或 IP。
