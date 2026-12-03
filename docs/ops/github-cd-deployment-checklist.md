@@ -1,5 +1,7 @@
 # GitHub CD 服务器部署执行清单
 
+> ⚠️ **本文已停用。** 最新、只讲 CD 的清单见 [cd-deployment.md](./cd-deployment.md)。本文仅保留为历史记录（含公网入口排查过程）。
+
 > 用途：按顺序启用并验证 `main` 合并后的 GitHub Actions 自动部署。每项完成后更新状态和证据；遇到问题时登记在本文末尾的问题记录表，解决后补上原因、处理方式和验证结果。
 >
 > 此清单不替代 [deployment-runbook.md](./deployment-runbook.md) 或 [ubuntu-24.04-server-setup.md](./ubuntu-24.04-server-setup.md)。所有密码、PAT、SSH 私钥、Cloudflare Token 和 `.env` 内容都不得写入本文、GitHub issue、日志或聊天。
@@ -31,7 +33,7 @@
 
 ### 当前交接：谁来做什么（2026-12-03 15:30 更新）
 
-**结论（2026-12-03 15:30）：助手侧能做的已全部做完。现在只剩 3 件需要你处理的事：A（备份加密与上传，复制已完成）、B（从 B1–B4 里选一个公网入口方案；Tunnel 已按你的要求停用）、C（确认 4 个 Actions Secret 名称）。D（镜像源）已由助手实测解决。**
+**结论（2026-12-03 15:45）：Tunnel 已按你的要求停用，但 CD 现在还不能直接合并。** `scripts/deploy-server.sh` 仍把公网 `https://app.kevivian.com/...` 与 `https://auth.kevivian.com/...` 作为硬判据（`check_public_health` / `check_oidc_discovery` / `wait_for_health`）；公网入口未打通时**合并 PR #9 会失败并自动回滚**。请先在「甲：把判据改为本地校验」与「乙：先修公网入口」之间选一个；**决定前不要合并 PR #9**。D（镜像源）已解决，不需要决策。
 
 **本次查明的根因（决定了后面所有步骤）**：这台服务器是腾讯云大陆节点，`kevivian.com` 未做 ICP 备案，腾讯云对外网入站做了拦截——境外节点 HTTP 会被 302 到 `https://dnspod.qcloud.com/static/webblock.html?d=<域名>`，HTTPS 直接 `Connection reset by peer`（2026-12-03 15:0x 用 check-host.net 的 6 个境外节点复测，HTTP 全部 302，HTTPS 全部 reset；境内 HTTP 可直连 nginx，境内 HTTPS 同样被 reset）。这直接导致：
 
@@ -47,7 +49,22 @@
 - `http://1.15.146.245:8080/actuator/health` → `200`（8080 可直连）；
 - `8443` 已在服务器 nginx/UFW 就绪并通过本机校验，但外部连接超时 → 腾讯云**安全组**未放行。
 
-替代入口方案见 B。
+替代入口方案见 B（与 CD 无关，另排期）。
+
+#### 服务器当前遗留改动（等你决定保留或回滚；助手未自行回滚）
+
+| 路径/项 | 当前状态 | 作用 | 建议 |
+|---|---|---|---|
+| `/etc/nginx/sites-available/triagedeck-auth`（已 enable） | auth 域名 HTTP 80 站点：`/.well-known/` 走 `/var/www/certbot`，其余 301 到 https | 为 auth 证书准备的站点；证书未签发 | 可保留（无害）或删除 |
+| `/etc/nginx/sites-available/td-tls8443`（已 enable） | 监听 `0.0.0.0:8443`，`return 200 "tls8443-ok"` | 验证 8443 能否绕过 SNI 拦截 | 不做 B1 建议删除 |
+| `ufw allow 8443/tcp` | 已放行 | 配合 8443 测试 | 不做 B1 建议删除 |
+| `/var/www/certbot` | 空目录 | ACME webroot | 可保留 |
+| `/etc/nginx/backup/triagedeck.<时间戳>` | 原站点文件备份 | 回滚用 | 保留 |
+| `/etc/letsencrypt/live/auth.kevivian.com` | 不存在（两次 HTTP-01 均失败） | — | 无需处理 |
+
+证据：`ss -lntp` 显示 `0.0.0.0:8443`；`curl --resolve app.kevivian.com:8443:127.0.0.1 https://app.kevivian.com:8443/` → `tls8443-ok`；同一请求从外部（Mac）超时（腾讯云安全组未放行 8443）。
+
+**助手未执行任何回滚。** 请回复“保留 8443 / 删除 8443”“保留 auth 站点 / 删除 auth 站点”。
 
 #### A. 你：加密备份并上传异地（复制步骤已完成）
 
@@ -74,7 +91,7 @@ ls -l "$HOME/triagedeck-backups/"
 
 然后把两份 `.sql.enc` 上传到你已批准的加密异地存储，口令单独放进密码管理器；服务器原备份先保留。回复“备份已加密并上传”即可，不要发送口令、备份内容或存储凭据。
 
-#### B. 你：决定公网入口（Tunnel 已按你的要求停用）
+#### B. （与 CD 无关，另排期）你：决定公网入口；Tunnel 已按你的要求停用
 
 请从下面选一条，选定后由助手实现与验收：
 
@@ -163,7 +180,7 @@ Actions Secrets：4 个必需名称均存在（或列出缺少的名称）
 | CD-05 | 配置部署 SSH 公钥并验证 SSH 主机指纹 | 进行中 | 本工作区已通过 SSH 以 `deploy` 登录并验证 Docker 可用；GitHub Actions 使用的私钥/host key secrets 尚未确认（见 C） |
 | CD-06 | 在 GitHub 仓库配置 Actions Secrets | 未验证 | Secret 值不可读取，需仓库管理员确认配置情况 |
 | CD-07 | CI 通过后合并 PR 到 `main` | 未开始 | PR #9 仍打开、未合并；核验时最新 head 的 `test` check 成功 |
-| CD-08 | 检查 CD、服务器健康状态和标准 Compose 切换结果 | 阻塞 | 尚未部署；标准 Compose 校验已通过。公网入口方案未定（B），要么先定入口并让 `deploy-server.sh` 的公网检查可达，要么选 B4 改为本地校验；服务端口仍绑定公网地址；见 CD-I05、CD-I07 |
+| CD-08 | 检查 CD、服务器健康状态和标准 Compose 切换结果 | 阻塞 | 尚未部署；标准 Compose 校验已通过。**当前脚本仍以公网 health/OIDC 为硬判据，合并前必须先在甲/乙中选定**；服务端口仍绑定公网地址，首次部署会自动收敛；见 CD-I05、CD-I07 |
 | CD-09 | 如有失败，登记问题并验证修复 | 进行中 | 已登记 CD-I01～CD-I07 |
 
 完成一项后，将该项状态改为 `已完成`，并记录时间、Actions run 链接、commit SHA 或服务器检查结果。不要把秘密值记入证据栏。
@@ -219,7 +236,7 @@ curl -fsS http://127.0.0.1:8080/actuator/health
 sudo systemctl is-active cloudflared-triagedeck.service
 ```
 
-2026-12-03 14:54 实测：助手 `enable --now` 后 `is-active` 为 `active`，4 条 `Registered tunnel connection`（QUIC），预检全 PASS；15:22 用户以“延迟太大”要求停用，助手已 `disable --now`，现为 `disabled`/`inactive`。公网入口改为从 B1–B4 中另选。
+2026-12-03 14:54 实测：助手 `enable --now` 后 `is-active` 为 `active`，4 条 `Registered tunnel connection`（QUIC），预检全 PASS；15:22 用户以“延迟太大”要求停用，助手已 `disable --now`，现为 `disabled`/`inactive`。Tunnel 与 CD 无关，公网入口另见 [cd-deployment.md](./cd-deployment.md) §6。
 
 如果 Tunnel 名称不是 `triagedeck`，请检查实际对应的 systemd unit。
 
@@ -367,7 +384,7 @@ CD 会跳过旧于当前 `main` HEAD 的 CI 结果，避免旧提交覆盖新版
 - `docker-compose.public.yml`
 - `compose.server.yml`
 
-它会将 App 和 Keycloak 端口限制到 loopback、取消 Postgres 的宿主机端口发布，并为长运行容器设置重启策略。确认 Cloudflare Tunnel 仍可访问 loopback origin。
+它会将 App 和 Keycloak 端口限制到 loopback、取消 Postgres 的宿主机端口发布，并为长运行容器设置重启策略。**公网入口（Cloudflare Tunnel）当前已停用，部署不依赖它**；公网可达性只作记录，见 [cd-deployment.md](./cd-deployment.md) §6。
 
 在服务器检查：
 
@@ -389,11 +406,12 @@ curl -fsS https://auth.kevivian.com/realms/triagedeck/.well-known/openid-configu
 
 验收标准：
 
-- App 本机与公网 `/actuator/health` 的状态为 `UP`。
-- OIDC discovery 的 `issuer` 是 `https://auth.kevivian.com/realms/triagedeck`。
+- App 本机 `/actuator/health` 状态为 `UP`。
+- 容器网络内 OIDC discovery 的 `issuer` 与 app 的 `KEYCLOAK_ISSUER_URI` 一致（当前预期 `https://auth.kevivian.com/realms/triagedeck`）。
 - `.env` 中 App 镜像 tag 是本次合并的 commit SHA。
 - Compose 状态显示长运行服务正常；`kafka-init` 是一次性任务，成功后退出是正常现象。
-- App/Keycloak 仅监听 loopback，Postgres 没有宿主机发布端口，Cloudflare Tunnel 服务正常。
+- App/Keycloak 仅监听 loopback，Postgres 没有宿主机发布端口。Cloudflare Tunnel 已停用，不属于验收项。
+- **公网 health / OIDC 仅作记录**：入口未打通时记录 WARN，不阻断部署；注意当前脚本仍是硬判据，需先执行甲或乙（见第 1 节结论）。
 
 记录 CD Actions run 链接、部署 SHA、验证时间和结果，再将 CD-08 标为 `已完成`。
 
@@ -436,4 +454,4 @@ curl -fsS https://auth.kevivian.com/realms/triagedeck/.well-known/openid-configu
 | App 公网 health | 域名 HTTPS 被 SNI 拦截（境内/境外 reset）；`http://1.15.146.245:8080` 可 200。公网入口待定（B1–B4） |
 | OIDC issuer | 当前 `https://app.kevivian.com/realms/triagedeck`（调试 Compose）；切到标准 Compose 后应为 `https://auth.kevivian.com/realms/triagedeck` |
 | 数据库备份位置（不含备份内容） | 服务器 `/home/ubuntu/triagedeck-backups`（权限 `600`）；Mac `~/triagedeck-backups/`（哈希已核对）；待加密上传异地 |
-| 遗留问题/后续动作 | 用户完成 A（加密上传）、B（Tunnel hostname/DNS）、C（Secrets 名称确认）；助手复验后再确认维护窗口并合并 PR #9 |
+| 遗留问题/后续动作 | 用户决定甲/乙；决定 8443 测试块与 auth 站点保留/回滚；确认 Secrets 名称；确认维护窗口后合并 PR #9 |

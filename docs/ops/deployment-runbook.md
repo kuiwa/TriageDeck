@@ -1,8 +1,8 @@
 # TriageDeck 部署操作手册
 
 > 目标：提供 GitHub Codespace 验证（方案 B）和自有服务器自动部署（方案 D）的操作说明。
-> CD 在 `main` 的 CI 成功后发布提交 SHA 镜像并通过 SSH 部署；部署等待本地容器健康，并验证公网 App 与 Keycloak OIDC。部署失败时会恢复先前运行的 App 镜像。
-> Cloudflare Tunnel 的域名、路由与应用公网配置详见 [cloudflare-tunnel.md](./cloudflare-tunnel.md)。
+> CD 在 `main` 的 CI 成功后发布提交 SHA 镜像并通过 SSH 部署；部署等待本地容器健康，并在容器网络内校验 Keycloak OIDC issuer 与 App 的 `KEYCLOAK_ISSUER_URI` 一致；公网可达性只记录日志，不作为回滚依据。部署失败时会恢复先前运行的 App 镜像。
+> Cloudflare Tunnel 当前**已停用**（用户因延迟要求停用），不属于 CD 必需项；公网入口问题与 CD 无关，详见 [cd-deployment.md](./cd-deployment.md) 与 [cloudflare-tunnel.md](./cloudflare-tunnel.md)。
 > Ubuntu 24.04 LTS 服务器从零搭建步骤详见 [ubuntu-24.04-server-setup.md](./ubuntu-24.04-server-setup.md)。
 
 ## 1. 部署路线
@@ -27,8 +27,8 @@
   ```
 
   用编辑器填写 `POSTGRES_PASSWORD`、`KEYCLOAK_ADMIN_PASSWORD`、三个 `KC_DEMO_*_PASSWORD` 和 `KC_COLLECTOR_SECRET`。不要提交 `.env`，也不要把密钥贴进命令或聊天。
-- `KEYCLOAK_HOST_PORT` 必须与实际可用端口一致。本 Codespace 使用 `8082`；如果端口不同，需同步检查公网 Tunnel origin。
-- Cloudflare Zero Trust 中已有 `app.kevivian.com` 和 `auth.kevivian.com` 两条 Public Hostname 路由，分别转到 app 的 `8080` 和 Keycloak 的 Codespace 主机端口。
+- `KEYCLOAK_HOST_PORT` 必须与实际可用端口一致。本 Codespace 使用 `8082`；如果端口不同，需同步检查公网入口 origin（Tunnel 当前已停用，见 [cd-deployment.md](./cd-deployment.md) §6）。
+- Cloudflare Zero Trust 中的两条 Public Hostname 路由（`app.kevivian.com` / `auth.kevivian.com`）属于历史配置；Tunnel 当前已停用，不作为 CD 验收项。
 
 ### 2.2 拉取应用镜像
 
@@ -117,7 +117,9 @@ curl -fsS https://auth.kevivian.com/realms/triagedeck/.well-known/openid-configu
 
 浏览器打开 `https://app.kevivian.com`，实际验证登录、页面刷新和退出。Keycloak 根路径返回 HTTP 302 可以是正常重定向；用 OIDC discovery URL 判断 realm 是否可用。
 
-### 2.5 启动 Cloudflare Tunnel
+### 2.5 启动 Cloudflare Tunnel（当前停用，仅保留历史说明）
+
+> 用户已要求暂时停用 Tunnel（延迟原因）；本节仅用于需要恢复时的历史参考，不属于 CD 流程。
 
 如果 Codespace 本身负责运行 Tunnel，使用仓库脚本：
 
@@ -177,7 +179,7 @@ curl -fsS http://localhost:8080/actuator/health
 
 当前 [CD 工作流](../../.github/workflows/cd.yml) 等待 `main` 上的 CI 成功，再为该提交构建 SHA 标签镜像并更新 `latest`。旧于当前 `main` HEAD 的 CI 结果会跳过发布，避免旧构建覆盖新版本。
 
-服务器部署使用仓库的 `docker-compose.yml`、`docker-compose.public.yml` 和标准 `compose.server.yml`，不使用临时 `compose.debug.yml`。工作流等待 Compose 服务健康，并验证本机 App health、公网 App health 和公网 Keycloak OIDC issuer。健康检查失败时，将服务器 `.env` 的镜像 tag 切到先前容器镜像的本地 `rollback` 标签并恢复服务；数据库 schema/data 不会自动回滚。
+服务器部署使用仓库的 `docker-compose.yml`、`docker-compose.public.yml` 和标准 `compose.server.yml`，不使用临时 `compose.debug.yml`。工作流等待 Compose 服务健康，验证本机 App health，并在容器网络内校验 Keycloak discovery 的 `issuer` 与 App 的 `KEYCLOAK_ISSUER_URI` 一致；公网 health/OIDC 只记录日志。健康检查失败时，将服务器 `.env` 的镜像 tag 切到先前容器镜像的本地 `rollback` 标签并恢复服务；数据库 schema/data 不会自动回滚。
 
 ### 4.2 启用 GitHub Actions SSH 部署
 

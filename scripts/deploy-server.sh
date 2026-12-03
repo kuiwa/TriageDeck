@@ -59,6 +59,15 @@ if ! compose config --quiet; then
   echo "The server Compose configuration is invalid." >&2
   exit 1
 fi
+issuer_expectation="$(compose config --format json | python3 -c '
+import json, sys
+env = json.load(sys.stdin)["services"]["app"]["environment"]
+pairs = dict(item.split("=", 1) for item in env) if isinstance(env, list) else env
+print(pairs["KEYCLOAK_ISSUER_URI"])
+')" || {
+  echo "Could not resolve the app KEYCLOAK_ISSUER_URI from the Compose configuration." >&2
+  exit 1
+}
 
 set_image_tag() {
   local tag="$1"
@@ -89,34 +98,55 @@ check_local_health() {
     <<<"$body"
 }
 
-check_public_health() {
-  local body
-  body="$(curl -fsS --connect-timeout 5 --max-time 15 \
-    https://app.kevivian.com/actuator/health)" || return 1
-  python3 -c 'import json, sys; sys.exit(0 if json.load(sys.stdin).get("status") == "UP" else 1)' \
-    <<<"$body"
-}
-
+# The app rejects tokens whose issuer differs from KEYCLOAK_ISSUER_URI, so read
+# the discovery document over the container network and compare it with the
+# app's own expectation instead of depending on public DNS/TLS.
 check_oidc_discovery() {
-  local body
+  local endpoint body
+  endpoint="$(compose port keycloak 8080 2>/dev/null | head -n1)"
+  if [[ -z "$endpoint" ]]; then
+    echo "The Keycloak published port could not be resolved." >&2
+    return 1
+  fi
   body="$(curl -fsS --connect-timeout 5 --max-time 15 \
-    https://auth.kevivian.com/realms/triagedeck/.well-known/openid-configuration)" || return 1
+    "http://$endpoint/realms/triagedeck/.well-known/openid-configuration")" || return 1
   python3 -c '
 import json, sys
-sys.exit(0 if json.load(sys.stdin).get("issuer") ==
-         "https://auth.kevivian.com/realms/triagedeck" else 1)
-' <<<"$body"
+expected = sys.argv[1]
+issuer = json.load(sys.stdin).get("issuer")
+if issuer != expected:
+    print(f"OIDC issuer mismatch: {issuer!r} != {expected!r}", file=sys.stderr)
+    sys.exit(1)
+' "$issuer_expectation" <<<"$body"
+}
+
+# Public reachability is advisory: an unfiled domain on a mainland host can be
+# blocked by the provider, which must not roll back an otherwise healthy deploy.
+report_public_status() {
+  local body
+  if body="$(curl -fsS --connect-timeout 5 --max-time 15 \
+      https://app.kevivian.com/actuator/health)"; then
+    echo "[public] app health: $body"
+  else
+    echo "[public] WARN: https://app.kevivian.com/actuator/health is unreachable from this host." >&2
+  fi
+  if body="$(curl -fsS --connect-timeout 5 --max-time 15 \
+      https://auth.kevivian.com/realms/triagedeck/.well-known/openid-configuration)"; then
+    echo "[public] OIDC discovery reachable."
+  else
+    echo "[public] WARN: https://auth.kevivian.com OIDC discovery is unreachable from this host." >&2
+  fi
 }
 
 wait_for_health() {
   local attempt
   for attempt in {1..12}; do
-    if check_local_health && check_public_health && check_oidc_discovery; then
+    if check_local_health && check_oidc_discovery; then
       return 0
     fi
     sleep 5
   done
-  echo "Local app health, public app health, or public OIDC discovery did not pass." >&2
+  echo "Local app health or in-cluster OIDC discovery did not pass." >&2
   return 1
 }
 
@@ -177,5 +207,6 @@ compose pull app
 compose up -d --wait --wait-timeout 420 postgres keycloak kafka redis app
 compose run --rm kafka-init
 wait_for_health
+report_public_status || true
 
-echo "Deployed image $image_name:$image_tag; local, public, and OIDC health checks passed."
+echo "Deployed image $image_name:$image_tag; local health and in-cluster OIDC issuer checks passed."
