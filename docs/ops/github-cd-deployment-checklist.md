@@ -19,7 +19,7 @@
 
 | 项目 | 当前记录 |
 |---|---|
-| CD 实现 | PR #9 已打开；远端分支当前包含 `cf865fb`。本地后续文档更新尚未推送 |
+| CD 实现 | PR #9 已打开；本地分支已推送，核验的远端 head 与本地 `0bdfdf0` 一致，`test` 检查成功 |
 | 工作流触发 | `main` 上的 CI 成功后触发 CD；PR 本身不部署 |
 | 部署方式 | GitHub-hosted Actions 经 SSH 部署，固定校验 SSH host key |
 | 部署镜像 | 提交 SHA 标签；`latest` 仅作便利标签，不能作为回滚依据 |
@@ -33,13 +33,13 @@
 
 | ID | 项目 | 状态 | 证据/备注 |
 |---|---|---|---|
-| CD-01 | 将部署实现推送到 GitHub 并创建 PR | 进行中 | PR #9 已开；PR head 为 `cf865fb`，`test` 检查成功。本地后续文档提交推送因网络超时未完成 |
+| CD-01 | 将部署实现推送到 GitHub 并创建 PR | 已完成 | PR #9 已开；核验的远端 head 为 `0bdfdf0`，与本地一致，`test` 检查成功 |
 | CD-02 | 检查服务器前置条件与当前运行状态 | 阻塞 | `deploy` Docker 权限、目录写入权限、`.env` tag 和标准 Compose 校验已通过；仍运行调试 Compose，UFW 对公网开放 8080/8081，OIDC TLS 失败；见 CD-I05、CD-I07 |
 | CD-03 | 完成 PostgreSQL 与 Keycloak 数据库备份 | 进行中 | 已在服务器 `/home/ubuntu/triagedeck-backups` 生成两份权限 `600` 的 SQL dump；仍需复制到服务器外安全位置 |
 | CD-04 | 确认部署用户可以从 `ghcr.io` 拉取镜像 | 阻塞 | `ubuntu` 与 `deploy` 用户分别尝试拉取 `latest` 均超时，见 CD-I04 |
 | CD-05 | 配置部署 SSH 公钥并验证 SSH 主机指纹 | 进行中 | 本工作区已通过 SSH 以 `deploy` 登录并验证 Docker 可用；GitHub Actions 使用的私钥/host key secrets 尚未确认 |
 | CD-06 | 在 GitHub 仓库配置 Actions Secrets | 未验证 | Secret 值不可读取，需仓库管理员确认配置情况 |
-| CD-07 | CI 通过后合并 PR 到 `main` | 未开始 | PR #9 仍打开、未合并；其 `test` check 对 `cf865fb` 成功 |
+| CD-07 | CI 通过后合并 PR 到 `main` | 未开始 | PR #9 仍打开、未合并；`test` check 对已推送的 head `0bdfdf0` 成功 |
 | CD-08 | 检查 CD、服务器健康状态和标准 Compose 切换结果 | 阻塞 | 尚未部署；标准 Compose 校验已通过，但公网 OIDC TLS 校验失败，且服务端口仍绑定公网地址；见 CD-I05、CD-I07 |
 | CD-09 | 如有失败，登记问题并验证修复 | 进行中 | 已登记 CD-I01～CD-I07 |
 
@@ -47,7 +47,7 @@
 
 ## 3. CD-01：推送实现并创建 PR
 
-实现提交为 `cf865fb`，后续 SSH host key 文档修正为 `d480165`。目前 PR #9 的远端 head 仍是 `cf865fb`，推送前先确认本地工作区：
+实现提交为 `cf865fb`，后续包含部署清单与服务器验证结果的提交已推送。核验时 PR #9 的 head 为 `0bdfdf0`，与本地分支一致，`test` 检查成功。以后每次文档或实现提交后，仍需推送并确认 PR checks：
 
 ```bash
 cd /Users/wangkui/repository/TriageDeck
