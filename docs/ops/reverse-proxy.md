@@ -82,6 +82,23 @@ cd /opt/triagedeck && git pull   # 或由 CI 下发
 sudo ./scripts/install-reverse-proxy.sh          # 证书已存在时不会重复申请
 ```
 
+### 4.1 服务器上的 `/opt/triagedeck` 怎么更新
+
+`/opt/triagedeck` 是**运行目录**，不是干净的 `main` 工作树：历史 checkout 停在
+`ubuntu-server` 分支，且 CD 会直接覆盖 `docker-compose.yml` / `compose.server.yml`。
+**不要**在那里整棵工作树 `git pull` / 切分支，只取需要的运维资产：
+
+```bash
+cd /opt/triagedeck
+git fetch origin main
+git checkout origin/main -- deploy/nginx scripts/install-reverse-proxy.sh
+chmod +x scripts/install-reverse-proxy.sh
+sudo ./scripts/install-reverse-proxy.sh --prune-legacy   # 只有 nginx 模板变了才需要跑
+```
+
+`docker-compose.yml` 与 `compose.server.yml` 永远由 CD（或 `deploy-server.sh`）下发，
+不要手工 `git checkout` 它们，否则会与 CD 的回滚快照不一致。
+
 ## 5. 验证清单
 
 在服务器上执行（`--resolve` 绕过可能的本地 DNS/代理干扰，直连 nginx）：
