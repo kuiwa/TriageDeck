@@ -8,6 +8,11 @@ env_file="$deploy_dir/.env"
 image_name="ghcr.io/kuiwa/triagedeck"
 rollback_tag="rollback"
 deployment_started=0
+backup_dir="$deploy_dir/.deploy-backup"
+managed_files=(docker-compose.yml docker-compose.public.yml compose.server.yml)
+default_compose_files=(-f docker-compose.yml -f docker-compose.public.yml -f compose.server.yml)
+active_compose_files=("${default_compose_files[@]}")
+issuer_expectation=""
 
 if [[ ! "$image_tag" =~ ^[0-9a-f]{40}$ ]]; then
   echo "Image tag must be a full commit SHA." >&2
@@ -23,13 +28,6 @@ if (( EUID == 0 )); then
 fi
 
 cd "$deploy_dir"
-for file in docker-compose.yml docker-compose.public.yml compose.server.yml; do
-  if [[ ! -f "$stage_dir/$file" ]]; then
-    echo "Missing staged deployment file: $file" >&2
-    exit 1
-  fi
-  install -m 644 "$stage_dir/$file" "$deploy_dir/$file"
-done
 if [[ ! -f "$env_file" || ! -f "$deploy_dir/keycloak/realm-export.json" ]]; then
   echo "The server .env and Keycloak realm file must be provisioned before deployment." >&2
   exit 1
@@ -39,15 +37,8 @@ if ! command -v docker >/dev/null || ! command -v curl >/dev/null || ! command -
   exit 1
 fi
 
-compose_files=(
-  -f docker-compose.yml
-  -f docker-compose.public.yml
-  -f compose.server.yml
-  --profile kafka
-  --profile redis
-)
 compose() {
-  docker compose "${compose_files[@]}" "$@"
+  docker compose "${active_compose_files[@]}" --profile kafka --profile redis "$@"
 }
 
 tag_count="$(awk '/^TRIAGEDECK_IMAGE_TAG=/{count++} END{print count+0}' "$env_file")"
@@ -59,15 +50,40 @@ if ! compose config --quiet; then
   echo "The server Compose configuration is invalid." >&2
   exit 1
 fi
-issuer_expectation="$(compose config --format json | python3 -c '
-import json, sys
-env = json.load(sys.stdin)["services"]["app"]["environment"]
-pairs = dict(item.split("=", 1) for item in env) if isinstance(env, list) else env
-print(pairs["KEYCLOAK_ISSUER_URI"])
-')" || {
-  echo "Could not resolve the app KEYCLOAK_ISSUER_URI from the Compose configuration." >&2
+
+# Snapshot the running deployment before replacing any file, so a failed deploy
+# can restore the previous image together with the Compose setup it ran with.
+rm -rf -- "$backup_dir"
+mkdir -p -- "$backup_dir"
+for file in "${managed_files[@]}"; do
+  if [[ -f "$file" ]]; then
+    cp -p -- "$file" "$backup_dir/$file"
+  fi
+done
+container_id="$(compose ps -q app)"
+if [[ -z "$container_id" ]]; then
+  echo "An existing app container is required so a failed deployment can be rolled back." >&2
   exit 1
-}
+fi
+previous_image_id="$(docker inspect --format='{{.Image}}' "$container_id")"
+previous_config_files="$(docker inspect \
+  --format='{{index .Config.Labels "com.docker.compose.project.config_files"}}' \
+  "$container_id" 2>/dev/null || true)"
+docker image tag "$previous_image_id" "$image_name:$rollback_tag"
+cat > "$backup_dir/rollback-image.yml" <<EOF
+services:
+  app:
+    image: $image_name:$rollback_tag
+    build: !reset null
+EOF
+
+for file in "${managed_files[@]}"; do
+  if [[ ! -f "$stage_dir/$file" ]]; then
+    echo "Missing staged deployment file: $file" >&2
+    exit 1
+  fi
+  install -m 644 "$stage_dir/$file" "$deploy_dir/$file"
+done
 
 set_image_tag() {
   local tag="$1"
@@ -88,6 +104,18 @@ set_image_tag() {
   fi
   chmod 600 "$temp_file"
   mv -- "$temp_file" "$env_file"
+}
+
+refresh_issuer_expectation() {
+  issuer_expectation="$(compose config --format json | python3 -c '
+import json, sys
+env = json.load(sys.stdin)["services"]["app"]["environment"]
+pairs = dict(item.split("=", 1) for item in env) if isinstance(env, list) else env
+print(pairs["KEYCLOAK_ISSUER_URI"])
+')" || {
+    echo "Could not resolve the app KEYCLOAK_ISSUER_URI from the Compose configuration." >&2
+    return 1
+  }
 }
 
 check_local_health() {
@@ -159,6 +187,60 @@ cleanup_stage() {
   rmdir -- "$stage_dir"
 }
 
+# Rebuild the compose command with the file set the previous containers were
+# created from, plus an override that pins the previous image. This makes the
+# rollback restore the runtime configuration, not just the image tag.
+use_previous_compose_files() {
+  local recorded="${1:-}"
+  local path
+  local -a files=() paths=()
+  if [[ -n "$recorded" ]]; then
+    IFS=',' read -r -a paths <<<"$recorded"
+    for path in "${paths[@]}"; do
+      if [[ ! -f "$path" ]]; then
+        return 1
+      fi
+      files+=(-f "$path")
+    done
+  fi
+  if (( ${#files[@]} == 0 )); then
+    files=("${default_compose_files[@]}")
+  fi
+  files+=(-f "$backup_dir/rollback-image.yml")
+  active_compose_files=("${files[@]}")
+}
+
+restore_previous_state() {
+  local file
+  for file in "${managed_files[@]}"; do
+    if [[ -f "$backup_dir/$file" ]]; then
+      install -m 644 -- "$backup_dir/$file" "$deploy_dir/$file"
+    fi
+  done
+  if ! set_image_tag "$rollback_tag"; then
+    return 1
+  fi
+  if ! use_previous_compose_files "$previous_config_files"; then
+    echo "The previous Compose file set is unavailable; using the standard files." >&2
+    active_compose_files=("${default_compose_files[@]}" -f "$backup_dir/rollback-image.yml")
+  fi
+  if ! compose config --quiet; then
+    echo "The restored Compose configuration is invalid." >&2
+    return 1
+  fi
+  if ! refresh_issuer_expectation; then
+    return 1
+  fi
+  if ! compose up -d --wait --wait-timeout 420 postgres keycloak kafka redis app; then
+    echo "The previous containers could not be restored." >&2
+    return 1
+  fi
+  if ! wait_for_health; then
+    echo "The previous deployment was restored, but health checks still fail." >&2
+    return 1
+  fi
+}
+
 on_exit() {
   local status="$?"
   trap - EXIT
@@ -170,32 +252,16 @@ on_exit() {
     exit 0
   fi
   if (( deployment_started == 1 )); then
-    echo "Deployment failed; restoring the previous app image." >&2
-    if ! set_image_tag "$rollback_tag"; then
-      echo "Could not restore the previous image tag in .env." >&2
+    echo "Deployment failed; restoring the previous image and Compose configuration." >&2
+    if ! restore_previous_state; then
+      echo "Automatic rollback did not complete successfully." >&2
       exit 1
     fi
-    if ! compose up -d --wait --wait-timeout 420 postgres keycloak kafka redis app; then
-      echo "Previous app image could not be restored successfully." >&2
-      exit 1
-    fi
-    if ! wait_for_health; then
-      echo "Previous app image was restored, but the health checks still fail." >&2
-      exit 1
-    fi
-    echo "Previous app image restored and health checks passed." >&2
+    echo "Previous image and Compose configuration restored; health checks passed." >&2
   fi
   exit "$status"
 }
 trap on_exit EXIT
-
-container_id="$(compose ps -q app)"
-if [[ -z "$container_id" ]]; then
-  echo "An existing app container is required so a failed deployment can be rolled back." >&2
-  exit 1
-fi
-previous_image_id="$(docker inspect --format='{{.Image}}' "$container_id")"
-docker image tag "$previous_image_id" "$image_name:$rollback_tag"
 
 deployment_started=1
 set_image_tag "$image_tag"
@@ -203,6 +269,7 @@ if ! compose config --quiet; then
   echo "The new server Compose configuration is invalid." >&2
   exit 1
 fi
+refresh_issuer_expectation || exit 1
 compose pull app
 compose up -d --wait --wait-timeout 420 postgres keycloak kafka redis app
 compose run --rm kafka-init
