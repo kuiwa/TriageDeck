@@ -43,8 +43,8 @@ push / merge to main
 | CD-4 | 服务器前置条件 | 已完成 | `deploy` 有 Docker 权限；`/opt/triagedeck` 可写；`.env` 有 1 条 tag；标准 Compose 校验通过 |
 | CD-5 | 服务器镜像源 | 已完成（改用代理） | 直连 GHCR 时 blob 走 `pkg-containers.githubusercontent.com`（185.199.10x/11x.154）反复 reset、实测 22KB/s；改经 `ghcr.dockerproxy.net`，实测 28s 拉完同一镜像，manifest digest 与 `ghcr.io` 一致。见 §2.2 |
 | CD-6 | GitHub Actions Secrets 名称 | 已完成 | 2026-12-03 用户确认 5 个名称均已添加（含 `DEPLOY_PORT=22`） |
-| CD-7 | 合并 PR #9 | **待你执行** | 见 §3.2；合并即首轮部署 |
-| CD-8 | 首轮部署验证 | **阻塞（网络）** | 已合并并触发部署，但服务器拉取 GHCR 镜像被 `connection reset by peer` 阻断；见 §2.1 |
+| CD-7 | 合并 PR | 已完成 | PR #9（本地判据）、#10（完整回滚）、#11（镜像代理）、#12（`timeout` 调用修复）均已合入 `main` |
+| CD-8 | 自动部署验证 | 已完成 | run 47103323616（merge `d91e250`）：publish + deploy 全绿，镜像经代理 40s 拉完，容器 healthy，见 §2.3 |
 | CD-9 | 回滚验证 | 已完成 | run 47074337756 拉取失败后自动回滚，镜像/端口/issuer/访问均恢复 |
 | CD-10 | 公网入口 | 非阻塞 | 腾讯云未备案 SNI 拦截，另行处理，见 §6 |
 | CD-11 | Actions 访问服务器 22 端口 | 已完成 | 2026-12-03 `ufw limit 22/tcp`，境外多点实测可达 |
@@ -79,6 +79,21 @@ push / merge to main
 - `compose.server.yml` 的镜像仓库改为 `${TRIAGEDECK_IMAGE_REPOSITORY:-ghcr.dockerproxy.net/kuiwa/triagedeck}`，仍可用 `.env` 的 `TRIAGEDECK_IMAGE_REPOSITORY` 覆盖；
 - `deploy-server.sh` 拉取前用 `ghcr.io` 的 manifest digest 校验代理返回同一镜像（代理是第三方，必须对齐可信源）；
 - 本地已有该 tag 时跳过拉取，拉取失败按 15 分钟超时重试 3 次。
+
+### 2.3 首次自动部署成功（2026-12-03 20:11–20:16）
+
+- Actions run：<https://github.com/kuiwa/TriageDeck/actions/runs/47103323616>（merge `d91e250`），`publish` 与 `deploy` 均成功；
+- 关键日志：
+  - `Registry mirror ghcr.dockerproxy.net serves the published manifest sha256:4d52f1d7...`（digest 与 `ghcr.io` 一致）
+  - `Image ghcr.dockerproxy.net/kuiwa/triagedeck:d91e250e... Pulled`（约 40s，此前直连 GHCR 13 分钟 0 进度）
+  - `Deployed image ghcr.dockerproxy.net/kuiwa/triagedeck:d91e250e...; local health and in-cluster OIDC issuer checks passed.`
+- 部署后实测：
+  - `.env`：`TRIAGEDECK_IMAGE_TAG=d91e250ebda2e01f2911d5ac0c75839d040ced62`
+  - app 容器：`image=ghcr.dockerproxy.net/kuiwa/triagedeck:d91e250e... status=running health=healthy`
+  - 端口：app `0.0.0.0:8080`（按你的选择保留外部访问）、keycloak `127.0.0.1:8081`
+  - `http://127.0.0.1:8080/actuator/health` → `200`；`http://1.15.146.245:8080/actuator/health` → `200`
+  - Keycloak issuer：`https://auth.kevivian.com/realms/triagedeck`，与 app 的 `KEYCLOAK_ISSUER_URI` 一致
+- 遗留告警：`[public] WARN: https://auth.kevivian.com OIDC discovery is unreachable from this host.`——公网入口问题（§6），不影响 CD。
 
 ## 3. 必须由你做的事
 
@@ -151,7 +166,7 @@ pbcopy < ~/.ssh/triagedeck_known_hosts  # 粘贴到 DEPLOY_KNOWN_HOSTS
 
 注意：私钥、数据库口令、`.env` 内容都不要提交到仓库或贴到聊天。
 
-### 3.2 合并 PR #11（当前待合并）
+### 3.2 合并与首轮部署（已完成，2026-12-03）
 
 合并 <https://github.com/kuiwa/TriageDeck/pull/11> 即触发一次真实部署，影响如下：
 
@@ -166,7 +181,7 @@ pbcopy < ~/.ssh/triagedeck_known_hosts  # 粘贴到 DEPLOY_KNOWN_HOSTS
 
 **CD-11 已解决（历史记录）**：`ufw` 原本只允许 `117.176.187.85` 访问 22，Actions runner 连不进来；2026-12-03 已执行 `sudo ufw limit 22/tcp`（`sshd` 仅公钥），并用境外节点验证 22 可达。若将来再次出现 SSH 超时，先查 `sudo ufw status numbered`，再查腾讯云安全组的 `TCP:22` 入站规则。
 
-**需要你做的**：确认合并时机，然后由我合并 PR #11（或你自己点 Merge）。合并后我会按 §4 验收。
+**结果**：PR #11、#12 已合入 `main`，CD 于 run 47103323616 首次自动部署成功（见 §2.3）。后续只需正常合入 PR，CD 会自动部署。
 
 ### 3.3 （可选，不阻塞 CD）备份加密并上传异地
 
