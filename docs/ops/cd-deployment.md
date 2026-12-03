@@ -46,6 +46,7 @@ push / merge to main
 | CD-8 | 首轮部署验证 | 未开始 | 合并后由助手执行 §4 |
 | CD-9 | 回滚演练（可选） | 未开始 | 需要一次可控的失败注入，建议稳定后再做 |
 | CD-10 | 公网入口 | 非阻塞 | 腾讯云未备案 SNI 拦截，另行处理，见 §6 |
+| CD-11 | Actions 访问服务器 22 端口 | **阻塞（合并前必须解决）** | UFW 目前只允许 `117.176.187.85` 访问 22；GitHub runner 无法连入。`sshd` 已是仅公钥（`PasswordAuthentication no`、`PermitRootLogin no`） |
 
 ## 3. 必须由你做的事
 
@@ -128,6 +129,25 @@ pbcopy < ~/.ssh/triagedeck_known_hosts  # 粘贴到 DEPLOY_KNOWN_HOSTS
 - OIDC issuer 从 `https://app.kevivian.com/realms/triagedeck` 切到 `https://auth.kevivian.com/realms/triagedeck`。
 
 失败时脚本自动回滚 app 镜像（数据库不回滚）。
+
+**合并前的前置条件（CD-11）**：服务器 `ufw` 目前只允许 `117.176.187.85` 访问 22 端口，GitHub Actions 的 runner 会被拒绝，`deploy` job 会因 SSH 超时失败。可选处理：
+
+```bash
+# 方案一（推荐）：放开 22 并限速；sshd 已是仅公钥登录
+sudo ufw limit 22/tcp
+
+# 方案二：只允许 GitHub Actions 的 IP 段——不可行，api.github.com/meta 的 actions 段有 8350 条 CIDR
+```
+
+改完后用外部节点验证端口可达（避免只验证本机）：
+
+```bash
+curl -sS -H 'Accept: application/json' \
+  'https://check-host.net/check-tcp?host=1.15.146.245:22&max_nodes=3'
+# 稍后用返回的 request_id 查询结果，出现 "Connected" 即代表 UFW 已放行
+```
+
+若 UFW 放开后外部仍连不上，则腾讯云**安全组**也未放行 22，需要在控制台把 `TCP:22` 加入入站规则。
 
 需要你：告诉我一个可合并的时间，并在 GitHub 点 **Merge**；或明确授权我合并。
 
