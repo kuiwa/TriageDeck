@@ -20,24 +20,24 @@ push / merge to main
 `deploy-server.sh` 的动作顺序：
 
 1. 校验 tag 是 40 位 SHA、stage 目录合法、非 root 执行；
-2. 把三份 Compose 文件安装到 `/opt/triagedeck`；
-3. 校验 `.env`、`keycloak/realm-export.json` 存在，且 `TRIAGEDECK_IMAGE_TAG` 恰好一行；
-4. 用 `docker compose config --quiet` 校验配置；
-5. 记录当前 app 容器镜像并打 `:rollback` 标签（回滚快照）；
+2. **部署前快照**：备份三份 Compose 文件到 `/opt/triagedeck/.deploy-backup/`，记录当前 app 容器实际使用的 Compose 文件列表，并把当前镜像打成 `:rollback`；
+3. 把三份 Compose 文件安装到 `/opt/triagedeck`；
+4. 校验 `.env`、`keycloak/realm-export.json` 存在，且 `TRIAGEDECK_IMAGE_TAG` 恰好一行；
+5. 用 `docker compose config --quiet` 校验配置；
 6. 把 `.env` 的 tag 改为本次 SHA；
 7. `compose pull app` → `compose up -d --wait`（postgres/keycloak/kafka/redis/app）→ `compose run --rm kafka-init`；
 8. **健康判据（方案甲）**：
    - 硬判据：`http://127.0.0.1:8080/actuator/health` 返回 `UP`；
    - 硬判据：容器网络内读取 Keycloak discovery，`issuer` 必须等于 app 的 `KEYCLOAK_ISSUER_URI`（由 `docker compose config --format json` 读取）；
    - 公网 `https://app.kevivian.com/actuator/health` 与 `https://auth.kevivian.com/...` **只打印日志**，失败不阻断、不触发回滚；
-9. 任一步失败 → tag 改回 `rollback` → `compose up -d --wait` → 再次校验本地健康。**数据库与 Flyway schema 不会回滚。**
+9. 任一步失败 → **完整回滚**：还原部署前的三份 Compose 文件、按部署前实际使用的文件集合（含临时 override）重建容器，并用 `:rollback` 固定部署前镜像；随后重新计算该配置的 issuer 期望值，`compose up -d --wait` 并校验本地健康与容器内 issuer。**数据库与 Flyway schema 不会回滚。**
 
 ## 2. 当前状态（逐项）
 
 | ID | 项目 | 状态 | 说明 |
 |---|---|---|---|
 | CD-1 | 工作流 `.github/workflows/cd.yml` | 已完成 | `main` 的 CI 成功后触发；`publish` + `deploy`；跳过旧于 main HEAD 的 CI 结果。PR #9 head `942e421`，`test` 成功 |
-| CD-2 | 部署脚本 `scripts/deploy-server.sh` | 已完成 | 快照 / 切换 tag / 拉取 / 等待健康 / 失败回滚 |
+| CD-2 | 部署脚本 `scripts/deploy-server.sh` | 已完成 | 部署前快照 / 切换 tag / 拉取 / 等待健康 / 失败时恢复镜像与 Compose 配置 |
 | CD-3 | 健康判据改为本地校验（方案甲） | 已完成 | 提交 `942e421`；公网检查降级为日志 |
 | CD-4 | 服务器前置条件 | 已完成 | `deploy` 有 Docker 权限；`/opt/triagedeck` 可写；`.env` 有 1 条 tag；标准 Compose 校验通过 |
 | CD-5 | 服务器拉取 GHCR | 已完成 | 以 `deploy` 直拉成功，digest 与官方一致；继续用 `ghcr.io`，不改代理 |
@@ -224,3 +224,4 @@ docker compose -f docker-compose.yml -f docker-compose.public.yml -f compose.ser
 | 日期 | 变更 |
 |---|---|
 | 2026-12-03 | 新建本文；健康判据改为本地校验（方案甲）：公网 health/OIDC 只记日志，不再触发回滚 |
+| 2026-12-03 | 修复回滚：部署前备份 Compose 文件并记录运行时文件集合；失败时同时恢复镜像、文件与端口绑定，而非只改 `.env` tag |
