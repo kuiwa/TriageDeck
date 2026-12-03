@@ -24,7 +24,7 @@
 | 部署方式 | GitHub-hosted Actions 经 SSH 部署，固定校验 SSH host key |
 | 部署镜像 | 提交 SHA 标签；`latest` 仅作便利标签，不能作为回滚依据 |
 | 服务器配置切换 | 首次成功部署会从临时 `compose.debug.yml` 切到标准 Compose 文件组合 |
-| 最近验证时间 | 2026-12-03；工作区 SSH 可登录 `deploy`。App 本机及公网 health 为 `UP`，但部署前置条件和 OIDC 检查仍有阻塞 |
+| 最近验证时间 | 2026-12-03；SSH 可登录 `deploy`，其 Docker 权限和部署前置 Compose 校验已通过。App health 为 `UP`；GHCR 拉取、OIDC TLS 与公网端口仍有阻塞 |
 | GitHub Actions Secrets | Secret 值不可由工作流/API读取；配置状态仍需仓库管理员确认 |
 
 服务器文档记录的当前状态是临时调试 Compose 覆盖。执行前请重新确认实际状态；在首轮部署成功前，按调试 Compose 文件组合操作，切勿只用基础 Compose 文件启动服务。
@@ -34,13 +34,13 @@
 | ID | 项目 | 状态 | 证据/备注 |
 |---|---|---|---|
 | CD-01 | 将部署实现推送到 GitHub 并创建 PR | 进行中 | PR #9 已开；PR head 为 `cf865fb`，`test` 检查成功。本地后续文档提交推送因网络超时未完成 |
-| CD-02 | 检查服务器前置条件与当前运行状态 | 阻塞 | App 本机/公网 health 为 `UP`，但仍是调试 Compose；`deploy` 无 Docker socket 权限、部署目录不可写、`.env` 缺少镜像 tag；见 CD-I01～CD-I03、CD-I07 |
-| CD-03 | 完成 PostgreSQL 与 Keycloak 数据库备份 | 阻塞 | 尚未备份；需先恢复部署用户 Docker 权限 |
-| CD-04 | 确认部署用户可以从 `ghcr.io` 拉取镜像 | 阻塞 | 用 `ubuntu` 用户直接拉取时 GHCR blob 请求超时；未得到完整拉取结果，见 CD-I04 |
-| CD-05 | 配置部署 SSH 公钥并验证 SSH 主机指纹 | 进行中 | 本工作区已通过 SSH 以 `deploy` 登录成功；尚未确认 GitHub Actions 使用的私钥/host key secrets |
+| CD-02 | 检查服务器前置条件与当前运行状态 | 阻塞 | `deploy` Docker 权限、目录写入权限、`.env` tag 和标准 Compose 校验已通过；仍运行调试 Compose，UFW 对公网开放 8080/8081，OIDC TLS 失败；见 CD-I05、CD-I07 |
+| CD-03 | 完成 PostgreSQL 与 Keycloak 数据库备份 | 阻塞 | 尚未备份；在任何 Compose 切换/服务重启前完成备份，并安排服务器外副本 |
+| CD-04 | 确认部署用户可以从 `ghcr.io` 拉取镜像 | 阻塞 | `ubuntu` 与 `deploy` 用户分别尝试拉取 `latest` 均超时，见 CD-I04 |
+| CD-05 | 配置部署 SSH 公钥并验证 SSH 主机指纹 | 进行中 | 本工作区已通过 SSH 以 `deploy` 登录并验证 Docker 可用；GitHub Actions 使用的私钥/host key secrets 尚未确认 |
 | CD-06 | 在 GitHub 仓库配置 Actions Secrets | 未验证 | Secret 值不可读取，需仓库管理员确认配置情况 |
 | CD-07 | CI 通过后合并 PR 到 `main` | 未开始 | PR #9 仍打开、未合并；其 `test` check 对 `cf865fb` 成功 |
-| CD-08 | 检查 CD、服务器健康状态和标准 Compose 切换结果 | 阻塞 | 尚未部署；标准 Compose 校验因缺少 `TRIAGEDECK_IMAGE_TAG` 失败；公网 OIDC TLS 校验失败，见 CD-I03、CD-I05 |
+| CD-08 | 检查 CD、服务器健康状态和标准 Compose 切换结果 | 阻塞 | 尚未部署；标准 Compose 校验已通过，但公网 OIDC TLS 校验失败，且服务端口仍绑定公网地址；见 CD-I05、CD-I07 |
 | CD-09 | 如有失败，登记问题并验证修复 | 进行中 | 已登记 CD-I01～CD-I07 |
 
 完成一项后，将该项状态改为 `已完成`，并记录时间、Actions run 链接、commit SHA 或服务器检查结果。不要把秘密值记入证据栏。
@@ -278,13 +278,13 @@ curl -fsS https://auth.kevivian.com/realms/triagedeck/.well-known/openid-configu
 
 | ID | 日期 | 关联步骤 | 问题/影响 | 状态 | 解决方式 | 验证证据/链接 |
 |---|---|---|---|---|---|---|
-| CD-I01 | 2026-12-03 | CD-02、CD-03 | `deploy` 可 SSH 登录，但不能访问 Docker socket；因此不能执行备份、Compose 或 Docker 操作 | 阻塞 | 管理员确认权限后，将部署用户加入 Docker 组并重新登录；复验 `id -nG` 和 `docker info`。Docker 组具有高权限 | 工作区 SSH 以 `deploy` 登录成功；该用户运行 Docker API 返回 permission denied |
-| CD-I02 | 2026-12-03 | CD-02、CD-08 | `/opt/triagedeck` 当前归属/权限不满足部署用户写入要求；运行配置文件权限也需收紧。具体权限值不记录在公开仓库 | 阻塞 | 管理员确认目录用途后，调整部署目录及待替换 Compose 文件的写入归属，并将 `.env` 限制为仅部署/服务账户可读写；不要更改或记录密钥值 | 只读检查显示部署目录由其他账户拥有；部署脚本需要在目录内替换 Compose 文件并原子更新 `.env` |
-| CD-I03 | 2026-12-03 | CD-02、CD-08 | `.env` 中没有 `TRIAGEDECK_IMAGE_TAG`；标准 Compose `config` 因必需变量缺失而失败 | 阻塞 | 在服务器 `.env` 中补一条且仅一条 `TRIAGEDECK_IMAGE_TAG=latest` 作为首轮基线，再以部署用户验证标准 Compose config | 只统计变量行数并运行 Compose config；未读取或记录 `.env` 内容 |
-| CD-I04 | 2026-12-03 | CD-04 | 服务器以 `ubuntu` 用户拉取 `ghcr.io/kuiwa/triagedeck:latest` 时，下载 blob 请求超时；不是明确的认证拒绝，权限状态仍未确认 | 阻塞 | Docker 权限问题修复后重试直接 GHCR 拉取；核对服务器对 GHCR blob 存储的出站网络。不要把签名下载 URL 或 token 写入记录 | `docker pull` 部分下载后因远端 blob 响应超时失败；运行中的服务未重建 |
-| CD-I05 | 2026-12-03 | CD-02、CD-08 | App 本机与公网 health 为 `UP`；公网 Keycloak OIDC 未通过：服务器侧出现证书主机名不匹配，工作区侧连接被重置 | 阻塞 | 管理员检查 Cloudflare Auth Public Hostname、Tunnel origin、证书与 DNS；修复后验证 OIDC issuer 精确匹配预期值。不使用 `curl -k` 绕过证书验证 | 服务器 `curl` TLS 校验失败；工作区 `curl` 连接重置。未验证 OIDC issuer |
-| CD-I06 | 2026-12-03 | CD-02、CD-08 | 未发现处于 active 状态的预期 Cloudflare Tunnel systemd unit；公网 App 当前仍可访问，实际 connector 来源需确认 | 阻塞 | 管理员确认服务器实际 Tunnel unit/connector 和两条 Public Hostname origin，再执行 health/OIDC 检查 | 只读 systemd 检查未发现 active 的 `cloudflared*` unit |
-| CD-I07 | 2026-12-03 | CD-02、CD-08 | 当前运行的是调试 Compose，App 和 Keycloak 使用较宽的宿主机端口绑定；首轮标准部署尚未执行 | 阻塞 | 在首轮部署前确认云防火墙未开放这些服务端口；完成前置条件后切换至标准 `compose.server.yml`，复核仅 loopback 绑定 | 只读 `docker compose ps` 显示服务使用调试配置的 host bindings |
+| CD-I01 | 2026-12-03 | CD-02、CD-03 | `deploy` 起初不能访问 Docker socket，无法执行 Compose 或 Docker 操作；该账户原已属于 `sudo` 组 | 已解决 | 经用户授权将 `deploy` 加入 `docker` 组；Docker 组具有近似 root 的高权限。现有 `sudo` 组成员资格未变更 | 新 SSH 会话以 `deploy` 登录，`id -nG` 含 `docker`，`docker info` 返回版本 `29.10.1`；sudoers 列出该用户可运行全部命令，未确认是否有密码提示 |
+| CD-I02 | 2026-12-03 | CD-02、CD-08 | 部署目录不可由 `deploy` 写入，且 `.env` 原权限过宽 | 已解决 | `/opt/triagedeck` 设为 `ubuntu:deploy`、模式 `2775`；`.env` 设为 `ubuntu:deploy`、模式 `640`；未读取或修改任何秘密值 | `deploy` 写入目录/读取 `.env` 检查通过；部署所需 Compose 文件权限已验证 |
+| CD-I03 | 2026-12-03 | CD-02、CD-08 | `.env` 起初没有 `TRIAGEDECK_IMAGE_TAG`，标准 Compose 无法配置 | 已解决 | 仅追加一条 `TRIAGEDECK_IMAGE_TAG=latest`；未启动或重启服务 | tag 行数为 1；以 `deploy` 运行标准 Compose `config --quiet` 成功 |
+| CD-I04 | 2026-12-03 | CD-04 | `ubuntu` 和 `deploy` 分别拉取 `ghcr.io/kuiwa/triagedeck:latest` 均在 240 秒内超时，未完成拉取 | 阻塞 | 检查服务器至 GHCR/blob 存储的出站连通性；重试直至 `deploy` 完整拉取成功。不要记录签名下载 URL 或 token | 两次拉取均超时；运行中的服务未重建 |
+| CD-I05 | 2026-12-03 | CD-02、CD-08 | App 本机/公网 health 为 `UP`；`auth.kevivian.com` 解析到服务器公网 IP，TLS 证书仅含 `app.kevivian.com` SAN，OIDC TLS 校验失败 | 阻塞 | 管理员在 DNS/Cloudflare 配置正确的 Auth hostname/Tunnel 路由与有效证书；修复后核对 OIDC issuer 精确匹配预期值。不使用 `curl -k` | 服务器证书检查显示 CN/SAN 为 `app.kevivian.com`；Auth discovery TLS 失败 |
+| CD-I06 | 2026-12-03 | CD-02、CD-08 | `cloudflared-triagedeck.service` 已安装但处于 disabled/inactive；受保护的 token 环境文件存在，未读取其内容 | 阻塞 | 先确认 Cloudflare DNS/hostname 路由指向与服务用途，再决定是否启用 connector；启用可能改变公网流量路径 | `systemctl` 显示 unit disabled/inactive；未启动服务或读取 token |
+| CD-I07 | 2026-12-03 | CD-02、CD-08 | 仍运行调试 Compose：App/Keycloak 绑定 `0.0.0.0:8080/8081`，UFW 也对 Anywhere 放行 8080/8081；云防火墙状态未知 | 阻塞 | 完成数据库备份并确认可接受短暂中断后，切换标准 `compose.server.yml`，验证 App/Keycloak 仅 loopback 绑定；同步确认云防火墙关闭服务端口 | `docker ps` 显示公网绑定；`ufw status` 显示 8080/8081 Anywhere 放行 |
 
 ## 12. 完成记录
 
@@ -297,4 +297,4 @@ curl -fsS https://auth.kevivian.com/realms/triagedeck/.well-known/openid-configu
 | App 公网 health | `UP`，2026-12-03（部署前现状） |
 | OIDC issuer | 尚未验证；TLS/连接问题见 CD-I05 |
 | 数据库备份位置（不含备份内容） | 尚未备份 |
-| 遗留问题/后续动作 | 解决 CD-I01～CD-I07 后再合并部署 PR |
+| 遗留问题/后续动作 | 解决 CD-I04～CD-I07，完成备份并确认部署 Secrets/可接受的维护窗口后再合并部署 PR |
