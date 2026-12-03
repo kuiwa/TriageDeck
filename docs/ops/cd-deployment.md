@@ -25,12 +25,13 @@ push / merge to main
 4. 校验 `.env`、`keycloak/realm-export.json` 存在，且 `TRIAGEDECK_IMAGE_TAG` 恰好一行；
 5. 用 `docker compose config --quiet` 校验配置；
 6. 把 `.env` 的 tag 改为本次 SHA；
-7. `compose pull app` → `compose up -d --wait`（postgres/keycloak/kafka/redis/app）→ `compose run --rm kafka-init`；
-8. **健康判据（方案甲）**：
+7. 镜像就绪：本地已有 `<repository>:<sha>` 则跳过拉取；否则经 `compose.server.yml` 配置的镜像仓库拉取（单次 `timeout 900`，最多 3 次）。仓库不是 `ghcr.io` 时，先用 `ghcr.io` 的 manifest digest 校验镜像代理返回的是同一镜像；
+8. `compose up -d --wait`（postgres/keycloak/kafka/redis/app）→ `compose run --rm kafka-init`；
+9. **健康判据（方案甲）**：
    - 硬判据：`http://127.0.0.1:8080/actuator/health` 返回 `UP`；
    - 硬判据：容器网络内读取 Keycloak discovery，`issuer` 必须等于 app 的 `KEYCLOAK_ISSUER_URI`（由 `docker compose config --format json` 读取）；
    - 公网 `https://app.kevivian.com/actuator/health` 与 `https://auth.kevivian.com/...` **只打印日志**，失败不阻断、不触发回滚；
-9. 任一步失败 → **完整回滚**：还原部署前的三份 Compose 文件、按部署前实际使用的文件集合（含临时 override）重建容器，并用 `:rollback` 固定部署前镜像；随后重新计算该配置的 issuer 期望值，`compose up -d --wait` 并校验本地健康与容器内 issuer。**数据库与 Flyway schema 不会回滚。**
+10. 任一步失败 → **完整回滚**：还原部署前的三份 Compose 文件、按部署前实际使用的文件集合（含临时 override）重建容器，并用 `:rollback` 固定部署前镜像；随后重新计算该配置的 issuer 期望值，`compose up -d --wait` 并校验本地健康与容器内 issuer。**数据库与 Flyway schema 不会回滚。**
 
 ## 2. 当前状态（逐项）
 
@@ -40,7 +41,7 @@ push / merge to main
 | CD-2 | 部署脚本 `scripts/deploy-server.sh` | 已完成 | 部署前快照 / 切换 tag / 拉取 / 等待健康 / 失败时恢复镜像与 Compose 配置 |
 | CD-3 | 健康判据改为本地校验（方案甲） | 已完成 | 提交 `942e421`；公网检查降级为日志 |
 | CD-4 | 服务器前置条件 | 已完成 | `deploy` 有 Docker 权限；`/opt/triagedeck` 可写；`.env` 有 1 条 tag；标准 Compose 校验通过 |
-| CD-5 | 服务器拉取 GHCR | 已完成 | 以 `deploy` 直拉成功，digest 与官方一致；继续用 `ghcr.io`，不改代理 |
+| CD-5 | 服务器镜像源 | 已完成（改用代理） | 直连 GHCR 时 blob 走 `pkg-containers.githubusercontent.com`（185.199.10x/11x.154）反复 reset、实测 22KB/s；改经 `ghcr.dockerproxy.net`，实测 28s 拉完同一镜像，manifest digest 与 `ghcr.io` 一致。见 §2.2 |
 | CD-6 | GitHub Actions Secrets 名称 | 已完成 | 2026-12-03 用户确认 5 个名称均已添加（含 `DEPLOY_PORT=22`） |
 | CD-7 | 合并 PR #9 | **待你执行** | 见 §3.2；合并即首轮部署 |
 | CD-8 | 首轮部署验证 | **阻塞（网络）** | 已合并并触发部署，但服务器拉取 GHCR 镜像被 `connection reset by peer` 阻断；见 §2.1 |
@@ -60,6 +61,23 @@ push / merge to main
   - issuer：`https://app.kevivian.com/realms/triagedeck`
   - `http://1.15.146.245:8080/actuator/health` → `200`
 - 服务器保留 `/opt/triagedeck/compose.current.yml`（当前运行配置的 override，固定 `image: ghcr.io/kuiwa/triagedeck:rollback`）；下一次部署会把它记录进回滚快照。
+
+### 2.2 镜像拉取失败的原因与处置（2026-12-03 19:30 复测）
+
+失败不是超时，也不是镜像太大：
+
+- deploy job 09:17:34 → 09:31:02（13m28s），其中 `Stage standard Compose files` 占 13m24s——该 step 实际执行整个 `deploy-server.sh`，时间全花在 `compose pull app`；
+- 日志里 `1f3a340a25b4 Downloading 1.049MB` 重复约 6900 行且数值不变，说明连接没有数据进来；该 layer 实际 84.5MB；
+- 其余 7 个 layer 都是 `Already exists`（本地已有），只有这 1 层要下载；
+- 最后报 `failed to copy: read tcp 10.0.0.14:...->185.199.111.154:443: read: connection reset by peer`。
+
+19:30 在服务器复测：`https://ghcr.io/v2/` 0.8s 返回 401（正常），但 blob 域 `pkg-containers.githubusercontent.com` 强制解析到 `185.199.111.154` 时 15s 收不到任何字节；强制到 `185.199.108.154` 才 2s 返回。本机直连同一 blob 仅 22KB/s。即：GitHub 的容器 CDN 边缘节点在这条链路上随机挂死/RST，与镜像体积、Actions 超时无关。
+
+处置：
+
+- `compose.server.yml` 的镜像仓库改为 `${TRIAGEDECK_IMAGE_REPOSITORY:-ghcr.dockerproxy.net/kuiwa/triagedeck}`，仍可用 `.env` 的 `TRIAGEDECK_IMAGE_REPOSITORY` 覆盖；
+- `deploy-server.sh` 拉取前用 `ghcr.io` 的 manifest digest 校验代理返回同一镜像（代理是第三方，必须对齐可信源）；
+- 本地已有该 tag 时跳过拉取，拉取失败按 15 分钟超时重试 3 次。
 
 ## 3. 必须由你做的事
 
