@@ -43,10 +43,23 @@ push / merge to main
 | CD-5 | 服务器拉取 GHCR | 已完成 | 以 `deploy` 直拉成功，digest 与官方一致；继续用 `ghcr.io`，不改代理 |
 | CD-6 | GitHub Actions Secrets 名称 | 已完成 | 2026-12-03 用户确认 5 个名称均已添加（含 `DEPLOY_PORT=22`） |
 | CD-7 | 合并 PR #9 | **待你执行** | 见 §3.2；合并即首轮部署 |
-| CD-8 | 首轮部署验证 | 未开始 | 合并后由助手执行 §4 |
-| CD-9 | 回滚演练（可选） | 未开始 | 需要一次可控的失败注入，建议稳定后再做 |
+| CD-8 | 首轮部署验证 | **阻塞（网络）** | 已合并并触发部署，但服务器拉取 GHCR 镜像被 `connection reset by peer` 阻断；见 §2.1 |
+| CD-9 | 回滚验证 | 已完成 | run 47074337756 拉取失败后自动回滚，镜像/端口/issuer/访问均恢复 |
 | CD-10 | 公网入口 | 非阻塞 | 腾讯云未备案 SNI 拦截，另行处理，见 §6 |
 | CD-11 | Actions 访问服务器 22 端口 | **阻塞（合并前必须解决）** | UFW 目前只允许 `117.176.187.85` 访问 22；GitHub runner 无法连入。`sshd` 已是仅公钥（`PasswordAuthentication no`、`PermitRootLogin no`） |
+
+### 2.1 最近一次部署尝试（2026-12-03 17:16–17:31）
+
+- Actions run：<https://github.com/kuiwa/TriageDeck/actions/runs/47074337756>
+- `publish` 成功；`deploy` 在 `compose pull app` 阶段失败：
+  `failed to copy: read tcp ...->185.199.111.154:443: read: connection reset by peer`
+- 回滚成功：日志 `Previous image and Compose configuration restored; health checks passed.`
+- 回滚后状态：
+  - `.env`：`TRIAGEDECK_IMAGE_TAG=rollback`
+  - app/keycloak：`0.0.0.0:8080` / `0.0.0.0:8081`（恢复到部署前）
+  - issuer：`https://app.kevivian.com/realms/triagedeck`
+  - `http://1.15.146.245:8080/actuator/health` → `200`
+- 服务器保留 `/opt/triagedeck/compose.current.yml`（当前运行配置的 override，固定 `image: ghcr.io/kuiwa/triagedeck:rollback`）；下一次部署会把它记录进回滚快照。
 
 ## 3. 必须由你做的事
 
