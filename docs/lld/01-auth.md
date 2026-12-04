@@ -9,7 +9,7 @@
 
 - 前端 OIDC 授权码 + PKCE 登录/登出/静默续期；token **仅内存**。
 - 后端作为 OAuth2 资源服务器校验 JWT，解析 `realm_access.roles` → 受管角色。
-- Casbin 策略判定（文件驱动）、`@RequirePermission` 注解拦截、**默认拒绝**。
+- Casbin 策略判定（classpath 默认 / 外部文件）、`@RequirePermission` 注解拦截、**默认拒绝**。
 - 401 / 403 的响应 envelope；403 触发审计（经 platform 端口）。
 - `#11 /api/whoami`（角色与权限矩阵）与 `#12 /api/_perm/check`（非 prod 调试）。
 
@@ -46,12 +46,12 @@
 - **I-AUTH-2** 对每个受管角色 `enforce`，**任一 allow 即通过**；无受管角色 = 拒绝。
 - **I-AUTH-3** 匹配器只做 `==`，不允许 `keyMatch`/`regexMatch`（`02-design.md §4.1`）。
 - **I-AUTH-4** 未标注 `@RequirePermission` 的 handler **默认 403**（安全默认，T03 验收项）。
-- **I-AUTH-5** 策略文件改动后需重启生效；不做热加载（US-A5 口径）。
+- **I-AUTH-5** classpath 策略随应用启动加载；外部策略改动后需 admin 调用 `POST /api/admin/casbin/reload` 生效。
 - **I-AUTH-6** 前端 token 只存内存；任何 `localStorage/sessionStorage` 写入 = 违规。
 
 ## 3. 数据访问
 
-**本模块不访问业务表。** 策略与模型是打包进 jar 的 classpath 资源：
+**本模块不访问业务表。** 默认策略与模型是打包进 jar 的 classpath 资源；配置 `app.casbin.policy-dir` 后改从外部目录加载：
 
 ```
 security/src/main/resources/casbin/model.conf   （02b-contract.md §5.2）
@@ -59,6 +59,8 @@ security/src/main/resources/casbin/policy.csv   （02b-contract.md §5.3）
 ```
 
 - 启动时 `Enforcer` 加载一次；文件缺失或解析失败 → **启动失败**（不允许「空策略启动」导致全站 403）。
+- `app.casbin.policy-dir` 为空时使用 classpath；非空时目录必须同时包含 `model.conf` 和 `policy.csv`，缺失/不可读时启动或重载明确失败。
+- `POST /api/admin/casbin/reload` 标注 `@RequirePermission(obj="casbin", act="reload")`；该动作仅 admin 在策略文件中拥有。成功响应包含 `reloaded` 与 `policySize`。
 - `audit_event` 由 `audit` 写，本模块只经端口调用，不写 SQL。
 
 ## 4. 关键时序
@@ -107,7 +109,7 @@ sequenceDiagram
 
 ### 4.3 改策略即改行为（US-A5 演示）
 
-`policy.csv` 加 `p, viewer, alert, clear` → 重启 → viewer 的 `#12?obj=alert&act=clear` 返回 `allowed=true`，`#4` 由 403 变 200。
+`policy.csv` 加 `p, viewer, alert, clear` → 重启或调用 admin reload → viewer 的 `#12?obj=alert&act=clear` 返回 `allowed=true`，`#4` 由 403 变 200。
 
 ## 5. 接口清单
 
@@ -115,6 +117,7 @@ sequenceDiagram
 |---|---|---|---|
 | 11 | `GET /api/whoami` | `whoami:read` | `username/subject/roles/permissions`；`permissions` 对 §5.1 全量 `obj×act` 求值；无 token → 401 |
 | 12 | `GET /api/_perm/check?obj&act` | `_perm:check` | 仅 `app.security.test-endpoints=true` 且非 prod；未知 obj/act → 400 |
+| — | `POST /api/admin/casbin/reload` | `casbin:reload` | 仅 admin；外部策略重载，返回当前 policySize |
 
 字段与错误码见 `02b-contract.md §3`（#11、#12）。
 
@@ -160,6 +163,7 @@ sequenceDiagram
 |---|---|---|
 | `spring.security.oauth2.resourceserver.jwt.issuer-uri` | env `KEYCLOAK_ISSUER_URI` | 必须与浏览器用的是同一 realm |
 | `app.security.test-endpoints` | 默认 false | `#12` 开关；prod 必须 false |
+| `app.casbin.policy-dir` | 空（classpath） | 外部目录需含 `model.conf` 与 `policy.csv`；Compose 挂载目录默认为 `/etc/triagedeck/casbin`，宿主目录可由 `CASBIN_POLICY_HOST_DIR` 指定 |
 
 前端（`frontend/src/auth/`）：
 
@@ -185,6 +189,8 @@ sequenceDiagram
 | 单测 | `JwtRoleConverterTest.should_return_empty_when_no_managed_role()` | A3 | 空角色 → 空集，不是默认 operator |
 | 单测 | `PermissionServiceTest.should_allow_when_any_role_allows()` | A3 A5 | viewer+operator → clear 允许 |
 | 单测 | `PermissionServiceTest.should_flip_when_policy_changes()` | A5 | 内存 policy 改一行 → 结果翻转 |
+| 单测 | `PermissionServiceTest.should_reload_policy_from_external_directory()` | A5 | 外部 policy 移除权限后 reload，下一次 enforce 立即拒绝 |
+| 单测 | `CasbinAdminControllerTest` | A5 | admin-only reload permission annotation、policySize 返回及错误显式传播 |
 | 单测 | `CasbinModelTest.should_not_match_wildcard()` | A4 | `enforce(operator, alert, "*")` 必须 false |
 | 单测 | `JsonAccessDeniedHandlerTest.should_write_envelope_and_audit()` | A4 C3 | body 三字段齐全 + 端口调用一次 |
 | 集成 | `WhoamiIT.should_return_roles_and_permissions()` | A1 A3 | `roles=["operator"]`、`permissions` 含 `alert:clear` |

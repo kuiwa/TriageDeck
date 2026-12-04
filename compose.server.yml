@@ -20,6 +20,8 @@
 #   TRIAGEDECK_APP_HOST_BIND     可选，默认 0.0.0.0
 #   TRIAGEDECK_KEYCLOAK_HOST_BIND 可选，默认 0.0.0.0
 #   KEYCLOAK_HOST_PORT           可选，默认 8081
+#   CASBIN_POLICY_HOST_DIR       可选，策略目录；启用外置策略时需含 model.conf / policy.csv
+#   CASBIN_POLICY_DIR            可选，容器内策略目录；启用时设为 /etc/triagedeck/casbin
 
 name: triagedeck
 

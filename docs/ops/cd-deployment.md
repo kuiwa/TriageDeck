@@ -31,6 +31,7 @@
 - CD 把这两个文件一起下发到 `/opt/triagedeck`；在服务器上手工操作时只需记住 `-f compose.server.yml`。
 - 两个文件都**没有 `profiles`**：`up -d` 会把 postgres / keycloak / kafka / kafka-init / redis / app 全部拉起。少起 kafka 会让 app 启动就退出，少起 redis 会让 `/actuator/health` 变 503。
 - 浏览器看到的 Keycloak 地址：`KC_HOSTNAME` 与 app 的 `KEYCLOAK_ISSUER_URI` 都从同一个值派生，两者不一致就是登录后 401 循环。本机不设 `KEYCLOAK_PUBLIC_URL` 时默认 `http://localhost:${KEYCLOAK_HOST_PORT:-8081}`（改端口自动跟随）；服务器上由 `KEYCLOAK_PUBLIC_URL` 决定，`compose.server.yml` 用 `:?` 强制必填。
+- Casbin 默认使用 jar 内策略；启用外部热加载时，`.env` 需设置 `CASBIN_POLICY_HOST_DIR`（宿主目录，含 `model.conf` / `policy.csv`）及 `CASBIN_POLICY_DIR=/etc/triagedeck/casbin`。修改外部 `policy.csv` 后调用 admin reload 接口，不必重启容器。
 
 常用命令：
 

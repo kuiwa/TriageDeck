@@ -123,6 +123,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/casbin/reload": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 热加载外部 Casbin 策略（权限 casbin:reload，仅 admin） */
+        post: operations["reloadCasbinPolicy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/ai/briefing/{id}": {
         parameters: {
             query?: never;
@@ -382,6 +399,10 @@ export interface components {
             eventsDisabled: boolean;
             /** Format: date-time */
             collectorLastRunAt: string | null;
+        };
+        CasbinReloadResult: {
+            reloaded: boolean;
+            policySize: number;
         };
         AiQueryRequest: {
             question: string;
@@ -714,6 +735,37 @@ export interface operations {
             };
         };
     };
+    reloadCasbinPolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 策略加载成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CasbinReloadResult"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description Casbin 策略加载失败 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     streamBriefing: {
         parameters: {
             query?: never;
@@ -818,8 +870,8 @@ export interface operations {
     checkPermission: {
         parameters: {
             query: {
-                obj: "alert" | "audit" | "ai" | "whoami" | "_perm";
-                act: "read" | "ingest" | "clear" | "export" | "briefing" | "query" | "digest" | "check";
+                obj: "alert" | "audit" | "casbin" | "ai" | "whoami" | "_perm";
+                act: "read" | "read_raw" | "read_masked" | "ingest" | "clear" | "export" | "reload" | "briefing" | "query" | "digest" | "check";
             };
             header?: never;
             path?: never;

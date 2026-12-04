@@ -77,6 +77,8 @@ app:
   security:
     test-endpoints: false
 
+  casbin:
+    policy-dir: ${CASBIN_POLICY_DIR:}
   alert:
     ingress:
       mode: kafka

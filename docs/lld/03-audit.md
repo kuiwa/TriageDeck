@@ -35,6 +35,7 @@
 | `IpMasker` | IPv4 /24、IPv6 /64，见契约 §6.2 |
 | `KeycloakEventCollector` | 定时任务 + 游标推进 |
 | `CollectorState`（内存） | `lastRunAt`、`lastTwoCounts`；对外暴露 `eventsCollected/eventsDisabled` |
+| `AuditMaskingService` | `read_masked` 对 `clientNet`/`traceId` 置 null、`targetId` 保留前缀后截断、`detail` 使用契约白名单并脱敏敏感值；复用 `AuditDetailSanitizer`。不在白名单中的 Keycloak `ipAddress/sessionId/userId` 一律剔除 |
 
 不变量：继承 `02-design.md §2.3` 的 I-C1…I-C5；本册补充：
 
@@ -189,7 +190,7 @@ sequenceDiagram
 
 | # | 方法路径 | 权限 | 要点 |
 |---|---|---|---|
-| 6 | `GET /api/audit/events` | `audit:read` | `from` 必填；`actor`/`action[]`/`outcome[]`；附带 `eventsCollected/eventsDisabled/collectorLastRunAt` |
+| 6 | `GET /api/audit/events` | `audit:read` | `from` 必填；`actor`/`action[]`/`outcome[]`；附带 `eventsCollected/eventsDisabled/collectorLastRunAt`；按 Casbin `read_raw`/`read_masked` 分支返回原始/脱敏字段（契约 §6.5） |
 | 7 | `GET /api/audit/events/export` | `audit:export` | CSV + BOM；十列固定；>50000 行 422 |
 
 字段见 `02b-contract.md §3`（#6、#7）与 `§3.0`（`AuditEventView`）。
@@ -247,6 +248,7 @@ sequenceDiagram
 | `app.keycloak.admin.realm` | `triagedeck` | |
 | `app.keycloak.admin.client-id` | `triagedeck-audit-collector` | confidential client |
 | `app.keycloak.admin.client-secret` | env `KC_COLLECTOR_SECRET` | 无默认值；缺失则采集禁用并 WARN |
+| `app.casbin.policy-dir` | 空（回退 classpath） | Casbin 外部配置目录（含 `model.conf`、`policy.csv`）；非空时直接读取外部文件，修改后无需重启应用，admin 调 `/api/admin/casbin/reload` 热加载 |
 
 - 采集禁用（缺 secret / 连不上）→ 查询接口仍可用：`eventsCollected=false`、`eventsDisabled=false`、`collectorLastRunAt=null`，前端显示「暂未采集」。
 - Keycloak 侧必须 `eventsEnabled=true`（`realm-export.json` 内固定），`eventsExpiration` ≥ 24h。
@@ -262,6 +264,11 @@ sequenceDiagram
 | 单测 | `IpMaskerTest.should_mask_ipv6_to_slash_64()` | C5 | 前 4 组 |
 | 单测 | `IpMaskerTest.should_return_null_for_invalid()` | C5 | 非法输入 → null |
 | 单测 | `AuditableAspectTest.should_record_failed_and_rethrow()` | C2 C3 | FAILED 一条 + 异常继续抛 |
+| 单测 | `AuditMaskingServiceTest.should_mask_sensitive_fields()` | C5 | 非 raw 视图下 `clientNet`/`traceId` 为 null、`targetId` 截断、`detail` 敏感值处理 |
+| 集成 | `AuditControllerIT.should_return_raw_for_admin_read_raw()` | C4 | admin 有 `read_raw` → 返回原始 `clientNet`/`traceId` |
+| 单测 | `AuditControllerTest.should_return_same_masked_view_for_operator_and_viewer_when_read_masked()` | C4 | operator/viewer 结果一致；`clientNet`/`traceId` 为 null、`targetId` 截断 |
+| 单测 | `AuditControllerTest.should_deny_before_query_when_no_raw_or_masked_permission()` | C4 | 无 `read_raw` 也无 `read_masked` 时不访问查询服务 |
+| 单测 | `AuditMaskingServiceTest` | C5 | detail 严格白名单、嵌套字段处理、敏感值截断 |
 | 集成 | `AuditWriteIT.should_persist_success_after_commit()` | C2 | `ALERT_CLEARED/SUCCESS`，`detail.alert` 有值 |
 | 集成 | `AuditWriteIT.should_persist_failed_when_business_rolls_back()` | C2 | 审计仍在、history 无行 |
 | 集成 | `AccessDeniedAuditIT.should_record_denied_when_viewer_clears()` | C3 | 403 + `DENIED` 一行，`targetId=alert:clear` |

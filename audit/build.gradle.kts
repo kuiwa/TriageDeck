@@ -10,6 +10,7 @@ version = "0.1.0"
 dependencies {
     implementation(libs.spring.boot.web)
     implementation(libs.spring.boot.data.jpa)
+    implementation(libs.spring.boot.security)
     implementation(project(":platform"))
     implementation(project(":security"))
     testImplementation(libs.spring.boot.test)

@@ -153,6 +153,7 @@ services:
       KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/triagedeck/protocol/openid-connect/certs
       KC_COLLECTOR_SECRET: ${KC_COLLECTOR_SECRET:?KC_COLLECTOR_SECRET is required, see .env.example}
       KC_ADMIN_BASE_URL: ${KC_ADMIN_BASE_URL:-http://keycloak:8080}
+      CASBIN_POLICY_DIR: ${CASBIN_POLICY_DIR:-}
       AI_BASE_URL: ${AI_BASE_URL:-}
       AI_API_KEY: ${AI_API_KEY:-}
       AI_MODEL: ${AI_MODEL:-gpt-4o-mini}
@@ -167,6 +168,8 @@ services:
       SPRING_DATA_REDIS_PORT: ${SPRING_DATA_REDIS_PORT:-6379}
     ports:
       - "0.0.0.0:8080:8080"
+    volumes:
+      - ${CASBIN_POLICY_HOST_DIR:-./security/src/main/resources/casbin}:/etc/triagedeck/casbin:ro
     depends_on:
       postgres:
         condition: service_healthy

@@ -82,6 +82,7 @@
 | `app.alert.ingress.mode` | `kafka` | 告警摄入入口模式：`kafka` 或 `redis` |
 | `app.alert.redis.list-key` | `alert:ingested` | Redis 入口列名（仅 mode=redis 时生效） |
 | `app.alert.redis.dedupe-ttl` | `300000` | Redis 短期去重键 TTL，毫秒（仅 mode=redis 时生效） |
+| `app.casbin.policy-dir` | 空（回退 classpath） | Casbin 外部配置目录（含 `model.conf`、`policy.csv`）；为空时使用 classpath 默认资源；非空时直接读取外部文件，修改后无需重启应用，调 `/api/admin/casbin/reload` 热加载。Compose 将宿主 `CASBIN_POLICY_HOST_DIR`（默认 `./security/src/main/resources/casbin`）只读挂载到容器 `/etc/triagedeck/casbin`；启用外部策略需将 `CASBIN_POLICY_DIR` 设为该容器路径 |
 | `spring.kafka.listener.auto-startup` | `true` | env `SPRING_KAFKA_LISTENER_AUTO_STARTUP`。`mode=redis` 或不启动任何队列时必须为 `false`：`notify` 的 `@KafkaListener` 不受 ingress.mode 约束，无 broker 时会在启动阶段报 `No resolvable bootstrap urls given in bootstrap.servers` 并退出 |
 
 ## 1. 枚举与字典
@@ -451,6 +452,7 @@
 
 - `eventsCollected` / `eventsDisabled` / `collectorLastRunAt`：供 US-C1 的「未采集到数据」提示；三个字段**恒存在**。
 - 401 不写审计；403 的 `ACCESS_DENIED` 行由 `JsonAccessDeniedHandler` 写入。
+- 脱敏视图：若调用方仅拥有 `read_masked`（而非 `read_raw`），返回的 `clientNet`、`traceId` 置 `null`；`targetId` 截断保留前缀段；`detail` 仅保留 §6.1 白名单键，其中敏感值被截断或置 `null`。响应体字段名与结构不变，前端类型无需重新生成。
 
 ### #7 `GET /api/audit/events/export`
 
@@ -594,7 +596,8 @@
 | `obj` | 含义 | 允许的 `act` |
 |---|---|---|
 | `alert` | 告警资源 | `read`、`ingest`、`clear` |
-| `audit` | 审计资源 | `read`、`export` |
+| `audit` | 审计资源 | `read`、`read_raw`、`read_masked`、`export` |
+| `casbin` | Casbin 策略管理 | `reload` |
 | `ai` | AI 能力 | `briefing`、`query`、`digest`（二期） |
 | `whoami` | 当前身份 | `read` |
 | `_perm` | 权限调试端点 | `check` |
@@ -639,9 +642,15 @@ p, viewer,   ai,     briefing
 p, viewer,   ai,     query
 p, viewer,   whoami, read
 p, service,  alert,  ingest
+p, admin,    audit,  read_raw
+p, operator, audit,  read_masked
+p, viewer,   audit,  read_masked
+p, admin,    casbin, reload
 ```
 
 - `service` 角色供设备/外部系统用：Keycloak confidential client `ingest-service` 的 service account 持有它。
+- `read_raw`：返回原始字段，仅 admin 拥有。`read_masked`：返回脱敏字段，operator / viewer 拥有。`read`：列表入口门禁，三个角色均拥有。
+- `casbin:reload`：仅 admin 可调用 `POST /api/admin/casbin/reload` 重载外部策略文件。
 - `viewer` 无 `alert:clear`、无 `audit:export`（US-A3/US-C4 的最小权限解释）。
 - 演示「改配置即改行为」（US-A5）：给 `viewer` 加 `p, viewer, alert, clear` 后重启，`#12` 由 `false` 变 `true`，`#4` 由 403 变 200。
 
@@ -710,6 +719,26 @@ p, service,  alert,  ingest
 禁止：token、Authorization 头、请求体/响应体、密码、完整 IP、SQL 参数值、模型 prompt 全文。
 统一格式：`log.info("action={} alertId={} traceId={}", ...)`。
 
+### 6.5 审计列表按动作脱敏（#6）
+
+| 字段 | `read_raw`（admin） | `read_masked`（operator / viewer） | 说明 |
+|---|---|---|---|
+| `id` | 原样 | 原样 | 非敏感 |
+| `occurredAt` | 原样 | 原样 | 需要时间线 |
+| `actor` | 原样 | 原样 | demo 需要看到"谁操作了" |
+| `actorType` | 原样 | 原样 | 非敏感 |
+| `action` | 原样 | 原样 | 非敏感 |
+| `targetType` | 原样 | 原样 | 非敏感 |
+| `targetId` | 原样 | **截断** | 保留前缀段 + `…`，不完整返回 |
+| `outcome` | 原样 | 原样 | 非敏感 |
+| `source` | 原样 | 原样 | 非敏感 |
+| `clientNet` | 原样 | **移除（null）** | 暴露管理员网段 |
+| `traceId` | 原样 | **移除（null）** | 可能串联内部链路 |
+| `detail` | 原样 | **脱敏** | 保留 §6.1 白名单键，敏感值截断或置 null；不凭空新增 `ipAddress`/`sessionId`/`userId` |
+
+- 实现方式：白名单构造，非 `read_raw` 的调用方走 `AuditMaskingService.mask()`；字段名与结构不变，仅部分值被置 `null` 或截断。
+- 角色与动作绑定下沉到 `policy.csv`，代码不硬编码角色名。
+
 ## 7. 前端类型生成与契约校验
 
 ### 7.1 生成命令（`openapi-typescript` 已在依赖白名单）
@@ -733,7 +762,8 @@ npx openapi-typescript ../docs/api/openapi.yaml -o src/shared/api/schema.d.ts
 
 | 版本 | 日期 | 变更 | 关联 ADR |
 |---|---|---|---|
-| v1.0 | 2026-11-23 | 首版：7 表逐列、12 路径、11 错误码、Casbin 21 行策略、fingerprint 规范、脱敏白名单 | 0001–0010 |
+| v1.0 | 2026-11-23 | 首版：7 表逐列、12 路径、11 错误码、Casbin 策略、fingerprint 规范、脱敏白名单 | 0001–0010 |
+| v1.1 | 2026-12-04 | `audit` 资源新增 `read_raw`、`read_masked`，新增 `casbin:reload`；新增外部策略目录与热加载接口；审计列表按动作脱敏 | 0013 |
 
 > 后续任何字段/枚举/错误码变更都必须在 `01` 中留 **ADR**，并在本表追加一行；否则视为不合格产出。
 

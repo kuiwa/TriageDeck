@@ -4,14 +4,15 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
 import org.casbin.jcasbin.main.Enforcer;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Service;
 
@@ -20,29 +21,53 @@ public class PermissionService {
 
     private static final Map<String, List<String>> ACTIONS = Map.of(
             "alert", List.of("read", "ingest", "clear"),
-            "audit", List.of("read", "export"),
+            "audit", List.of("read", "read_raw", "read_masked", "export"),
+            "casbin", List.of("reload"),
             "ai", List.of("briefing", "query", "digest"),
             "whoami", List.of("read"),
             "_perm", List.of("check"));
 
-    private final Enforcer enforcer;
+    private final String policyDir;
+    private volatile Enforcer enforcer;
 
-    public PermissionService() {
+    public PermissionService(@Value("${app.casbin.policy-dir:}") String policyDir) {
+        this.policyDir = policyDir;
         try {
-            Path model = copyClasspathResource("casbin/model.conf");
-            Path policy = copyClasspathResource("casbin/policy.csv");
-            this.enforcer = new Enforcer(model.toString(), policy.toString());
+            this.enforcer = loadEnforcer();
         } catch (IOException exception) {
             throw new IllegalStateException("Casbin resources could not be loaded", exception);
         }
+    }
+
+    private Enforcer loadEnforcer() throws IOException {
+        Path model = resolveResource("casbin/model.conf");
+        Path policy = resolveResource("casbin/policy.csv");
+        return new Enforcer(model.toString(), policy.toString());
+    }
+
+    private Path resolveResource(String name) throws IOException {
+        if (policyDir != null && !policyDir.isBlank()) {
+            Path external;
+            try {
+                external = Path.of(policyDir).resolve(Path.of(name).getFileName());
+            } catch (InvalidPathException exception) {
+                throw new IOException("Invalid Casbin policy directory", exception);
+            }
+            if (!Files.isRegularFile(external) || !Files.isReadable(external)) {
+                throw new IOException("Casbin resource is not readable: " + external);
+            }
+            return external;
+        }
+        return copyClasspathResource(name);
     }
 
     public boolean isAllowed(Set<String> roles, String obj, String act) {
         if (!ACTIONS.containsKey(obj) || !ACTIONS.get(obj).contains(act)) {
             return false;
         }
+        Enforcer currentEnforcer = enforcer;
         for (String role : roles) {
-            if (enforcer.enforce(role, obj, act)) {
+            if (currentEnforcer.enforce(role, obj, act)) {
                 return true;
             }
         }
@@ -63,6 +88,16 @@ public class PermissionService {
 
     public boolean isValidObjectAndAction(String obj, String act) {
         return ACTIONS.containsKey(obj) && ACTIONS.get(obj).contains(act);
+    }
+
+    /** 重新加载策略文件（外部路径直接加载，无需重启应用）。 */
+    public synchronized void reload() throws IOException {
+        this.enforcer = loadEnforcer();
+    }
+
+    /** 返回当前加载的策略行数，供 reload 接口回显。 */
+    public int getPolicySize() {
+        return enforcer.getPolicy().size();
     }
 
     private static Path copyClasspathResource(String path) throws IOException {
