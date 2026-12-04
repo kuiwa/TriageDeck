@@ -67,6 +67,6 @@ demo 需要 operator 和 viewer 都能查看审计日志，但只能拿到脱敏
 
 ## 提交记录
 
-- commit-id：`<待 Act 阶段填入>`
+- commit-id：`c3cdf1f7a213373c53d9a7a2f3e9102777255dba`
 - 提交信息：`T13(audit): 审计列表按 Casbin 动作脱敏，策略文件外部化并支持热加载`
 - 来源：`[ai-generated]`
