@@ -53,7 +53,7 @@
 2. 尚未验证：真实 Redis 上 Lua 代次脚本与事务提交后监听、Redis 故障/超时的端到端行为，以及相同数据集/请求分布下 DB QPS、端点 P95、命中率、内存、`evicted_keys` 与 OOM 的负载对比。需要在开启缓存前完成。
 3. Compose 默认仅暴露 `health,info`。在通过容量/淘汰验证并需查询时，可设置 `MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE=health,info,metrics`；metrics 路径要求 admin JWT。缓存 Observation 名为 `triagedeck.alert.cache`，可按 `cache.type=active_list`、`cache.result=hit` 过滤。
 4. 已验证：`MetricsSecurityTest` 覆盖匿名请求拒绝、非 admin 拒绝、admin 可以访问未标注 `@RequirePermission` 的 metrics handler；`./gradlew :security:test --tests 'com.triagedeck.security.config.MetricsSecurityTest'` 通过。
-5. 上线先保持缓存开关关闭。完成真实 Redis、容量及故障测试后再灰度开启；若 DB 负载无可测改善、陈旧超限或 Redis eviction/OOM 影响摄入，关闭开关回到 DB 读取；不得通过清库或更改数据结构回滚。
+5. 标准上线门槛仍是完成真实 Redis、容量/淘汰及故障测试后再灰度开启。2026-12-04，运维方明确授权对当前服务器暂时豁免该门槛；服务器 `.env` 已设 `APP_ALERT_CACHE_ENABLED=true`，但应用要等新 Compose 通过 `main` CD 部署后才会读取该变量。真实 Redis 与负载验证仍待完成；若 DB 负载无可测改善、陈旧超限或 Redis eviction/OOM 影响摄入，立即关闭开关回到 DB 读取；不得通过清库或更改数据结构回滚。
 
 ## 替代方案
 

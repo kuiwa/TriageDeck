@@ -64,6 +64,8 @@ Metrics 默认不通过 HTTP 暴露。需要查询时，在同一 `.env` 中配�
 MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE=health,info,metrics
 ```
 
+2026-12-04，运维方明确授权当前服务器在真实 Redis/负载验证完成前临时开启缓存。服务器 `.env` 已设置缓存与 metrics 开关；在包含本节 Compose 映射和 admin-only 安全规则的提交经 `main` CD 部署前，运行中的 app 尚不会读取这些设置。此例外不替代 ADR 中要求的后续 Redis 容量、淘汰及故障验证。
+
 重建 app 使环境变量生效：
 
 ```bash
