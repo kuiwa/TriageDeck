@@ -34,6 +34,7 @@ public class SecurityConfig {
                         session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(authorize -> authorize
                         .requestMatchers("/actuator/health").permitAll()
+                        .requestMatchers("/actuator/metrics", "/actuator/metrics/**").hasRole("admin")
                         // 前端静态资源与 SPA 入口（docs/02-design.md §3：静态资源不鉴权）
                         .requestMatchers("/", "/index.html", "/assets/**", "/favicon.ico", "/callback")
                         .permitAll()

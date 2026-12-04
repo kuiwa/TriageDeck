@@ -2,7 +2,7 @@
 
 - 状态：已决策并实施
 - 日期：2026-12-04
-- 影响：`alert` 模块活动告警列表与详情读取；后续实现可能涉及 `app/src/main/resources/application.yaml` 及 Compose Redis 配置
+- 影响：`alert` 模块活动告警列表与详情读取；Compose 缓存开关、Actuator metrics 暴露和 `security` 模块的访问控制
 
 ## 背景
 
@@ -35,7 +35,8 @@
 ### 实现
 
 - `alert`：`AlertReadCache` 在服务层缓存 `AlertSlice` / 活动 `AlertDetail`；列表仅缓存默认筛选、`size=20` 的前三页；缓存默认关闭，配置键 `app.alert.cache.enabled`，可通过环境变量 `APP_ALERT_CACHE_ENABLED=true` 开启。摄入/清除提交后通过事务事件更新代次；缓存 value 上限 256 KiB；缓存 read/write/invalidation 记录低基数 observation，错误时结构化记录并回源。
-- 配置/部署：没有修改 `application.yaml` 或 Compose Redis 淘汰配置；共享实例容量、淘汰与入口队列隔离仍须在启用前确认。
+- 配置/部署：Compose 显式传递 `APP_ALERT_CACHE_ENABLED`（默认 `false`）与 `MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE`（默认 `health,info`）；不修改 Redis 淘汰策略。共享实例容量、淘汰与入口队列隔离仍须在启用缓存前确认。
+- 安全：`/actuator/metrics` 及其子路径只允许 `ROLE_admin`；这些 handler 从 MVC 默认拒绝拦截器中精确豁免，仍受 Spring Security 的 admin 门禁保护。metrics endpoint 默认不暴露。
 - API/OpenAPI/前端：无预期契约变更；缓存命中与否对响应字段及权限校验不可见。
 
 ## 一致性与边界
@@ -50,8 +51,9 @@
 
 1. 已验证：`./gradlew :alert:test` 与 `./gradlew build` 通过。单测覆盖默认页命中/miss、过滤绕过、Redis 读取失败回源路径、代次变化时跳过旧回填及活动详情命中。
 2. 尚未验证：真实 Redis 上 Lua 代次脚本与事务提交后监听、Redis 故障/超时的端到端行为，以及相同数据集/请求分布下 DB QPS、端点 P95、命中率、内存、`evicted_keys` 与 OOM 的负载对比。需要在开启缓存前完成。
-3. 当前 Actuator Web 暴露范围仍是 `health,info`；Observation 已记录在 registry，但未通过 Web metrics endpoint 暴露。若要查询该指标，需单独评估端点暴露与授权后再配置。
-4. 上线先保持开关关闭。完成真实 Redis、容量及故障测试后再灰度开启；若 DB 负载无可测改善、陈旧超限或 Redis eviction/OOM 影响摄入，关闭开关回到 DB 读取；不得通过清库或更改数据结构回滚。
+3. Compose 默认仅暴露 `health,info`。在通过容量/淘汰验证并需查询时，可设置 `MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE=health,info,metrics`；metrics 路径要求 admin JWT。缓存 Observation 名为 `triagedeck.alert.cache`，可按 `cache.type=active_list`、`cache.result=hit` 过滤。
+4. 已验证：`MetricsSecurityTest` 覆盖匿名请求拒绝、非 admin 拒绝、admin 可以访问未标注 `@RequirePermission` 的 metrics handler；`./gradlew :security:test --tests 'com.triagedeck.security.config.MetricsSecurityTest'` 通过。
+5. 上线先保持缓存开关关闭。完成真实 Redis、容量及故障测试后再灰度开启；若 DB 负载无可测改善、陈旧超限或 Redis eviction/OOM 影响摄入，关闭开关回到 DB 读取；不得通过清库或更改数据结构回滚。
 
 ## 替代方案
 

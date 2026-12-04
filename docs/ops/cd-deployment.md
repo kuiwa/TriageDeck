@@ -50,6 +50,37 @@ docker compose -f compose.server.yml ps
 docker compose -f compose.server.yml logs -f app
 ```
 
+## 0.2 Redis 告警缓存与 metrics
+
+Compose 的缓存开关与 `APP_ALERT_INGRESS_MODE`（Kafka/Redis 摄入模式）相互独立。缓存默认关闭；按 [ADR-0015](../adr/0015-redis-alert-read-cache.md) 完成共享 Redis 容量、淘汰及故障验证后，才在服务器 `/opt/triagedeck/.env` 中显式设置：
+
+```dotenv
+APP_ALERT_CACHE_ENABLED=true
+```
+
+Metrics 默认不通过 HTTP 暴露。需要查询时，在同一 `.env` 中配置：
+
+```dotenv
+MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE=health,info,metrics
+```
+
+重建 app 使环境变量生效：
+
+```bash
+cd /opt/triagedeck
+docker compose -f compose.server.yml up -d app
+```
+
+`/actuator/metrics` 和所有子路径仅允许带 admin JWT 的请求；匿名请求返回 401，非 admin 返回 403。不要把 access token 写入 `.env`、命令历史或日志。查询活动列表缓存命中次数：
+
+```bash
+curl -fsS \
+  -H "Authorization: Bearer ${ADMIN_ACCESS_TOKEN:?set via an approved secure method}" \
+  'http://127.0.0.1:8080/actuator/metrics/triagedeck.alert.cache?tag=cache.type:active_list&tag=cache.result:hit'
+```
+
+响应 `measurements` 中的 `COUNT` 是匹配该 `cache.type` / `cache.result` 的观测次数。将 `cache.result:hit` 改为 `cache.result:miss` 可查询未命中；`cache.type:active_detail` 可查看活动详情。若缓存开关关闭，读请求会记录 `bypass`，不会产生缓存命中。
+
 ## 1. 部署链路
 
 ```text
