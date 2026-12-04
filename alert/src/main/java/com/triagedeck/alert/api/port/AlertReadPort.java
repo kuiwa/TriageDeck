@@ -2,6 +2,7 @@ package com.triagedeck.alert.api.port;
 
 import com.triagedeck.alert.api.AlertFilter;
 import com.triagedeck.alert.api.AlertPageView;
+import com.triagedeck.alert.api.AlertSeveritySummaryView;
 import com.triagedeck.alert.api.AlertView;
 import java.util.UUID;
 
@@ -27,4 +28,11 @@ public interface AlertReadPort {
      * @return AlertPageView with items and total
      */
     AlertPageView findAll(AlertFilter filter, int page, int size);
+
+    /**
+     * Aggregate active alert counts per severity level (read-only).
+     * All five {@link Severity} levels are always present (missing levels count as 0).
+     * @return summary with per-level counts and total
+     */
+    AlertSeveritySummaryView findSeveritySummary();
 }

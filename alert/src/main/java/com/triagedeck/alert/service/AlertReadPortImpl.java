@@ -2,17 +2,20 @@ package com.triagedeck.alert.service;
 
 import com.triagedeck.alert.api.AlertFilter;
 import com.triagedeck.alert.api.AlertPageView;
+import com.triagedeck.alert.api.AlertSeveritySummaryView;
 import com.triagedeck.alert.api.AlertView;
 import com.triagedeck.alert.api.port.AlertReadPort;
 import com.triagedeck.alert.domain.AlertQuery;
 import com.triagedeck.alert.domain.AlertSlice;
+import com.triagedeck.alert.domain.Severity;
 import com.triagedeck.alert.repo.AlertActiveRepository;
 
 import org.springframework.stereotype.Service;
 
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
-
 /**
  * {@link AlertReadPort} 的唯一实现：把只读查询映射到 alerts_active。
  * 仅暴露读能力，供 ai / audit 等模块使用。
@@ -40,6 +43,17 @@ public class AlertReadPortImpl implements AlertReadPort {
         AlertSlice slice = repository.findActive(toQuery(filter), safePage, safeSize);
         List<AlertView> items = slice.rows().stream().map(AlertView::from).toList();
         return new AlertPageView(items, slice.total(), safePage, safeSize);
+    }
+
+    @Override
+    public AlertSeveritySummaryView findSeveritySummary() {
+        Map<Severity, Long> counts = new EnumMap<>(Severity.class);
+        for (Severity s : Severity.values()) {
+            counts.put(s, 0L);
+        }
+        counts.putAll(repository.countBySeverity());
+        long total = counts.values().stream().mapToLong(Long::longValue).sum();
+        return new AlertSeveritySummaryView(Map.copyOf(counts), total);
     }
 
     private static AlertQuery toQuery(AlertFilter filter) {

@@ -30,6 +30,13 @@ export interface AlertPageView {
   size: number;
 }
 
+export interface AlertSeveritySummaryView {
+  /** 每个严重级别的活动告警数量，键见 SEVERITY_ORDER；缺省等级补 0 */
+  counts: Record<string, number>;
+  /** 各等级之和 */
+  total: number;
+}
+
 export interface WhoAmI {
   username: string;
   subject: string;

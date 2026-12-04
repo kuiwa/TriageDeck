@@ -11,7 +11,9 @@ import org.springframework.stereotype.Repository;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -51,6 +53,22 @@ public class AlertActiveRepository {
         List<AlertRow> rows = jdbc.query(FIND_BY_ID_SQL,
                 new MapSqlParameterSource("id", id), AlertActiveRepository::mapRow);
         return rows.stream().findFirst();
+    }
+
+    /** 按 severity 聚合活动告警数；缺省等级补 0。 */
+    public Map<Severity, Long> countBySeverity() {
+        List<Object[]> rows = jdbc.query(
+                "SELECT severity, COUNT(*) FROM alerts_active GROUP BY severity",
+                new MapSqlParameterSource(),
+                (rs, rowNum) -> new Object[]{Severity.valueOf(rs.getString("severity")), rs.getLong(2)});
+        Map<Severity, Long> result = new EnumMap<>(Severity.class);
+        for (Severity s : Severity.values()) {
+            result.put(s, 0L);
+        }
+        for (Object[] row : rows) {
+            result.put((Severity) row[0], (Long) row[1]);
+        }
+        return result;
     }
 
     private static String buildWhere(AlertQuery query, MapSqlParameterSource params) {

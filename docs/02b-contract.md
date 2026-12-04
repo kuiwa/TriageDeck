@@ -329,6 +329,9 @@
 **`PageView<T>`**
 `items[], total, page, size`
 
+**`AlertSeveritySummaryView`**（#13 返回）
+`counts{ CRITICAL, HIGH, MEDIUM, LOW, INFO → long }`，`total: long`（各等级之和）。五个等级恒全部返回，缺省等级补 `0`。
+
 ### #1 `GET /api/alerts/active`
 
 权限 `alert:read`。查询参数：
@@ -550,6 +553,21 @@
 
 返回 `200`：`{ "allowed": true, "roles": ["operator"], "obj": "alert", "act": "clear" }`
 错误：400（未知 obj/act）、401。
+
+### #13 `GET /api/alerts/severity-summary`（dashboard 汇总）
+
+权限 `alert:read`。无查询参数。
+
+返回 `200`：
+
+```json
+{
+  "counts": { "CRITICAL": 2, "HIGH": 5, "MEDIUM": 3, "LOW": 1, "INFO": 0 },
+  "total": 11
+}
+```
+
+字段：`counts` 五个等级恒全部返回，缺省等级补 `0`；`total` 为各等级之和。错误：400、401、403、500（公共错误码 §4）。
 
 ## 4. 错误码
 

@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { SEVERITY_ORDER, type Severity } from "../../../shared/severity";
-import { fetchAlerts } from "./useAlerts";
+import { fetchSeveritySummary } from "../../../shared/api/apiClient";
 
 export interface SeveritySummary {
   /** 每个严重级别的活动告警数量，键顺序见 SEVERITY_ORDER */
@@ -12,8 +12,9 @@ export interface SeveritySummary {
 /**
  * 当前活动告警按严重级别的数量（顶部实时看板）。
  *
- * 复用 `#1 GET /api/alerts/active`：按 `severity` 各查一次 `size=1`，只读 `total`；
- * 不新增接口、不改契约（见 docs/03-scope-v1.md US-B8）。
+ * 改为单端点 `GET /api/alerts/severity-summary`：一次 SQL GROUP BY 返回全部五个等级
+ * 的计数与总数，替代之前按等级并发查 5 次 `#1`。
+ * 返回的 `SeveritySummary` 形态与之前完全一致，`SeverityDashboard` 与 `App.tsx` 无需改动。
  * 轮询 10 秒，页面不可见时 TanStack Query 自动停止后台刷新。
  */
 export function useSeveritySummary(
@@ -23,9 +24,7 @@ export function useSeveritySummary(
   return useQuery({
     queryKey: ["alerts", "severity-summary"],
     queryFn: async (): Promise<SeveritySummary> => {
-      const pages = await Promise.all(
-        SEVERITY_ORDER.map((severity) => fetchAlerts(accessToken, { severity, size: 1 })),
-      );
+      const summary = await fetchSeveritySummary(accessToken);
 
       const counts: Record<Severity, number> = {
         CRITICAL: 0,
@@ -34,12 +33,11 @@ export function useSeveritySummary(
         LOW: 0,
         INFO: 0,
       };
-      SEVERITY_ORDER.forEach((severity, index) => {
-        counts[severity] = pages[index].total;
-      });
+      for (const severity of SEVERITY_ORDER) {
+        counts[severity] = summary.counts[severity] ?? 0;
+      }
 
-      const total = SEVERITY_ORDER.reduce((sum, severity) => sum + counts[severity], 0);
-      return { counts, total };
+      return { counts, total: summary.total };
     },
     enabled: !!accessToken && enabled,
     staleTime: 10_000,

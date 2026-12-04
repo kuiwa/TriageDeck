@@ -265,6 +265,21 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ApiError' }
 
+  /api/alerts/severity-summary:
+    get:
+      tags: [alert]
+      operationId: listSeveritySummary
+      summary: 告警严重度汇总（#13，权限 alert:read；一次返回全部等级计数与总数）
+      responses:
+        '200':
+          description: 按等级汇总的活动告警计数与总数
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AlertSeveritySummary' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
 components:
   securitySchemes:
     bearerAuth:
@@ -389,6 +404,24 @@ components:
             items:
               type: array
               items: { $ref: '#/components/schemas/AlertView' }
+
+    AlertSeveritySummary:
+      type: object
+      required: [counts, total]
+      properties:
+        counts:
+          type: object
+          required: [CRITICAL, HIGH, MEDIUM, LOW, INFO]
+          properties:
+            CRITICAL: { type: integer, minimum: 0 }
+            HIGH: { type: integer, minimum: 0 }
+            MEDIUM: { type: integer, minimum: 0 }
+            LOW: { type: integer, minimum: 0 }
+            INFO: { type: integer, minimum: 0 }
+        total:
+          type: integer
+          minimum: 0
+          description: 各等级计数之和
 
     AlertHistoryPage:
       allOf:
