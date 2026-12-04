@@ -1,4 +1,5 @@
-import { useEffect, useState, useQuery } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { SEVERITY_ORDER, type Severity } from "../../../shared/severity";
 import { fetchSeveritySummary } from "../../../shared/api/apiClient";
 
