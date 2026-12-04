@@ -1,6 +1,6 @@
 # ADR-0015 告警读取使用 Redis 短 TTL 读穿缓存
 
-- 状态：提案，待评审
+- 状态：已决策并实施
 - 日期：2026-12-04
 - 影响：`alert` 模块活动告警列表与详情读取；后续实现可能涉及 `app/src/main/resources/application.yaml` 及 Compose Redis 配置
 
@@ -34,7 +34,7 @@
 
 ### 后续实现（须另行确认实现计划后开展）
 
-- `alert`：在读取服务层接入可开关的缓存；活动列表缓存完整 `AlertPageView`；活动详情缓存完整 `AlertDetailView`；在摄入/清除事务提交后失效；限制缓存 key/value 数量与序列化大小；缓存操作失败时回源并记录指标。
+- `alert`：在读取服务层接入可开关的缓存；活动列表缓存完整 `AlertSlice` 并由只读端口还原为 `AlertPageView`；活动详情缓存完整 `AlertDetail`，API 层再映射为 `AlertDetailView`；在摄入/清除事务提交后失效；限制缓存 value 大小；缓存操作失败时回源并记录低基数 observation。
 - 配置/部署：按共享 Redis 容量评估结果决定是否增加缓存专用 Redis 实例；不覆盖现有 Redis 摄入配置，不修改外部接口或数据库结构。
 - API/OpenAPI/前端：无预期契约变更；缓存命中与否对响应字段及权限校验不可见。
 
@@ -72,5 +72,5 @@
 
 ## 提交记录
 
-- ADR 提案提交：待提交后补充 commit-id 与提交信息。
-- 缓存实现提交：待后续实现任务完成后补充 commit-id 与提交信息。
+- ADR 提案提交：`52379d3f40f4c1f4beb1281376bcb5421268dd36` — `docs(adr): 新增 Redis 告警缓存提案 [ai-assisted]`
+- 缓存实现提交：`4d5d48057521fdcd947b91eddfbe2d71e230217d` — `feat(alert): 增加活动告警读穿缓存 [ai-assisted]`
