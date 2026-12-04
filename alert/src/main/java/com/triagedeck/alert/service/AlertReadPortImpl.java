@@ -26,9 +26,11 @@ public class AlertReadPortImpl implements AlertReadPort {
     private static final int MAX_PAGE_SIZE = 100;
 
     private final AlertActiveRepository repository;
+    private final AlertReadCache readCache;
 
-    public AlertReadPortImpl(AlertActiveRepository repository) {
+    public AlertReadPortImpl(AlertActiveRepository repository, AlertReadCache readCache) {
         this.repository = repository;
+        this.readCache = readCache;
     }
 
     @Override
@@ -40,9 +42,20 @@ public class AlertReadPortImpl implements AlertReadPort {
     public AlertPageView findAll(AlertFilter filter, int page, int size) {
         int safePage = Math.max(page, 0);
         int safeSize = Math.min(Math.max(size, 1), MAX_PAGE_SIZE);
-        AlertSlice slice = repository.findActive(toQuery(filter), safePage, safeSize);
+        AlertQuery query = toQuery(filter);
+        AlertReadCache.PageLookup cacheLookup =
+                readCache.lookupActivePage(query, safePage, safeSize);
+        if (cacheLookup.cached().isPresent()) {
+            AlertSlice slice = cacheLookup.cached().get();
+            List<AlertView> cachedItems = slice.rows().stream().map(AlertView::from).toList();
+            return new AlertPageView(cachedItems, slice.total(), safePage, safeSize);
+        }
+
+        AlertSlice slice = repository.findActive(query, safePage, safeSize);
         List<AlertView> items = slice.rows().stream().map(AlertView::from).toList();
-        return new AlertPageView(items, slice.total(), safePage, safeSize);
+        AlertPageView result = new AlertPageView(items, slice.total(), safePage, safeSize);
+        readCache.cacheActivePage(cacheLookup, query, safePage, safeSize, slice);
+        return result;
     }
 
     @Override

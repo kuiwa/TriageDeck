@@ -43,19 +43,28 @@ public class AlertDetailService {
     private final NamedParameterJdbcTemplate jdbc;
     private final AlertEventRepository eventRepository;
     private final ObjectMapper objectMapper;
+    private final AlertReadCache readCache;
 
     public AlertDetailService(NamedParameterJdbcTemplate jdbc,
                               AlertEventRepository eventRepository,
-                              ObjectMapper objectMapper) {
+                              ObjectMapper objectMapper,
+                              AlertReadCache readCache) {
         this.jdbc = jdbc;
         this.eventRepository = eventRepository;
         this.objectMapper = objectMapper;
+        this.readCache = readCache;
     }
 
     @Transactional(readOnly = true)
     public Optional<AlertDetail> findDetail(UUID id) {
+        AlertReadCache.DetailLookup cacheLookup = readCache.lookupActiveDetail(id);
+        if (cacheLookup.cached().isPresent()) {
+            return cacheLookup.cached();
+        }
+
         Optional<AlertDetail> active = findBySql(FIND_ACTIVE_SQL, id, "ACTIVE", false);
         if (active.isPresent()) {
+            readCache.cacheActiveDetail(id, cacheLookup, active.get());
             return active;
         }
         return findBySql(FIND_HISTORY_SQL, id, "CLEARED", true);
