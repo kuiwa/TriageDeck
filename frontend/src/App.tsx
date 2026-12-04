@@ -163,7 +163,7 @@ export function App() {
     Boolean(user?.access_token)
   );
 
-  // 顶部实时分布看板：复用 #1，按级别各取一次 size=1 的 total（不改接口契约）
+  // 顶部实时分布看板：单端点 #13 返回全部等级计数与总数（替代按级别并发查 5 次 #1）
   const severitySummary = useSeveritySummary(
     user?.access_token ?? null,
     Boolean(user?.access_token),

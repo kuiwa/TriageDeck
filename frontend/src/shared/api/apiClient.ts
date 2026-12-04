@@ -1,6 +1,7 @@
 import type {
   AiQueryResponse,
   AlertDetailView,
+  AlertSeveritySummaryView,
   AuditEventPage,
   AuditQueryParams,
   BriefingDonePayload,
@@ -45,6 +46,17 @@ export async function getAlertDetail(
     throw new Error("FETCH_ALERT_DETAIL_FAILED");
   }
   return response.json() as Promise<AlertDetailView>;
+}
+
+export async function fetchSeveritySummary(
+  accessToken: string | null
+): Promise<AlertSeveritySummaryView> {
+  const response = await fetch(`/api/alerts/severity-summary`, {
+    headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {}
+  });
+  if (response.status === 401) throw new Error("UNAUTHORIZED");
+  if (!response.ok) throw new Error("FETCH_SEVERITY_SUMMARY_FAILED");
+  return response.json() as Promise<AlertSeveritySummaryView>;
 }
 
 export async function getAuditEvents(
