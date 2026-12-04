@@ -6,6 +6,7 @@ import com.triagedeck.platform.audit.Auditable;
 import com.triagedeck.platform.event.AlertClearedMessage;
 import com.triagedeck.platform.event.DomainEventBus;
 import com.triagedeck.platform.security.SecurityContext;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import java.util.Optional;
@@ -17,14 +18,17 @@ public class AlertClearService {
     private final AlertHistoryRepository historyRepo;
     private final SecurityContext securityContext;
     private final DomainEventBus domainEventBus;
+    private final ApplicationEventPublisher eventPublisher;
 
     public AlertClearService(
             AlertHistoryRepository historyRepo,
             SecurityContext securityContext,
-            DomainEventBus domainEventBus) {
+            DomainEventBus domainEventBus,
+            ApplicationEventPublisher eventPublisher) {
         this.historyRepo = historyRepo;
         this.securityContext = securityContext;
         this.domainEventBus = domainEventBus;
+        this.eventPublisher = eventPublisher;
     }
 
     @Transactional
@@ -42,6 +46,7 @@ public class AlertClearService {
         }
 
         ClearedAlert cleared = moved.get();
+        eventPublisher.publishEvent(new AlertCacheInvalidationEvent(cleared.id()));
         // 只有主事务提交后才发（02-design §5.3）；回滚则一条都不发
         domainEventBus.publishAfterCommit(new AlertClearedMessage(
                 cleared.id(),

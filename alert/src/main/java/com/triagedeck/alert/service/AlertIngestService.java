@@ -14,6 +14,7 @@ import com.triagedeck.alert.domain.Fingerprint;
 import com.triagedeck.alert.domain.Ingress;
 import com.triagedeck.alert.repo.AlertIngestRepository;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -24,9 +25,11 @@ public class AlertIngestService {
     private static final Duration MAX_FUTURE_SKEW = Duration.ofMinutes(5);
 
     private final AlertIngestRepository repository;
+    private final ApplicationEventPublisher eventPublisher;
 
-    public AlertIngestService(AlertIngestRepository repository) {
+    public AlertIngestService(AlertIngestRepository repository, ApplicationEventPublisher eventPublisher) {
         this.repository = repository;
+        this.eventPublisher = eventPublisher;
     }
 
     @Transactional
@@ -36,13 +39,15 @@ public class AlertIngestService {
         String payloadJson = payload == null ? "{}" : payload.toString();
         UUID alertId = UUID.randomUUID();
         UUID eventId = UUID.randomUUID();
-        return repository.upsertAndRecord(
+        AlertIngestResult result = repository.upsertAndRecord(
                 normalized,
                 Fingerprint.of(normalized),
                 ingress,
                 alertId,
                 eventId,
                 payloadJson);
+        eventPublisher.publishEvent(new AlertCacheInvalidationEvent(result.id()));
+        return result;
     }
 
     private static AlertIngestCommand validateAndNormalize(AlertIngestCommand command) {
