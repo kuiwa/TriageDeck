@@ -10,9 +10,9 @@
 
 仓库已有 Spring Data Redis 依赖、Compose Redis 服务和 `StringRedisTemplate`。Redis 现已用于可选的告警摄入队列（`alert:ingested`）及去重键（`alert:ingest:seen:*`），不能假设它是只存缓存的实例。
 
-`docs/plan/Redis_alert.md` 中的 `alarmId`、`tenantId`、`projectId`、`triggerTime`、活动状态字段及按租户维护的索引不符合本仓库契约：本项目使用 UUID `id`，活动/历史分别存于 `alerts_active` / `alerts_history`，状态由所在表表达。原草案保留不改，本 ADR 作为贴合当前代码与契约的新提案。
+`docs/plan/Redis_alert.md` 中的 `alarmId`、`tenantId`、`projectId`、`triggerTime`、活动状态字段及按租户维护的索引不符合本仓库契约：本项目使用 UUID `id`，活动/历史分别存于 `alerts_active` / `alerts_history`，状态由所在表表达。原草案保留不改，本 ADR 记录贴合当前代码与契约的决策。
 
-## 决策（提案）
+## 决策
 
 1. **首期只做活动告警的读穿缓存**：仅缓存活动列表的明确白名单查询和活动单条详情。历史列表、历史详情、审计时间线及 `/api/alerts/severity-summary` 首期仍查询数据库；汇总端点已由单条 `GROUP BY severity` 查询，不先引入缓存。
 2. **数据库仍是唯一权威数据源**：缓存 miss、缓存不可用、反序列化失败或缓存写入失败时，读取必须回源数据库并返回数据库结果。Redis 不可用不能导致告警读取接口失败。
@@ -32,10 +32,10 @@
 - 更新 `docs/00-index.md` 的 ADR 索引。
 - 不修改原始草案 `docs/plan/Redis_alert.md`。
 
-### 后续实现（须另行确认实现计划后开展）
+### 实现
 
-- `alert`：在读取服务层接入可开关的缓存；活动列表缓存完整 `AlertSlice` 并由只读端口还原为 `AlertPageView`；活动详情缓存完整 `AlertDetail`，API 层再映射为 `AlertDetailView`；在摄入/清除事务提交后失效；限制缓存 value 大小；缓存操作失败时回源并记录低基数 observation。
-- 配置/部署：按共享 Redis 容量评估结果决定是否增加缓存专用 Redis 实例；不覆盖现有 Redis 摄入配置，不修改外部接口或数据库结构。
+- `alert`：`AlertReadCache` 在服务层缓存 `AlertSlice` / 活动 `AlertDetail`；列表仅缓存默认筛选、`size=20` 的前三页；缓存默认关闭，配置键 `app.alert.cache.enabled`，可通过环境变量 `APP_ALERT_CACHE_ENABLED=true` 开启。摄入/清除提交后通过事务事件更新代次；缓存 value 上限 256 KiB；缓存 read/write/invalidation 记录低基数 observation，错误时结构化记录并回源。
+- 配置/部署：没有修改 `application.yaml` 或 Compose Redis 淘汰配置；共享实例容量、淘汰与入口队列隔离仍须在启用前确认。
 - API/OpenAPI/前端：无预期契约变更；缓存命中与否对响应字段及权限校验不可见。
 
 ## 一致性与边界
@@ -46,14 +46,12 @@
 - 缓存只保存已经经过现有权限校验的读取结果；不得把缓存读放到授权之前，也不得改变 AI 的只读边界。
 - 不采用“缓存 miss 时本地锁合并回源”；偶发并发 miss 允许重复执行只读 SQL，避免引入应用锁。
 
-## 验收与测试计划（后续实现）
+## 验收与测试
 
-1. 以相同数据集和请求分布记录启用前后的活动查询 DB QPS、端点 P95、Redis 命中率、Redis 内存、`evicted_keys` 与 OOM；先确认负载下的缓存命中确实减少重复数据库读取，再决定是否默认启用。
-2. 验证默认列表缓存命中保持分页总数、排序及字段完全一致；超出白名单的筛选、深页、历史查询均回源数据库。
-3. 验证摄入提交后列表代次变化且对应详情代次递增；并发旧详情回填不会污染新代次。清除提交后活动详情不再返回 ACTIVE，历史详情仍从数据库读取；事务回滚不失效为已清除结果。
-4. 验证 Redis 不可用、超时、缓存序列化错误和缓存写失败时，接口仍返回数据库结果；缓存关闭时结果与现有路径一致。
-5. 用现有 `:alert:test` 与项目已有的 Compose Redis 做验证，不增加未授权的 Redis 测试依赖。集成场景覆盖缓存读写/失效和共享 Redis 摄入队列继续可用。
-6. 上线先保持开关关闭；完成容量与故障测试后灰度打开。若 DB 负载无可测改善、陈旧超限或 Redis eviction/OOM 影响摄入，关闭开关回到 DB 读取；不得通过清库或更改数据结构回滚。
+1. 已验证：`./gradlew :alert:test` 与 `./gradlew build` 通过。单测覆盖默认页命中/miss、过滤绕过、Redis 读取失败回源路径、代次变化时跳过旧回填及活动详情命中。
+2. 尚未验证：真实 Redis 上 Lua 代次脚本与事务提交后监听、Redis 故障/超时的端到端行为，以及相同数据集/请求分布下 DB QPS、端点 P95、命中率、内存、`evicted_keys` 与 OOM 的负载对比。需要在开启缓存前完成。
+3. 当前 Actuator Web 暴露范围仍是 `health,info`；Observation 已记录在 registry，但未通过 Web metrics endpoint 暴露。若要查询该指标，需单独评估端点暴露与授权后再配置。
+4. 上线先保持开关关闭。完成真实 Redis、容量及故障测试后再灰度开启；若 DB 负载无可测改善、陈旧超限或 Redis eviction/OOM 影响摄入，关闭开关回到 DB 读取；不得通过清库或更改数据结构回滚。
 
 ## 替代方案
 
