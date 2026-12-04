@@ -53,14 +53,16 @@ docker compose -f compose.server.yml logs -f app
 
 ```text
 push / merge to main
-  → CI(test) success
+  → CI(frontend build + test) success
   → CD(workflow_run)
-      → publish：构建镜像并推送 ghcr.io/kuiwa/triagedeck:<commit-sha> 与 :latest
+      → publish：Dockerfile 构建前端并打入应用镜像，再推送 ghcr.io/kuiwa/triagedeck:<commit-sha> 与 :latest
       → deploy ：Actions runner 通过 SSH（BatchMode + 固定 host key）
                  上传 docker-compose.yml、compose.server.yml、
                       scripts/deploy-server.sh 到 /tmp/triagedeck-deploy-<sha>
                  执行 deploy-server.sh <sha> <stage_dir>
 ```
+
+PR（目标为 `main`）仍运行现有 Compose 校验和后端测试，但跳过前端构建；任何 push 到 `main`（包括 PR 合并和直接 push）都会在 CI 中运行 `npm ci` 和 `npm run build`。发布镜像构建时也会从同一提交的 `frontend/` 源码重新生成前端静态资源并打入 Boot JAR；构建产物不需要提交到仓库。
 
 `deploy-server.sh` 的动作顺序：
 

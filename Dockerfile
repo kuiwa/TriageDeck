@@ -1,4 +1,11 @@
 # syntax=docker/dockerfile:1
+FROM node:22-alpine AS frontend
+WORKDIR /frontend
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci
+COPY frontend/ ./
+RUN npm run build
+
 FROM gradle:8.14.1-jdk21 AS build
 WORKDIR /home/gradle/src
 COPY --chown=gradle:gradle gradle gradle
@@ -12,6 +19,8 @@ COPY --chown=gradle:gradle ai ai
 COPY --chown=gradle:gradle notify notify
 COPY --chown=gradle:gradle app app
 COPY --chown=gradle:gradle tools tools
+RUN rm -rf app/src/main/resources/static && mkdir -p app/src/main/resources/static
+COPY --from=frontend /frontend/dist/ app/src/main/resources/static/
 RUN --mount=type=cache,target=/home/gradle/.gradle gradle :app:bootJar --no-daemon
 
 FROM eclipse-temurin:21-jre
