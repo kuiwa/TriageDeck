@@ -74,3 +74,4 @@
 
 - ADR 提案提交：`52379d3f40f4c1f4beb1281376bcb5421268dd36` — `docs(adr): 新增 Redis 告警缓存提案 [ai-assisted]`
 - 缓存实现提交：`4d5d48057521fdcd947b91eddfbe2d71e230217d` — `feat(alert): 增加活动告警读穿缓存 [ai-assisted]`
+- Compose 开关与 metrics 安全提交：`ccfb97d06ed382d09c59af687a479609c76be113` — `chore(compose): 配置告警缓存与 metrics 访问 [ai-assisted]`
