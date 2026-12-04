@@ -15,6 +15,7 @@ security:
 tags:
   - name: alert
   - name: audit
+  - name: casbin
   - name: ai
   - name: auth
 
@@ -177,6 +178,25 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ApiError' }
 
+  /api/admin/casbin/reload:
+    post:
+      tags: [casbin]
+      operationId: reloadCasbinPolicy
+      summary: 热加载外部 Casbin 策略（权限 casbin:reload，仅 admin）
+      responses:
+        '200':
+          description: 策略加载成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CasbinReloadResult' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '500':
+          description: Casbin 策略加载失败
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiError' }
+
   /api/ai/briefing/{id}:
     post:
       tags: [ai]
@@ -249,8 +269,8 @@ paths:
       operationId: checkPermission
       summary: 权限判定调试端点（#12，仅非 prod；权限 _perm:check）
       parameters:
-        - { name: obj, in: query, required: true, schema: { type: string, enum: [alert, audit, ai, whoami, _perm] } }
-        - { name: act, in: query, required: true, schema: { type: string, enum: [read, ingest, clear, export, briefing, query, digest, check] } }
+        - { name: obj, in: query, required: true, schema: { type: string, enum: [alert, audit, casbin, ai, whoami, _perm] } }
+        - { name: act, in: query, required: true, schema: { type: string, enum: [read, read_raw, read_masked, ingest, clear, export, reload, briefing, query, digest, check] } }
       responses:
         '200':
           content:
@@ -556,6 +576,13 @@ components:
             eventsCollected: { type: boolean }
             eventsDisabled: { type: boolean }
             collectorLastRunAt: { type: [string, 'null'], format: date-time }
+
+    CasbinReloadResult:
+      type: object
+      required: [reloaded, policySize]
+      properties:
+        reloaded: { type: boolean }
+        policySize: { type: integer, minimum: 0 }
 
     AiQueryRequest:
       type: object

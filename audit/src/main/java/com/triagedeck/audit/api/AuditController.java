@@ -1,15 +1,20 @@
 package com.triagedeck.audit.api;
 
 import com.triagedeck.audit.domain.AuditEventRow;
+import com.triagedeck.audit.service.AuditMaskingService;
 import com.triagedeck.audit.service.AuditQueryService;
 import com.triagedeck.audit.service.CollectorState;
 import com.triagedeck.platform.error.ApiError;
 import com.triagedeck.platform.security.RequirePermission;
 import com.triagedeck.platform.trace.TraceIds;
+import com.triagedeck.security.auth.CurrentActor;
+import com.triagedeck.security.auth.PermissionService;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.io.PrintWriter;
@@ -29,21 +34,28 @@ public class AuditController {
     private final AuditQueryService auditQueryService;
     private final CollectorState collectorState;
     private final TraceIds traceIds;
+    private final PermissionService permissionService;
+    private final AuditMaskingService auditMaskingService;
 
     public AuditController(AuditQueryService auditQueryService,
                            CollectorState collectorState,
-                           TraceIds traceIds) {
+                           TraceIds traceIds,
+                           PermissionService permissionService,
+                           AuditMaskingService auditMaskingService) {
         this.auditQueryService = auditQueryService;
         this.collectorState = collectorState;
         this.traceIds = traceIds;
+        this.permissionService = permissionService;
+        this.auditMaskingService = auditMaskingService;
     }
 
     @GetMapping("/events")
     @RequirePermission(obj = "audit", act = "read")
     public ResponseEntity<Object> listEvents(
+            @AuthenticationPrincipal CurrentActor actor,
             @RequestParam("from") String from,
             @RequestParam(value = "to", required = false) String toStr,
-            @RequestParam(value = "actor", required = false) String actor,
+            @RequestParam(value = "actor", required = false) String actorParam,
             @RequestParam(value = "action", required = false) List<String> actions,
             @RequestParam(value = "outcome", required = false) List<String> outcomes,
             @RequestParam(value = "page", defaultValue = "0") int page,
@@ -58,31 +70,23 @@ public class AuditController {
             return validationError("时间格式不合法，应为 ISO-8601（如 2026-11-21T05:54:00Z）");
         }
 
-        AuditQueryService.AuditEventPage data =
-                auditQueryService.list(fromInstant, to, actor, actions, outcomes, page, size);
+        Set<String> roles = actor != null ? Set.copyOf(actor.roles()) : Set.of();
+        boolean raw = permissionService.isAllowed(roles, "audit", "read_raw");
+        boolean masked = permissionService.isAllowed(roles, "audit", "read_masked");
+        if (!raw && !masked) {
+            throw new AccessDeniedException("No read_raw or read_masked permission for audit");
+        }
 
-        List<Map<String, Object>> sanitizedItems = data.rows().stream()
-                .map(e -> {
-                    Map<String, Object> detail = sanitize(e.detail());
-                    Map<String, Object> item = new LinkedHashMap<>();
-                    item.put("id", e.id());
-                    item.put("occurredAt", e.occurredAt().toString());
-                    item.put("actor", e.actor());
-                    item.put("actorType", e.actorType());
-                    item.put("action", e.action());
-                    item.put("targetType", e.targetType());
-                    item.put("targetId", e.targetId());
-                    item.put("outcome", e.outcome());
-                    item.put("source", e.source());
-                    item.put("clientNet", e.clientNet());
-                    item.put("traceId", e.traceId());
-                    item.put("detail", detail);
-                    return item;
-                })
+        AuditQueryService.AuditEventPage data =
+                auditQueryService.list(fromInstant, to, actorParam, actions, outcomes, page, size);
+
+        List<AuditEventRow> rows = raw ? data.rows() : auditMaskingService.mask(data.rows());
+        List<AuditEventView> items = rows.stream()
+                .map(AuditEventView::from)
                 .collect(Collectors.toList());
 
         Map<String, Object> response = new LinkedHashMap<>();
-        response.put("items", sanitizedItems);
+        response.put("items", items);
         response.put("total", data.total());
         response.put("page", page);
         response.put("size", size);

@@ -17,4 +17,8 @@ p, viewer, alert, read
 p, viewer, audit, read
 p, viewer, whoami, read
 p, service, alert, ingest
+p, admin, audit, read_raw
+p, operator, audit, read_masked
+p, viewer, audit, read_masked
+p, admin, casbin, reload
 

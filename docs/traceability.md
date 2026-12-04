@@ -22,8 +22,8 @@
 | C1 | 登录登出记录 | 本期 | §6.4 §7.3 | `lld/03 §4.3 §5` | #6 | `audit_event` `keycloak_cursor` | `KeycloakCollectIT` / T09 |
 | C2 | 清除留痕 | 本期 | §6.1 §6.2 §6.3 | `lld/03 §4.1 §7` | #4 #6 | `audit_event` | `AuditWriteIT` / T06 T08 |
 | C3 | 越权留痕 | 本期 | §6.1 | `lld/03 §4.2`、`lld/01 §4.2` | #4 #6 | `audit_event` | `AccessDeniedAuditIT` / T08 |
-| C4 | 统一时间线 + 导出 | 本期 | §6.1 §3(#6 #7) | `lld/03 §3.2 §3.3 §5` | #6 #7 | `audit_event` | `AuditQueryIT` `AuditExportIT` / T08 T09 |
-| C5 | 脱敏 | 本期 | §6（I-C2） | `lld/03 §7`、契约 §6.1 §6.2 | #6 #7 | `audit_event` | `AuditDetailSanitizerTest` `IpMaskerTest` / T08 |
+| C4 | 统一时间线 + 导出 | 本期 | §6.1 §3(#6 #7) | `lld/03 §3.2 §3.3 §5` | #6 #7 | `audit_event` | `AuditQueryIT` `AuditExportIT` `AuditControllerTest` / T08 T09 T13(audit) |
+| C5 | 脱敏 | 本期 | §6（I-C2） | `lld/03 §7`、契约 §6.1 §6.2 | #6 #7 | `audit_event` | `AuditDetailSanitizerTest` `IpMaskerTest` `AuditMaskingServiceTest` / T08 T13(audit) |
 | C6 | 完整性校验（可选） | 二期 | — | — | — | `audit_event`（预留 `prev_hash/hash`） | 二期（ADR-0009） |
 | D1 | 告警简报 | 本期 | §8 §3(#8) | `lld/04 §4.1 §9` | #8 | `alert_event`（证据） | `BriefingIT` / T11 |
 | D2 | 自然语言查询 | 本期 | §8 §3(#9) | `lld/04 §4.3 §9` | #9 | 经 `AlertReadPort` | `AiQueryIT` / T12 |
