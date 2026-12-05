@@ -17,7 +17,7 @@
 | B4 | 告警详情 | 本期 | §3(#3) §2.4 | `lld/02 §3.3 §5` | #3 | `alert_event` | `AlertDetailIT` / T05 |
 | B5 | 清除移入历史 | 本期 | §2.6 §3(#4) | `lld/02 §3.2 §4.3` | #4 | `alerts_active` `alerts_history` | `ClearIT` / T06 |
 | B6 | 历史查询 | 本期 | §3(#2) §2.2 | `lld/02 §3.3 §5` | #2 | `alerts_history` | `HistoryIT` / T07 |
-| | B7 | 自动清除（可选） | 本期（天气自动恢复受限例外） | §2.6（`clear_mode`）、ADR-0016 | `lld/02 §1` | — | `alerts_history.clear_mode` | `WeatherClearIT`（计划） / ADR-0016 |
+| | B7 | 自动清除（可选） | 本期（天气自动恢复受限例外） | §2.6（`clear_mode`）、ADR-0016 | `lld/02 §1` | — | `alerts_history.clear_mode` | `WeatherKafkaConsumerServiceTest` / ADR-0016 |
 | B8 | 级别分布看板 | 本期 | §3(#1) §2.1 | `lld/02 §3.3` | #1 | `alerts_active` | `SeverityDashboard`（前端，复用 #1） / 增量 |
 | C1 | 登录登出记录 | 本期 | §6.4 §7.3 | `lld/03 §4.3 §5` | #6 | `audit_event` `keycloak_cursor` | `KeycloakCollectIT` / T09 |
 | C2 | 清除留痕 | 本期 | §6.1 §6.2 §6.3 | `lld/03 §4.1 §7` | #4 #6 | `audit_event` | `AuditWriteIT` / T06 T08 |

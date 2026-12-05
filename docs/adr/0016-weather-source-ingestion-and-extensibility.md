@@ -197,3 +197,5 @@ GitHub Actions 外部天气采集不在本 ADR 范围内。
 
 - 提案文档：本次仅供 review，尚无实现提交。
 - ADR 获批后的代码提交、迁移和验收记录应在实现完成后追加；不在本轮预填 commit-id。
+- 阶段0契约与迁移：e99a9e1 weather(alert): 阶段0 契约与迁移（天气观测表+观测envelope+配置+B7天气例外）[ai-assisted]
+- 阶段1实现：cde2d9a weather(alert): 阶段1 天气采集运行时与观测消费（自动恢复）[ai-assisted]
