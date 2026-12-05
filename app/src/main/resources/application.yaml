@@ -55,10 +55,12 @@ app:
     topics:
       ingested: alert.ingested
       cleared: alert.cleared
+      weather-observation: weather.observation
     consumer:
       group:
         ingest: triagedeck-alert-ingest
         notify: triagedeck-notify
+        weather: triagedeck-weather-ingest
   keycloak:
     admin:
       base-url: ${KC_ADMIN_BASE_URL:http://localhost:8081}
@@ -85,6 +87,13 @@ app:
     redis:
       list-key: alert:ingested
       dedupe-ttl: 300000
+  weather:
+    enabled: ${WEATHER_ENABLED:false}
+    locations: ${WEATHER_LOCATIONS:chengdu,beijing}
+    poll-interval: ${WEATHER_POLL_INTERVAL:300s}
+    request-timeout: ${WEATHER_REQUEST_TIMEOUT:10s}
+    max-retries: ${WEATHER_MAX_RETRIES:2}
+    collection-retention-days: ${WEATHER_COLLECTION_RETENTION_DAYS:7}
 
 logging:
   level:

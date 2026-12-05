@@ -29,7 +29,7 @@ public class AlertHistoryRepository {
               select a.id, a.fingerprint, a.source, a.type, a.resource_id, a.event_code, a.severity,
                      a.message, a.first_seen_at, a.last_seen_at, a.occurrence_count,
                      a.latest_payload, a.latest_event_id, a.created_at, a.updated_at,
-                     now(), :clearedBy, :clearedReason, 'MANUAL'
+                     now(), :clearedBy, :clearedReason, :clearMode
               from alerts_active a
               where a.id = :id
               on conflict (id) do nothing
@@ -75,11 +75,12 @@ public class AlertHistoryRepository {
      * Returns the moved row's snapshot when a row was moved; empty when nothing moved
      * (id absent from active or already present in history).
      */
-    public Optional<ClearedAlert> clear(UUID id, String actor, String reason) {
+    public Optional<ClearedAlert> clear(UUID id, String actor, String reason, String clearMode) {
         MapSqlParameterSource params = new MapSqlParameterSource()
                 .addValue("id", id)
                 .addValue("clearedBy", actor != null && !actor.isBlank() ? actor : "SYSTEM")
-                .addValue("clearedReason", reason);
+                .addValue("clearedReason", reason)
+                .addValue("clearMode", clearMode);
 
         List<ClearedAlert> moved = jdbc.query(CLEAR_SQL, params,
                 (rs, rowNum) -> new ClearedAlert(

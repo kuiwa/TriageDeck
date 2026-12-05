@@ -55,6 +55,15 @@ public class AlertActiveRepository {
         return rows.stream().findFirst();
     }
 
+    /** 按 fingerprint 查找活动告警（供天气自动恢复判断）。 */
+    public Optional<AlertRow> findByFingerprint(String fingerprint) {
+        List<AlertRow> rows = jdbc.query(
+                "SELECT id, severity, source, type, resource_id, event_code, message, first_seen_at, last_seen_at, occurrence_count, fingerprint "
+                        + "FROM alerts_active WHERE fingerprint = :fp",
+                new MapSqlParameterSource("fp", fingerprint), AlertActiveRepository::mapRow);
+        return rows.stream().findFirst();
+    }
+
     /** 按 severity 聚合活动告警数；缺省等级补 0。 */
     public Map<Severity, Long> countBySeverity() {
         List<Object[]> rows = jdbc.query(
