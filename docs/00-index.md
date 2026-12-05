@@ -23,7 +23,7 @@
 | 11 | `docs/db/schema-v1.md` | 人读版 ER、索引、不变量（SQL 只有一份，在 `app/src/main/resources/db/migration/`） | v0.9 待评审 | 后端/DBA |
 | 12 | `docs/api/openapi.yaml` | 接口契约机器可读版；前端类型由它生成 | v0.9 待评审 | 前端/后端 |
 | 13 | `docs/ai-tasks.md` | 施工任务 T01…T13（白名单、验收、禁止项） | v1.1 已按本套文档校准 | 模型 |
-| 14 | `docs/adr/` | 决策记录（0001…0015） | v1.0 待评审 | 全体 |
+| 14 | `docs/adr/` | 决策记录（0001…0016，0016 待评审） | v1.0 待评审 | 全体 |
 | 15 | `docs/traceability.md` | 追溯矩阵（US → 章节 → 端点 → 表 → 测试 → T → 状态） | 已填充（T13 更新测试列） | 全体 |
 | 16 | `docs/ai-log/Txx.md` | 每个任务的输入/返工/人工改动三行记录 | 随任务产生 | 全体 |
 | 17 | `docs/session-sync-recovery.md` | Copilot Chat 本地会话存储与 Rebuild 后恢复排查记录（非持久性保证） | 运维记录 | 开发者 |
