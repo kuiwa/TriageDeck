@@ -18,7 +18,7 @@
 - 审计行的写入与切面（在 `audit`）；本模块只加 `@Auditable` 注解。
 - Kafka 连接、幂等台账、DLT 配置（在 `platform`），本模块只写监听器并复用幂等包装。
 - 任何导出（CSV 只在审计 `#7`）。
-- 自动清除（US-B7，二期）。
+- 自动清除：US-B7 二期保留（定时扫描超时活动告警 → 系统清除）；**天气自动恢复按 ADR-0016 实施，仅对 `source=OPEN_METEO`、`type=WEATHER` 的自动告警启用系统清除（`clear_mode=SYSTEM`），不改人工清除行为。**
 
 **依赖**：`alert → platform, security`。**不得** import `audit/ai/notify`。
 

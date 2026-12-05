@@ -37,3 +37,19 @@
 
 - 做 US-B7：需 +2h 起（调度 + 审计语义 + 测试），收益有限。
 - 做 US-C6：需串行化写入，会拖慢审计写入路径。
+
+## 范围例外：天气自动恢复（经 ADR-0016 获批）
+
+ADR-0016 获批后，B7 增加**范围受限的本期例外**：仅对 `source=OPEN_METEO`、`type=WEATHER` 的天气自动告警启用系统清除（`clear_mode=SYSTEM`、`cleared_by='system'`、`actor_type=SYSTEM`），走现有活动→历史原子移动，提交后发布 `alert.cleared`。人工摄入、其他来源的 Kafka 告警保持人工清除，不受影响。
+
+二期的「定时扫描超时活动告警 → 系统清除」保持不变，不在本例外内。
+
+### 契约与代码影响（阶段 0 已完成）
+- `docs/03-scope-v1.md`：B7 状态改为“本期（天气自动恢复受限例外）”。
+- `docs/traceability.md`：B7 状态、测试列同步。
+- `docs/lld/02-alert.md`：负责范围补充天气系统清除边界。
+- `docs/02b-contract.md`：新增 `weather_observation` 表（`collectionId` 逻辑幂等 + 观测快照）、平台观测 envelope DTO、Kafka `weather.observation` topic 与 DLT、天气采集配置键。
+- `app/src/main/resources/db/migration/V2__weather_observation.sql`：新表及索引。
+
+### 提交记录
+- 见 ADR-0016 底部（实现完成后追加 commit-id）。
