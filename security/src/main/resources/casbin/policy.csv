@@ -21,4 +21,5 @@ p, admin, audit, read_raw
 p, operator, audit, read_masked
 p, viewer, audit, read_masked
 p, admin, casbin, reload
+p, admin, weather, configure
 

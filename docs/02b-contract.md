@@ -601,6 +601,30 @@
 
 字段：`counts` 五个等级恒全部返回，缺省等级补 `0`；`total` 为各等级之和。错误：400、401、403、500（公共错误码 §4）。
 
+### #14 `POST /api/weather/locations`
+
+权限 `weather:configure`。请求体：
+
+```json
+{ "location": "shanghai", "highThreshold": 38.0, "recoverThreshold": 35.0 }
+```
+
+- `location` 必填，城市 key，例如 `shanghai`；
+- `highThreshold` / `recoverThreshold` 可选，缺省分别 38°C / 35°C；
+- 添加后立即生效，定时任务下一轮即采用新城市。
+
+返回 `200`：`{ "location": "shanghai", "status": "registered" }`。
+错误：`400 VALIDATION_FAILED`（location 为空）、`403 ACCESS_DENIED`（无 `weather:configure` 权限）。
+
+### #15 `POST /api/weather/collect`
+
+权限 `weather:configure`。无请求体。
+
+立即对**所有已注册城市**各执行一次 Open-Meteo 采集并发布到 `weather.observation`；单个城市失败不阻断其他城市。
+
+返回 `200`：`{ "count": N }`，或 `{ "message": "no locations registered", "count": 0 }`。
+错误：`403 ACCESS_DENIED`（无 `weather:configure` 权限）。
+
 ## 4. 错误码
 
 | `code` | HTTP | 触发场景 | `message` 示例 |
@@ -631,6 +655,7 @@
 | `ai` | AI 能力 | `briefing`、`query`、`digest`（二期） |
 | `whoami` | 当前身份 | `read` |
 | `_perm` | 权限调试端点 | `check` |
+| `weather` | 天气配置 | `configure` |
 
 ### 5.2 `model.conf`
 
