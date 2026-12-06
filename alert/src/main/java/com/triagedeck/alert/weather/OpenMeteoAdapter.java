@@ -116,7 +116,8 @@ public class OpenMeteoAdapter {
                   "precipitation": %s,
                   "weatherCode": %s,
                   "windSpeed": %s,
-                  "unit": "celsius"
+                  "temperatureUnit": "celsius",
+                  "precipitationUnit": "mm"
                 }
                 """.formatted(
                         obs.locationKey(),

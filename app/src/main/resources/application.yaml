@@ -90,6 +90,7 @@ app:
   weather:
     enabled: ${WEATHER_ENABLED:false}
     locations: ${WEATHER_LOCATIONS:chengdu,beijing}
+    rules-file: ${WEATHER_RULES_FILE:classpath:weather-alert-rules.json}
     poll-interval: ${WEATHER_POLL_INTERVAL:300s}
     request-timeout: ${WEATHER_REQUEST_TIMEOUT:10s}
     max-retries: ${WEATHER_MAX_RETRIES:2}

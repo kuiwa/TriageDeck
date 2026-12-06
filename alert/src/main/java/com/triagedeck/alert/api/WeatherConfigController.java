@@ -29,11 +29,11 @@ public class WeatherConfigController {
         this.traceIds = traceIds;
     }
 
-    /** 注册或更新一个城市及其可选门限，添加后立即生效。 */
+    /** 注册一个城市，添加后立即生效。天气门限统一从 JSON 规则文件读取。 */
     @PostMapping("/locations")
     @RequirePermission(obj = "weather", act = "configure")
     public ResponseEntity<Object> upsertLocation(@RequestBody UpsertLocationRequest request) {
-        configService.upsert(request.location(), request.highThreshold(), request.recoverThreshold());
+        configService.upsert(request.location());
         return ResponseEntity.ok(Map.of("location", request.location(), "status", "registered"));
     }
 
@@ -55,6 +55,6 @@ public class WeatherConfigController {
         return ResponseEntity.ok(Map.of("count", locations.size()));
     }
 
-    public record UpsertLocationRequest(String location, Double highThreshold, Double recoverThreshold) {
+    public record UpsertLocationRequest(String location) {
     }
 }

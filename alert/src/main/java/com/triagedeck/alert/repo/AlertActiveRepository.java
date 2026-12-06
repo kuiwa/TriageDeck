@@ -55,13 +55,22 @@ public class AlertActiveRepository {
         return rows.stream().findFirst();
     }
 
-    /** 按 fingerprint 查找活动告警（供天气自动恢复判断）。 */
-    public Optional<AlertRow> findByFingerprint(String fingerprint) {
-        List<AlertRow> rows = jdbc.query(
-                "SELECT id, severity, source, type, resource_id, event_code, message, first_seen_at, last_seen_at, occurrence_count, fingerprint "
-                        + "FROM alerts_active WHERE fingerprint = :fp",
-                new MapSqlParameterSource("fp", fingerprint), AlertActiveRepository::mapRow);
-        return rows.stream().findFirst();
+    public int updateWeatherDailySeverity(UUID alertId, Severity severity) {
+        return jdbc.update(
+                "UPDATE alerts_active SET severity = :severity "
+                        + "WHERE id = :id AND source = 'OPEN_METEO' AND type = 'WEATHER' "
+                        + "AND event_code ~ '^WEATHER_DAILY_[0-9]{8}$'",
+                new MapSqlParameterSource("id", alertId).addValue("severity", severity.name()));
+    }
+
+    public List<AlertRow> findWeatherDailyBefore(String currentEventCode) {
+        return jdbc.query(
+                FIND_ACTIVE_SQL
+                        + "WHERE source = 'OPEN_METEO' AND type = 'WEATHER' "
+                        + "AND event_code ~ '^WEATHER_DAILY_[0-9]{8}$' "
+                        + "AND event_code < :currentEventCode "
+                        + "ORDER BY event_code ASC",
+                new MapSqlParameterSource("currentEventCode", currentEventCode), AlertActiveRepository::mapRow);
     }
 
     /** 按 severity 聚合活动告警数；缺省等级补 0。 */
