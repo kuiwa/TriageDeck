@@ -53,4 +53,4 @@
 
 ## 提交记录
 
-- 见本 ADR 底部（实现完成后追加 commit-id）。
+- 250f051 weather(alert): 动态配置与手动拉取（ADR-0017）[ai-assisted]
