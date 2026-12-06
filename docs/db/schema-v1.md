@@ -47,6 +47,7 @@ erDiagram
 | `processed_event` | alert/notify（同事务） | 同左（幂等判定） | 本期不清理 |
 | `keycloak_cursor` | audit（采集） | audit | 单行，只前进 |
 | `notification` | notify | 验收查询 | 只增 |
+| `weather_observation` | alert（采集运行时写入） | alert（天气消费者幂等判定、恢复判断） | 按保留策略裁剪 |
 
 ## 3. 索引与查询对应
 
@@ -67,6 +68,8 @@ erDiagram
 | `idx_audit_event_outcome` | audit | `#6` 按结果 |
 | `uq_audit_event_source_event` | audit | 采集幂等（部分唯一） |
 | `pk_processed_event` | processed | 消费幂等 |
+| `uq_weather_observation_collection_id` | weather_observation | `collectionId` 逻辑幂等 |
+| `idx_weather_observation_location` | weather_observation | 按地点 + 观测时间查询 |
 | `idx_notification_alert` | notification | 验收查询 |
 
 未建索引的查询及理由：

@@ -33,11 +33,11 @@ public class AlertClearService {
 
     @Transactional
     @Auditable(action = "ALERT_CLEARED", targetType = "ALERT", targetIdParam = "id")
-    public void clear(UUID id, String reason) {
+    public void clear(UUID id, String reason, String clearMode) {
         // Atomic move per LLD 02-alert §3.2: insert into history ... on conflict do nothing,
         // then delete from active. 0 rows moved means already cleared or never existed.
         String actor = securityContext.getCurrentUser();
-        Optional<ClearedAlert> moved = historyRepo.clear(id, actor, reason);
+        Optional<ClearedAlert> moved = historyRepo.clear(id, actor, reason, clearMode);
         if (moved.isEmpty()) {
             if (historyRepo.existsById(id)) {
                 throw new AlertAlreadyClearedException(id);

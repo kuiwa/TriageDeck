@@ -82,6 +82,14 @@
 | `app.alert.ingress.mode` | `kafka` | 告警摄入入口模式：`kafka` 或 `redis` |
 | `app.alert.redis.list-key` | `alert:ingested` | Redis 入口列名（仅 mode=redis 时生效） |
 | `app.alert.redis.dedupe-ttl` | `300000` | Redis 短期去重键 TTL，毫秒（仅 mode=redis 时生效） |
+| `app.kafka.topics.weather-observation` | `weather.observation` | 天气观测消息 topic |
+| `app.kafka.consumer.group.weather` | `triagedeck-weather-ingest` | 天气观测消费组 |
+| `app.weather.enabled` | `false` | 天气采集总开关，首期默认关，显式开启 |
+| `app.weather.locations` | — | 地点列表，如 `chengdu,beijing`；各地点相互隔离，单地点失败不阻断其他 |
+| `app.weather.poll-interval` | `300s` | 采集周期 |
+| `app.weather.request-timeout` | `10s` | 供应商 HTTP 请求超时 |
+| `app.weather.max-retries` | `2` | 有限重试次数 |
+| `app.weather.collection-retention-days` | `7` | 天气观测快照保留天数 |
 | `app.casbin.policy-dir` | 空（回退 classpath） | Casbin 外部配置目录（含 `model.conf`、`policy.csv`）；为空时使用 classpath 默认资源；非空时直接读取外部文件，修改后无需重启应用，调 `/api/admin/casbin/reload` 热加载。Compose 将宿主 `CASBIN_POLICY_HOST_DIR`（默认 `./security/src/main/resources/casbin`）只读挂载到容器 `/etc/triagedeck/casbin`；启用外部策略需将 `CASBIN_POLICY_DIR` 设为该容器路径 |
 | `spring.kafka.listener.auto-startup` | `true` | env `SPRING_KAFKA_LISTENER_AUTO_STARTUP`。`mode=redis` 或不启动任何队列时必须为 `false`：`notify` 的 `@KafkaListener` 不受 ingress.mode 约束，无 broker 时会在启动阶段报 `No resolvable bootstrap urls given in bootstrap.servers` 并退出 |
 
@@ -305,6 +313,28 @@
 | `created_at` | `timestamptz` | 否 | `now()` | |
 
 索引：`idx_notification_alert (alert_id)`、`idx_notification_created (created_at DESC)`。
+
+### 2.8 `weather_observation`（天气观测快照与 collectionId 幂等）
+
+| 列 | 类型 | 可空 | 默认 | 说明 |
+|---|---|---|---|---|
+| `id` | `uuid` | 否 | — | PK |
+| `collection_id` | `varchar(128)` | 否 | — | `uq_weather_observation_collection_id`，采集器生成的唯一轮次标识 |
+| `source` | `varchar(128)` | 否 | — | 供应商标识，如 `OPEN_METEO` |
+| `location_key` | `varchar(128)` | 否 | — | 稳定地点 key，如 `chengdu` |
+| `observed_at` | `timestamptz` | 否 | — | 供应商声明的观测时间（UTC） |
+| `collected_at` | `timestamptz` | 否 | `now()` | 采集/发布时间（UTC） |
+| `payload` | `jsonb` | 否 | `'{}'` | 有界观测快照，≤ 64KB |
+| `created_at` | `timestamptz` | 否 | `now()` | |
+
+索引：
+
+| 名称 | 列 | 用途 |
+|---|---|---|
+| `uq_weather_observation_collection_id` | `(collection_id)` UNIQUE | collectionId 逻辑幂等 |
+| `idx_weather_observation_location` | `(location_key, observed_at DESC)` | 按地点查询近期观测 |
+
+保留策略：每 `app.weather.collection-retention-days`（默认 7 天）按 `collected_at` 裁剪，二期可细化；幂等台账保留时间至少覆盖 Kafka topic 保留期与回放窗口。
 
 ## 3. 路径契约
 
@@ -713,7 +743,26 @@ p, admin,    casbin, reload
 - `key` = `alertId`；只在主事务提交后发出（§5.3）。
 - notify 消费后写 `notification` 一行（`channel=LOG`、`payload` = 本消息体副本）。
 
-### 6.4 日志白名单
+#
+**`WeatherObservationMessage`**（topic `weather.observation`，由 `platform` 的版本化观测 envelope 定义）
+
+```json
+{ "version":"1.0", "source":"OPEN_METEO", "locationKey":"chengdu",
+  "collectionId":"obs-20261205-001", "collectedAt":"2026-12-05T02:00:00Z",
+  "observedAt":"2026-12-05T01:55:00Z",
+  "payload":{ "temperatureC":38.2, "unit":"celsius", "ruleCode":"WEATHER_TEMP_HIGH" } }
+```
+
+- `version`：envelope 版本，契约变更时递增；
+- `source`：稳定供应商标识，如 `OPEN_METEO`；
+- `locationKey`：配置中的稳定地点 key；
+- `collectionId`：唯一采集轮次标识，用于逻辑幂等（同一 collectionId 重复发布不重复写入）；
+- `collectedAt`：采集/发布时间（UTC）；
+- `observedAt`：供应商声明的观测时间（UTC）；
+- `payload`：有界 JSON 对象，仅保留规则与排查需要的字段，序列化后 ≤ 64KB；
+- 非法消息进入 `weather.observation.dlt`。
+
+## 6.4 日志白名单
 
 允许：`action`、`alertId`、`actor`、`outcome`、`code`、`traceId`、`topic`、`partition`、`offset`、`count`、`durationMs`、`clientNet`（脱敏后）。
 禁止：token、Authorization 头、请求体/响应体、密码、完整 IP、SQL 参数值、模型 prompt 全文。
@@ -764,6 +813,7 @@ npx openapi-typescript ../docs/api/openapi.yaml -o src/shared/api/schema.d.ts
 |---|---|---|---|
 | v1.0 | 2026-11-23 | 首版：7 表逐列、12 路径、11 错误码、Casbin 策略、fingerprint 规范、脱敏白名单 | 0001–0010 |
 | v1.1 | 2026-12-04 | `audit` 资源新增 `read_raw`、`read_masked`，新增 `casbin:reload`；新增外部策略目录与热加载接口；审计列表按动作脱敏 | 0013 |
+| v1.2 | 2026-12-05 | 新增天气观测表 `weather_observation`（`collectionId` 幂等 + 快照）、平台观测 envelope `WeatherObservationMessage`、Kafka `weather.observation` topic 与 DLT、天气采集配置键；B7 增加天气自动恢复受限例外 | 0016 |
 
 > 后续任何字段/枚举/错误码变更都必须在 `01` 中留 **ADR**，并在本表追加一行；否则视为不合格产出。
 

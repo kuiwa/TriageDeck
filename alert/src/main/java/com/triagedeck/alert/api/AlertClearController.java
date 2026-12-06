@@ -29,7 +29,7 @@ public class AlertClearController {
             @RequestParam(required = false) String reason) {
 
         try {
-            clearService.clear(id, reason);
+            clearService.clear(id, reason, "MANUAL");
             return ResponseEntity.ok(new AlertClearResponse(true));
         } catch (AlertClearService.AlertAlreadyClearedException e) {
             return ResponseEntity.status(HttpStatus.CONFLICT)
