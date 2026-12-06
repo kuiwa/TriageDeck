@@ -26,10 +26,10 @@ class WeatherConfigControllerTest {
     @Test
     void should_upsert_location_and_delegate_to_service() {
         ResponseEntity<Object> result = controller.upsertLocation(
-                new WeatherConfigController.UpsertLocationRequest("shanghai", 38.0, 35.0));
+                new WeatherConfigController.UpsertLocationRequest("shanghai"));
 
         assertThat(result.getStatusCode().is2xxSuccessful()).isTrue();
-        verify(configService).upsert("shanghai", 38.0, 35.0);
+        verify(configService).upsert("shanghai");
     }
 
     @Test

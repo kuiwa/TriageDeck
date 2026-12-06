@@ -1,7 +1,6 @@
 package com.triagedeck.alert.weather;
 
 import java.time.Instant;
-import java.util.List;
 import java.util.UUID;
 
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
@@ -45,15 +44,5 @@ public class WeatherObservationRepository {
                 .addValue("collectedAt", collectedAt)
                 .addValue("payload", payload == null ? "{}" : payload.toString());
         return jdbc.update(INSERT_SQL, params) > 0;
-    }
-
-    /**
-     * 查指定地点最近 N 条观测的 payload（供自动恢复判断连续成功采集）。
-     * 仅返回成功写入的观测；采集失败/解析失败不会留下记录，天然中断连续确认。
-     */
-    public List<String> findRecentPayloadsByLocation(String locationKey, int limit) {
-        return jdbc.queryForList(
-                "select payload from weather_observation where location_key = :locationKey order by collected_at desc limit :limit",
-                new MapSqlParameterSource("locationKey", locationKey).addValue("limit", limit), String.class);
     }
 }

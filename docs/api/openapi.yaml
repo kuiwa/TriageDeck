@@ -18,6 +18,7 @@ tags:
   - name: casbin
   - name: ai
   - name: auth
+  - name: weather
 
 paths:
   /api/alerts/active:
@@ -300,6 +301,40 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
 
+  /api/weather/locations:
+    post:
+      tags: [weather]
+      operationId: registerWeatherLocation
+      summary: 注册天气采集城市（#14，权限 weather:configure）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/WeatherLocationRequest' }
+      responses:
+        '200':
+          description: 城市已注册
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WeatherLocationResponse' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/weather/collect:
+    post:
+      tags: [weather]
+      operationId: collectWeatherLocations
+      summary: 手动采集所有已注册城市（#15，权限 weather:configure）
+      responses:
+        '200':
+          description: 已触发采集
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WeatherCollectResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
 components:
   securitySchemes:
     bearerAuth:
@@ -442,6 +477,26 @@ components:
           type: integer
           minimum: 0
           description: 各等级计数之和
+
+    WeatherLocationRequest:
+      type: object
+      required: [location]
+      properties:
+        location: { type: string, minLength: 1, maxLength: 128 }
+
+    WeatherLocationResponse:
+      type: object
+      required: [location, status]
+      properties:
+        location: { type: string }
+        status: { type: string, enum: [registered] }
+
+    WeatherCollectResponse:
+      type: object
+      required: [count]
+      properties:
+        count: { type: integer, minimum: 0 }
+        message: { type: string }
 
     AlertHistoryPage:
       allOf:

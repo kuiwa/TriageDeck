@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import type { AlertDetailView, BriefingDonePayload } from "../../../shared/api/types";
-import { severityClass } from "../../../shared/severity";
+import { SEVERITY_LABELS, SEVERITY_ORDER, severityClass } from "../../../shared/severity";
 import { formatLocalDateTime } from "../../../shared/datetime";
 import { streamBriefing } from "../../../shared/api/apiClient";
 
@@ -18,6 +18,81 @@ function formatPayload(payload: unknown): string {
   } catch {
     return String(payload);
   }
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : null;
+}
+
+function metricValue(payload: Record<string, unknown>, key: string, unit: string): string {
+  const value = payload[key];
+  return typeof value === "number" && Number.isFinite(value) ? `${value.toFixed(1)} ${unit}` : "暂无数据";
+}
+
+function thresholdSummary(payload: Record<string, unknown>, metric: string, unit: string): string {
+  const thresholds = asRecord(asRecord(payload.severityThresholds)?.[metric]);
+  if (!thresholds) return "未配置门限（默认 INFO）";
+  const configured = SEVERITY_ORDER.flatMap((severity) => {
+    const value = thresholds[severity];
+    return typeof value === "number" && Number.isFinite(value)
+      ? [`${SEVERITY_LABELS[severity]} ${value} ${unit}`]
+      : [];
+  });
+  return configured.length > 0 ? configured.join(" · ") : "未配置门限（默认 INFO）";
+}
+
+function WeatherDailySummary({ detail }: { detail: AlertDetailView }) {
+  if (detail.source !== "OPEN_METEO" || detail.type !== "WEATHER"
+      || !detail.eventCode.startsWith("WEATHER_DAILY_")) return null;
+
+  const payload = asRecord(detail.latestPayload);
+  if (!payload) {
+    return (
+      <section className="detail-section weather-daily" aria-labelledby="weather-daily-title">
+        <h3 className="detail-section-title" id="weather-daily-title">天气日报</h3>
+        <p className="detail-caption">最新天气观测数据暂不可用。</p>
+      </section>
+    );
+  }
+
+  const weatherDate = typeof payload.weatherDate === "string" ? payload.weatherDate : "—";
+  return (
+    <section className="detail-section weather-daily" aria-labelledby="weather-daily-title">
+      <div className="weather-daily-heading">
+        <h3 className="detail-section-title" id="weather-daily-title">天气日报</h3>
+        <span className={`severity-badge ${severityClass(detail.severity)}`}>{detail.severity}</span>
+      </div>
+      <dl className="weather-daily-grid">
+        <div className="detail-field">
+          <dt>城市</dt>
+          <dd>{detail.resourceId}</dd>
+        </div>
+        <div className="detail-field">
+          <dt>业务日期（Asia/Shanghai）</dt>
+          <dd>{weatherDate}</dd>
+        </div>
+        <div className="detail-field">
+          <dt>最新气温</dt>
+          <dd>{metricValue(payload, "temperatureC", "°C")}</dd>
+        </div>
+        <div className="detail-field">
+          <dt>当前降水</dt>
+          <dd>{metricValue(payload, "precipitation", "mm")}</dd>
+        </div>
+        <div className="detail-field">
+          <dt>气温门限</dt>
+          <dd>{thresholdSummary(payload, "temperatureC", "°C")}</dd>
+        </div>
+        <div className="detail-field">
+          <dt>降水门限</dt>
+          <dd>{thresholdSummary(payload, "precipitationMm", "mm")}</dd>
+        </div>
+      </dl>
+      <p className="detail-caption">告警等级跟随当天最新观测；低于所有已配置门限时为 INFO。</p>
+    </section>
+  );
 }
 
 export function AlertDetailPanel({
@@ -123,6 +198,8 @@ export function AlertDetailPanel({
           <dd className="cell-mono">{formatLocalDateTime(detail.lastSeenAt)}</dd>
         </div>
       </div>
+
+      <WeatherDailySummary detail={detail} />
 
       <div className="detail-section">
         <h3 className="detail-section-title">告警内容</h3>

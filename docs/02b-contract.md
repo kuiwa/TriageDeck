@@ -62,7 +62,7 @@
 | `app.kafka.dlt-suffix` | `.dlt` | DLT topic 后缀 |
 | `app.kafka.topics.ingested` | `alert.ingested` | 入口 topic |
 | `app.kafka.topics.cleared` | `alert.cleared` | 清除 topic |
-| `app.business-zone` | `Asia/Shanghai` | NL 解析与展示 |
+| `app.business-zone` | `Asia/Shanghai` | NL 解析、展示与天气日报日界 |
 | `app.audit.collect-interval` | `15s` | Keycloak 采集间隔 |
 | `app.audit.collect-page-size` | `100` | 每页事件数 |
 | `app.audit.collect-max-pages` | `5` | 单轮最多拉取页数（防积压） |
@@ -86,6 +86,7 @@
 | `app.kafka.consumer.group.weather` | `triagedeck-weather-ingest` | 天气观测消费组 |
 | `app.weather.enabled` | `false` | 天气采集总开关，首期默认关，显式开启 |
 | `app.weather.locations` | — | 地点列表，如 `chengdu,beijing`；各地点相互隔离，单地点失败不阻断其他 |
+| `app.weather.rules-file` | `classpath:weather-alert-rules.json` | 天气分级 JSON 规则文件；可由 env `WEATHER_RULES_FILE` 覆盖，启动时加载 |
 | `app.weather.poll-interval` | `300s` | 采集周期 |
 | `app.weather.request-timeout` | `10s` | 供应商 HTTP 请求超时 |
 | `app.weather.max-retries` | `2` | 有限重试次数 |
@@ -606,11 +607,11 @@
 权限 `weather:configure`。请求体：
 
 ```json
-{ "location": "shanghai", "highThreshold": 38.0, "recoverThreshold": 35.0 }
+{ "location": "shanghai" }
 ```
 
 - `location` 必填，城市 key，例如 `shanghai`；
-- `highThreshold` / `recoverThreshold` 可选，缺省分别 38°C / 35°C；
+- 天气门限统一从 `app.weather.rules-file` 读取，不接受城市级门限；
 - 添加后立即生效，定时任务下一轮即采用新城市。
 
 返回 `200`：`{ "location": "shanghai", "status": "registered" }`。
@@ -624,6 +625,21 @@
 
 返回 `200`：`{ "count": N }`，或 `{ "message": "no locations registered", "count": 0 }`。
 错误：`403 ACCESS_DENIED`（无 `weather:configure` 权限）。
+
+### 天气分级规则与日报告警
+
+`app.weather.rules-file` JSON 结构：
+
+```json
+{
+  "temperatureC": {},
+  "precipitationMm": {}
+}
+```
+
+数值由部署方配置，两组均可为空对象。比较为 `观测值 >= 门限`，门限按 LOW → CRITICAL 单调递增；未命中任一门限的级别为 `INFO`。温度使用摄氏度；降水使用 Open-Meteo `current.precipitation`，单位毫米，不作小时/日累计。一次观测采用气温与降水命中等级中的较高者。
+
+天气日报告警每个城市、每个 `Asia/Shanghai` 自然日一条，`eventCode=WEATHER_DAILY_<yyyyMMdd>`。每次有效观测更新其级别和最新 payload，级别跟随最新观测可升可降；payload 至少含 `weatherDate`、`temperatureC`、`precipitation`、`precipitationUnit`、`severityThresholds`。每日零点经 SYSTEM 清除前一日仍活动的天气日报告警。
 
 ## 4. 错误码
 
@@ -775,7 +791,8 @@ p, admin,    casbin, reload
 { "version":"1.0", "source":"OPEN_METEO", "locationKey":"chengdu",
   "collectionId":"obs-20261205-001", "collectedAt":"2026-12-05T02:00:00Z",
   "observedAt":"2026-12-05T01:55:00Z",
-  "payload":{ "temperatureC":38.2, "unit":"celsius", "ruleCode":"WEATHER_TEMP_HIGH" } }
+  "payload":{ "temperatureC":38.2, "precipitation":1.2,
+    "temperatureUnit":"celsius", "precipitationUnit":"mm" } }
 ```
 
 - `version`：envelope 版本，契约变更时递增；
@@ -839,6 +856,7 @@ npx openapi-typescript ../docs/api/openapi.yaml -o src/shared/api/schema.d.ts
 | v1.0 | 2026-11-23 | 首版：7 表逐列、12 路径、11 错误码、Casbin 策略、fingerprint 规范、脱敏白名单 | 0001–0010 |
 | v1.1 | 2026-12-04 | `audit` 资源新增 `read_raw`、`read_masked`，新增 `casbin:reload`；新增外部策略目录与热加载接口；审计列表按动作脱敏 | 0013 |
 | v1.2 | 2026-12-05 | 新增天气观测表 `weather_observation`（`collectionId` 幂等 + 快照）、平台观测 envelope `WeatherObservationMessage`、Kafka `weather.observation` topic 与 DLT、天气采集配置键；B7 增加天气自动恢复受限例外 | 0016 |
+| v1.3 | 2026-12-06 | 天气门限 JSON 配置、每日每城单条告警、Asia/Shanghai 日切 SYSTEM 清除、天气日报 payload 规则 | 0018 |
 
 > 后续任何字段/枚举/错误码变更都必须在 `01` 中留 **ADR**，并在本表追加一行；否则视为不合格产出。
 

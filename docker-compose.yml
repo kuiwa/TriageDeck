@@ -170,10 +170,13 @@ services:
       # Redis 连接（告警缓存与 Redis 摄入模式共用）
       SPRING_DATA_REDIS_HOST: ${SPRING_DATA_REDIS_HOST:-redis}
       SPRING_DATA_REDIS_PORT: ${SPRING_DATA_REDIS_PORT:-6379}
+      WEATHER_ENABLED: ${WEATHER_ENABLED:-false}
+      WEATHER_RULES_FILE: file:/etc/triagedeck/weather-alert-rules.json
     ports:
       - "0.0.0.0:8080:8080"
     volumes:
       - ${CASBIN_POLICY_HOST_DIR:-./security/src/main/resources/casbin}:/etc/triagedeck/casbin:ro
+      - ${WEATHER_RULES_HOST_FILE:-./alert/src/main/resources/weather-alert-rules.json}:/etc/triagedeck/weather-alert-rules.json:ro
     depends_on:
       postgres:
         condition: service_healthy
