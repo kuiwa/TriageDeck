@@ -335,6 +335,38 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
 
+  /api/weather/rules:
+    get:
+      tags: [weather]
+      operationId: getWeatherRules
+      summary: 查询当前天气门限配置（权限 weather:configure）
+      responses:
+        '200':
+          description: 天气门限配置
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WeatherRules' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    put:
+      tags: [weather]
+      operationId: updateWeatherRules
+      summary: 更新天气门限配置，热更新立即生效（权限 weather:configure）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/WeatherRulesUpdate' }
+      responses:
+        '200':
+          description: 更新后的天气门限配置
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WeatherRules' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
 components:
   securitySchemes:
     bearerAuth:
@@ -497,6 +529,28 @@ components:
       properties:
         count: { type: integer, minimum: 0 }
         message: { type: string }
+
+    WeatherRules:
+      type: object
+      required: [temperatureC, precipitationMm]
+      properties:
+        temperatureC:
+          type: object
+          additionalProperties: { type: number }
+        precipitationMm:
+          type: object
+          additionalProperties: { type: number }
+
+    WeatherRulesUpdate:
+      type: object
+      required: [temperatureC, precipitationMm]
+      properties:
+        temperatureC:
+          type: object
+          additionalProperties: { type: number }
+        precipitationMm:
+          type: object
+          additionalProperties: { type: number }
 
     AlertHistoryPage:
       allOf:

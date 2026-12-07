@@ -7,6 +7,8 @@ import type {
   BriefingDonePayload,
   IngestRequest,
   IngestResult,
+  WeatherRulesUpdateRequest,
+  WeatherRulesView,
 } from "./types";
 
 export interface WhoAmI {
@@ -282,4 +284,45 @@ function parseSseFrame(frame: string): { event?: string; data?: string } {
 function toIsoUtc(value: string): string {
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? value : date.toISOString();
+}
+
+export async function fetchWeatherRules(
+  accessToken: string | null
+): Promise<WeatherRulesView> {
+  const response = await fetch(`/api/weather/rules`, {
+    headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
+  });
+  if (response.status === 401) throw new Error("UNAUTHORIZED");
+  if (response.status === 403) throw new Error("无权查看天气规则（缺少 weather:configure 权限）");
+  if (!response.ok) throw new Error("FETCH_WEATHER_RULES_FAILED");
+  return response.json() as Promise<WeatherRulesView>;
+}
+
+export async function updateWeatherRules(
+  accessToken: string | null,
+  rules: WeatherRulesUpdateRequest
+): Promise<WeatherRulesView> {
+  const response = await fetch(`/api/weather/rules`, {
+    method: "PUT",
+    headers: {
+      Authorization: accessToken ? `Bearer ${accessToken}` : "",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(rules),
+  });
+  if (response.status === 401) throw new Error("UNAUTHORIZED");
+  if (response.status === 403) throw new Error("无权修改天气规则（缺少 weather:configure 权限）");
+  if (!response.ok) throw new Error("UPDATE_WEATHER_RULES_FAILED");
+  return response.json() as Promise<WeatherRulesView>;
+}
+
+export async function collectWeather(accessToken: string | null): Promise<{ count: number }> {
+  const response = await fetch(`/api/weather/collect`, {
+    method: "POST",
+    headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
+  });
+  if (response.status === 401) throw new Error("UNAUTHORIZED");
+  if (response.status === 403) throw new Error("无权触发天气采集（缺少 weather:configure 权限）");
+  if (!response.ok) throw new Error("COLLECT_WEATHER_FAILED");
+  return response.json() as Promise<{ count: number }>;
 }

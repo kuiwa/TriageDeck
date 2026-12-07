@@ -5,8 +5,11 @@ import java.util.Map;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.triagedeck.alert.weather.WeatherCollector;
 import com.triagedeck.alert.weather.WeatherConfigService;
+import com.triagedeck.alert.weather.WeatherRuleService;
 import com.triagedeck.platform.security.RequirePermission;
 import com.triagedeck.platform.trace.TraceIds;
 
@@ -20,12 +23,14 @@ public class WeatherConfigController {
 
     private final WeatherConfigService configService;
     private final WeatherCollector collector;
+    private final WeatherRuleService ruleService;
     private final TraceIds traceIds;
 
     public WeatherConfigController(WeatherConfigService configService, WeatherCollector collector,
-            TraceIds traceIds) {
+            WeatherRuleService ruleService, TraceIds traceIds) {
         this.configService = configService;
         this.collector = collector;
+        this.ruleService = ruleService;
         this.traceIds = traceIds;
     }
 
@@ -53,6 +58,21 @@ public class WeatherConfigController {
             }
         }
         return ResponseEntity.ok(Map.of("count", locations.size()));
+    }
+
+    /** 查询当前天气门限配置。 */
+    @GetMapping("/rules")
+    @RequirePermission(obj = "weather", act = "configure")
+    public ResponseEntity<Object> getRules() {
+        return ResponseEntity.ok(ruleService.thresholdsJson());
+    }
+
+    /** 更新天气门限配置，热更新立即生效，无需重启。 */
+    @PutMapping("/rules")
+    @RequirePermission(obj = "weather", act = "configure")
+    public ResponseEntity<Object> updateRules(@RequestBody JsonNode newRules) {
+        ObjectNode result = ruleService.updateThresholds(newRules);
+        return ResponseEntity.ok(result);
     }
 
     public record UpsertLocationRequest(String location) {

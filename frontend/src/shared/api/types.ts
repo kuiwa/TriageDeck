@@ -182,6 +182,16 @@ export interface ClearedInfo {
   clearMode: string;
 }
 
+export interface WeatherRulesView {
+  temperatureC: Record<string, number>;
+  precipitationMm: Record<string, number>;
+}
+
+export interface WeatherRulesUpdateRequest {
+  temperatureC: Record<string, number>;
+  precipitationMm: Record<string, number>;
+}
+
 export interface AlertEventView {
   id: string;
   occurredAt: string;
