@@ -115,6 +115,11 @@ curl -fsS http://127.0.0.1:8080/actuator/health
 - `/opt/triagedeck/keycloak/realm-export.json` 存在；
 - `.env` 中 `POSTGRES_PASSWORD`、`KEYCLOAK_ADMIN_PASSWORD`、`KC_DEMO_*_PASSWORD`、
   `KC_COLLECTOR_SECRET` 均已填写。缺任何一个，Compose 会在解析阶段直接报缺少必填变量。
+- 天气规则：仓库只提供镜像内默认配置，**不由 CD 下发**。`deploy-server.sh` 会创建服务器配置目录
+  `/opt/triagedeck/weather/` 并把 `.env` 的 `WEATHER_RULES_HOST_DIR` 指向它；目录里没有
+  `weather-alert-rules.json` 时，应用启动会用默认配置生成一份。已有文件一律沿用，不覆盖。
+  不要把该变量指向仓库路径（如 `./alert/src/...`）：服务器工作树不跟随 `main`，而且服务器配置
+  不应放进仓库目录（AGENTS.md §10、ADR-0020）。
 
 常用观察命令：
 
@@ -187,9 +192,9 @@ CD 的部署动作全在 `scripts/deploy-server.sh` 中：快照当前 app 容�
 手工部署就是把「上传文件」「执行脚本」这两步自己做一遍，以
 `397831e21c175951353a35421f530dfd675e218f` 为例。
 
-**文件必须取自同一个提交。** CD 检出的是被测提交；`docker-compose.yml` 在不同提交之间有差异
-（例如较新提交多了天气规则挂载，而服务器没有 `alert/src/...` 源码目录），用当前工作区文件
-部署旧镜像会导致容器起不来。
+**文件必须取自同一个提交。** CD 下发的 `docker-compose.yml`、`compose.server.yml`、
+`deploy-server.sh` 与 `weather-alert-rules.json` 都来自被测提交；用当前工作区文件去部署旧镜像
+会让编排与镜像版本不一致。
 
 #### 路径 A：从本机推送到服务器
 
@@ -198,15 +203,19 @@ cd /path/to/TriageDeck
 tag=397831e21c175951353a35421f530dfd675e218f
 stage="/tmp/triagedeck-deploy-$tag"   # 目录名是脚本的硬校验，不能改
 
-# 1) 按 CD 的方式，从该提交取出三件套
+# 1) 按 CD 的方式，从该提交取出四件套（摊平到 stage 根目录）
 rm -rf "$stage" && mkdir -p "$stage"
 git archive "$tag" docker-compose.yml compose.server.yml scripts/deploy-server.sh \
-  | tar -x -C "$stage"
+  alert/src/main/resources/weather-alert-rules.json | tar -x -C "$stage"
+mv "$stage/scripts/deploy-server.sh" "$stage/"
+mv "$stage/alert/src/main/resources/weather-alert-rules.json" "$stage/"
+rm -rf "$stage/scripts" "$stage/alert"
 
 # 2) 传到服务器同名目录（deploy 为专用部署用户，HOST 换成实际地址）
 ssh -p "${DEPLOY_PORT:-22}" deploy@HOST "mkdir -m 700 -p '$stage'"
 scp -P "${DEPLOY_PORT:-22}" \
-  "$stage/docker-compose.yml" "$stage/compose.server.yml" "$stage/scripts/deploy-server.sh" \
+  "$stage/docker-compose.yml" "$stage/compose.server.yml" "$stage/deploy-server.sh" \
+  "$stage/weather-alert-rules.json" \
   "deploy@HOST:$stage/"
 
 # 3) 执行；脚本自己 cd /opt/triagedeck，结束时删除 stage 文件
@@ -223,7 +232,10 @@ tag=397831e21c175951353a35421f530dfd675e218f
 stage="/tmp/triagedeck-deploy-$tag"
 rm -rf "$stage" && mkdir -m 700 -p "$stage"
 git archive "$tag" docker-compose.yml compose.server.yml scripts/deploy-server.sh \
-  | tar -x -C "$stage"
+  alert/src/main/resources/weather-alert-rules.json | tar -x -C "$stage"
+mv "$stage/scripts/deploy-server.sh" "$stage/"
+mv "$stage/alert/src/main/resources/weather-alert-rules.json" "$stage/"
+rm -rf "$stage/scripts" "$stage/alert"
 bash "$stage/deploy-server.sh" "$tag" "$stage"
 ```
 
@@ -286,15 +298,16 @@ PR（目标为 `main`）仍运行现有 Compose 校验和后端测试，但跳�
 2. **部署前快照**：备份两份 Compose 文件到 `/opt/triagedeck/.deploy-backup/`，记录当前 app 容器实际使用的 Compose 文件列表，并把当前镜像打成 `:rollback`；
 3. 把两份 Compose 文件安装到 `/opt/triagedeck`；
 4. 校验 `.env`、`keycloak/realm-export.json` 存在，且 `TRIAGEDECK_IMAGE_TAG` 恰好一行；
-5. 用 `docker compose config --quiet` 校验配置；
-6. 把 `.env` 的 tag 改为本次 SHA；
-7. 镜像就绪：本地已有 `<repository>:<sha>` 则跳过拉取；否则经 `compose.server.yml` 配置的镜像仓库拉取（单次 `timeout 900`，最多 3 次）。仓库不是 `ghcr.io` 时，先用 `ghcr.io` 的 manifest digest 校验镜像代理返回的是同一镜像；
-8. `compose up -d --wait`（postgres/keycloak/kafka/redis/app）→ `compose run --rm kafka-init`；
-9. **健康判据（方案甲）**：
+5. 天气规则：创建服务器配置目录 `/opt/triagedeck/weather/`，把旧的单文件布局（`.env` 的 `WEATHER_RULES_HOST_FILE` 或部署目录根部同名文件）迁移进来，并确保 `.env` 有 `WEATHER_RULES_HOST_DIR`。**不下发规则文件**：目录为空时由应用用默认配置生成。该目录存在但不是目录、或规则文件存在但不是普通文件时直接报错退出；
+6. 用 `docker compose config --quiet` 校验配置；
+7. 把 `.env` 的 tag 改为本次 SHA；
+8. 镜像就绪：本地已有 `<repository>:<sha>` 则跳过拉取；否则经 `compose.server.yml` 配置的镜像仓库拉取（单次 `timeout 900`，最多 3 次）。仓库不是 `ghcr.io` 时，先用 `ghcr.io` 的 manifest digest 校验镜像代理返回的是同一镜像；
+9. `compose up -d --wait`（postgres/keycloak/kafka/redis/app）→ `compose run --rm kafka-init`；
+10. **健康判据（方案甲）**：
    - 硬判据：`http://127.0.0.1:8080/actuator/health` 返回 `UP`；
    - 硬判据：容器网络内读取 Keycloak discovery，`issuer` 必须等于 app 的 `KEYCLOAK_ISSUER_URI`（由 `docker compose config --format json` 读取）；
    - 公网 `https://app.kevivian.com/actuator/health` **只打印日志**，失败不阻断、不触发回滚；
-10. 任一步失败 → **完整回滚**：还原部署前的两份 Compose 文件、按部署前实际使用的文件集合（含临时 override）重建容器，并用 `:rollback` 固定部署前镜像；随后重新计算该配置的 issuer 期望值，`compose up -d --wait` 并校验本地健康与容器内 issuer。**数据库与 Flyway schema 不会回滚。**
+11. 任一步失败 → **完整回滚**：还原部署前的两份 Compose 文件、按部署前实际使用的文件集合（含临时 override）重建容器，并用 `:rollback` 固定部署前镜像；随后重新计算该配置的 issuer 期望值，`compose up -d --wait` 并校验本地健康与容器内 issuer。**数据库与 Flyway schema 不会回滚。**
 
 ## 2. 当前状态（逐项）
 
@@ -563,6 +576,7 @@ curl -fsS http://1.15.146.245:8081/realms/triagedeck/.well-known/openid-configur
 | SSH 失败 | 核对 `DEPLOY_HOST/USER/PORT`、私钥与 `DEPLOY_KNOWN_HOSTS`、防火墙 |
 | 脚本报找不到 app 容器 | 确认 `/opt/triagedeck`、Compose project 与服务名；先恢复 app 再重试 |
 | 本机 health 失败 | 看 `app/postgres/keycloak/kafka/redis` 日志；确认自动回滚结果 |
+| app 启动约 6 秒后退出，日志含 `天气规则 JSON 顶层必须是对象` | 规则文件路径被挂成了空目录。确认 `ls -ld /opt/triagedeck/weather /opt/triagedeck/weather/weather-alert-rules.json`：前者应为目录，后者应为普通文件或不存在（不存在会被应用自动生成）。见 AGENTS.md §10 |
 | OIDC issuer 不一致 | 检查 `.env` 的 `KEYCLOAK_PUBLIC_URL`（`KC_HOSTNAME` 与 `KEYCLOAK_ISSUER_URI` 都由它派生，改一处即可） |
 | 回滚后仍不健康 | 不要反复重跑；保留现场、按备份恢复流程处理 |
 

@@ -3,15 +3,19 @@ package com.triagedeck.alert.weather;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
+import java.io.OutputStream;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.io.AbstractFileResolvingResource;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.ResourceLoader;
+import org.springframework.core.io.WritableResource;
 import org.springframework.stereotype.Component;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -22,26 +26,21 @@ import com.triagedeck.alert.domain.Severity;
 @Component
 public class WeatherRuleService {
 
+    private static final Logger log = LoggerFactory.getLogger(WeatherRuleService.class);
+
     private static final Set<String> METRIC_NAMES = Set.of("temperatureC", "precipitationMm");
     private static final Set<Severity> CONFIGURABLE_SEVERITIES =
             Set.of(Severity.LOW, Severity.MEDIUM, Severity.HIGH, Severity.CRITICAL);
 
-    /** 出厂默认门限，规则文件缺失或不可读时回退使用。 */
-    private static final String DEFAULT_RULES_JSON = """
-            {
-              "temperatureC": {
-                "LOW": 30,
-                "MEDIUM": 35,
-                "HIGH": 38,
-                "CRITICAL": 40
-              },
-              "precipitationMm": {
-                "LOW": 5,
-                "MEDIUM": 10,
-                "HIGH": 20,
-                "CRITICAL": 50
-              }
-            }
+    /**
+     * 仓库内默认配置（随镜像发布）。外部配置缺失时以它为模板生成服务器配置，
+     * 避免把同一套默认值在代码里再抄一份（AGENTS.md §10）。
+     */
+    private static final String DEFAULT_RULES_LOCATION = "classpath:weather-alert-rules.json";
+
+    /** 连默认配置都不可用时的最后兜底：全 INFO，保证应用能启动。 */
+    private static final String EMPTY_RULES_JSON = """
+            {"temperatureC": {}, "precipitationMm": {}}
             """;
 
     private final ObjectMapper objectMapper;
@@ -58,42 +57,99 @@ public class WeatherRuleService {
         this.objectMapper = objectMapper;
         this.resourceLoader = resourceLoader;
         this.properties = properties;
-        Map<Severity, Double> temp = Map.of();
-        Map<Severity, Double> precip = Map.of();
-        try {
-            Resource resource = resourceLoader.getResource(properties.getRulesFile());
-            if (resource.exists()) {
-                try (InputStream input = resource.getInputStream()) {
-                    JsonNode root = objectMapper.readTree(input);
-                    if (root == null || !root.isObject()) {
-                        throw new IllegalStateException("天气规则 JSON 顶层必须是对象");
-                    }
-                    for (Map.Entry<String, JsonNode> entry : root.properties()) {
-                        if (!METRIC_NAMES.contains(entry.getKey())) {
-                            throw new IllegalStateException("天气规则包含未知指标: " + entry.getKey());
-                        }
-                    }
-                    temp = readThresholds(root.path("temperatureC"), "temperatureC");
-                    precip = readThresholds(root.path("precipitationMm"), "precipitationMm");
-                }
-            } else {
-                // 文件不存在：回退默认配置，不抛异常，启动继续。
-                JsonNode root = objectMapper.readTree(DEFAULT_RULES_JSON);
-                temp = readThresholds(root.path("temperatureC"), "temperatureC");
-                precip = readThresholds(root.path("precipitationMm"), "precipitationMm");
+        JsonNode root = loadOrCreateRules();
+        this.temperatureThresholds = readThresholds(root.path("temperatureC"), "temperatureC");
+        this.precipitationThresholds = readThresholds(root.path("precipitationMm"), "precipitationMm");
+    }
+
+    /**
+     * 读取规则：先读配置指定的路径，不可用时用仓库内默认配置生成一份（ADR-0020）。
+     * 文件存在但内容非法（未知指标、级别无效、门限不单调）依然显式失败，不静默降级。
+     */
+    private JsonNode loadOrCreateRules() {
+        Resource configured = resourceLoader.getResource(properties.getRulesFile());
+        JsonNode root = readRules(configured);
+        if (root != null) {
+            return root;
+        }
+        log.warn("action=weather_rules_unusable file={} fallback={}",
+                properties.getRulesFile(), DEFAULT_RULES_LOCATION);
+        root = readRules(resourceLoader.getResource(DEFAULT_RULES_LOCATION));
+        if (root == null) {
+            log.warn("action=weather_rules_default_unavailable file={} fallback=info_only",
+                    DEFAULT_RULES_LOCATION);
+            return readJson(EMPTY_RULES_JSON);
+        }
+        persist(configured, root);
+        return root;
+    }
+
+    /** @return 解析后的规则；缺失、为空、是目录或不可读时返回 {@code null} */
+    private JsonNode readRules(Resource resource) {
+        if (!hasUsableContent(resource)) {
+            return null;
+        }
+        try (InputStream input = resource.getInputStream()) {
+            JsonNode root = objectMapper.readTree(input);
+            if (root == null) {
+                return null;
             }
+            validateMetricNames(root);
+            return root;
         } catch (IOException e) {
-            // 读取失败：回退默认配置，不抛异常，启动继续。
+            log.warn("action=weather_rules_unreadable file={} error={}",
+                    resource.getDescription(), e.getClass().getSimpleName());
+            return null;
+        }
+    }
+
+    /** 文件资源必须是长度大于 0 的普通文件；目录或空文件都视为不可用。 */
+    private static boolean hasUsableContent(Resource resource) {
+        if (!resource.exists() || !resource.isReadable()) {
+            return false;
+        }
+        if (resource instanceof AbstractFileResolvingResource fileResource) {
             try {
-                JsonNode root = objectMapper.readTree(DEFAULT_RULES_JSON);
-                temp = readThresholds(root.path("temperatureC"), "temperatureC");
-                precip = readThresholds(root.path("precipitationMm"), "precipitationMm");
-            } catch (IOException ex) {
-                throw new IllegalStateException("默认天气规则 JSON 解析失败", ex);
+                File file = fileResource.getFile();
+                return file.isFile() && file.length() > 0;
+            } catch (IOException e) {
+                return false;
             }
         }
-        this.temperatureThresholds = temp;
-        this.precipitationThresholds = precip;
+        return true;
+    }
+
+    private JsonNode readJson(String json) {
+        try {
+            return objectMapper.readTree(json);
+        } catch (IOException e) {
+            throw new IllegalStateException("内置天气规则 JSON 解析失败", e);
+        }
+    }
+
+    /** 尽力把默认规则落到配置路径，供运维直接编辑；只读挂载或 classpath 资源写入失败不阻断启动。 */
+    private void persist(Resource resource, JsonNode root) {
+        if (!(resource instanceof WritableResource writable)) {
+            return;
+        }
+        try (OutputStream output = writable.getOutputStream()) {
+            objectMapper.writerWithDefaultPrettyPrinter().writeValue(output, root);
+            log.info("action=weather_rules_default_written file={}", properties.getRulesFile());
+        } catch (IOException e) {
+            log.warn("action=weather_rules_default_write_failed file={} error={}",
+                    properties.getRulesFile(), e.getClass().getSimpleName());
+        }
+    }
+
+    private static void validateMetricNames(JsonNode root) {
+        if (!root.isObject()) {
+            throw new IllegalStateException("天气规则 JSON 顶层必须是对象");
+        }
+        for (Map.Entry<String, JsonNode> entry : root.properties()) {
+            if (!METRIC_NAMES.contains(entry.getKey())) {
+                throw new IllegalStateException("天气规则包含未知指标: " + entry.getKey());
+            }
+        }
     }
 
     WeatherRuleService(ObjectMapper objectMapper, Map<Severity, Double> temperatureThresholds,
@@ -134,20 +190,19 @@ public class WeatherRuleService {
     }
 
     /**
-     * 尝试将新规则写入规则文件。若资源为 {@link File}（即 file: 路径）则写入磁盘；
-     * 否则（如 classpath 内资源）跳过文件写入，仅更新内存。
+     * 尝试将新规则写入规则文件。文件路径可写时落盘（不存在则创建），
+     * 只读挂载或 classpath 内资源写入失败时仅更新内存，不阻断生效。
      */
     private void tryWriteToFile(JsonNode newRoot) {
-        try {
-            Resource resource = resourceLoader.getResource(properties.getRulesFile());
-            if (resource instanceof File file) {
-                ObjectNode pretty = objectMapper.createObjectNode();
-                pretty.set("temperatureC", toJson(readThresholds(newRoot.path("temperatureC"), "temperatureC")));
-                pretty.set("precipitationMm", toJson(readThresholds(newRoot.path("precipitationMm"), "precipitationMm")));
-                objectMapper.writerWithDefaultPrettyPrinter().writeValue(file, pretty);
-            }
+        Resource resource = resourceLoader.getResource(properties.getRulesFile());
+        if (!(resource instanceof WritableResource writable)) {
+            return;
+        }
+        try (OutputStream output = writable.getOutputStream()) {
+            objectMapper.writerWithDefaultPrettyPrinter().writeValue(output, newRoot);
         } catch (IOException e) {
-            // 文件写入失败，仅更新内存，不阻断生效。
+            log.warn("action=weather_rules_write_failed file={} error={}",
+                    properties.getRulesFile(), e.getClass().getSimpleName());
         }
     }
 

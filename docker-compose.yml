@@ -76,7 +76,7 @@ services:
         set -uo pipefail
         for attempt in $$(seq 1 30); do
           ok=1
-          for topic in alert.ingested alert.cleared alert.ingested.dlt alert.cleared.dlt; do
+          for topic in alert.ingested alert.cleared alert.ingested.dlt alert.cleared.dlt weather.observation weather.observation.dlt; do
             if ! /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 \
                  --create --if-not-exists --topic "$$topic" --partitions 1 --replication-factor 1 >/dev/null 2>&1; then
               ok=0
@@ -171,12 +171,15 @@ services:
       SPRING_DATA_REDIS_HOST: ${SPRING_DATA_REDIS_HOST:-redis}
       SPRING_DATA_REDIS_PORT: ${SPRING_DATA_REDIS_PORT:-6379}
       WEATHER_ENABLED: ${WEATHER_ENABLED:-false}
-      WEATHER_RULES_FILE: file:/etc/triagedeck/weather-alert-rules.json
+      WEATHER_RULES_FILE: file:/etc/triagedeck/weather/weather-alert-rules.json
     ports:
       - "0.0.0.0:8080:8080"
     volumes:
       - ${CASBIN_POLICY_HOST_DIR:-./security/src/main/resources/casbin}:/etc/triagedeck/casbin:ro
-      - ${WEATHER_RULES_HOST_FILE:-./alert/src/main/resources/weather-alert-rules.json}:/etc/triagedeck/weather-alert-rules.json:ro
+      # 挂目录而不是单个文件：目录不存在时 Docker 可以安全创建；目录里没有规则文件时，
+      # 应用会用内置默认门限生成一份，因此缺自定义配置也不会启动失败。
+      # 目录可写是为了让 PUT /api/weather/rules 的热更新能落盘（ADR-0019）。
+      - ${WEATHER_RULES_HOST_DIR:-./.local/weather}:/etc/triagedeck/weather
     depends_on:
       postgres:
         condition: service_healthy

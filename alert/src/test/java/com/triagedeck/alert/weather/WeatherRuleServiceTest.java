@@ -6,9 +6,13 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.springframework.core.io.ByteArrayResource;
+import org.springframework.core.io.DefaultResourceLoader;
 import org.springframework.core.io.ResourceLoader;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -18,6 +22,9 @@ import com.triagedeck.alert.domain.Severity;
 class WeatherRuleServiceTest {
 
     private final ObjectMapper objectMapper = new ObjectMapper();
+
+    @TempDir
+    Path tempDir;
 
     @Test
     void should_classify_temperature_and_precipitation_with_inclusive_thresholds() throws Exception {
@@ -66,6 +73,61 @@ class WeatherRuleServiceTest {
         assertThatThrownBy(() -> service.evaluate(objectMapper.readTree(
                 "{\"temperatureC\":\"not-a-number\",\"precipitation\":0}")))
                 .isInstanceOf(WeatherRuleService.InvalidWeatherMetricException.class);
+    }
+
+    @Test
+    void should_materialize_default_rules_when_file_is_missing() throws Exception {
+        Path rulesFile = tempDir.resolve("weather").resolve("weather-alert-rules.json");
+        Files.createDirectories(rulesFile.getParent());
+
+        WeatherRuleService service = serviceAt("file:" + rulesFile);
+
+        assertThat(rulesFile).isRegularFile();
+        assertThat(objectMapper.readTree(rulesFile.toFile()).path("temperatureC").path("CRITICAL").asDouble())
+                .isEqualTo(40.0);
+        assertThat(service.thresholdsJson().path("precipitationMm").path("LOW").asDouble()).isEqualTo(5.0);
+    }
+
+    @Test
+    void should_fall_back_to_defaults_when_path_is_a_directory() throws Exception {
+        Path rulesPath = tempDir.resolve("weather-alert-rules.json");
+        Files.createDirectories(rulesPath);
+
+        WeatherRuleService service = serviceAt("file:" + rulesPath);
+
+        assertThat(service.thresholdsJson().path("temperatureC").path("HIGH").asDouble()).isEqualTo(38.0);
+    }
+
+    @Test
+    void should_reject_file_whose_top_level_is_not_an_object() throws Exception {
+        Path rulesFile = tempDir.resolve("weather-alert-rules.json");
+        Files.writeString(rulesFile, "[]");
+
+        assertThatThrownBy(() -> serviceAt("file:" + rulesFile))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("顶层必须是对象");
+    }
+
+    @Test
+    void should_persist_threshold_updates_to_file() throws Exception {
+        Path rulesFile = tempDir.resolve("weather-alert-rules.json");
+        Files.writeString(rulesFile, """
+                {"temperatureC": {}, "precipitationMm": {}}
+                """);
+        WeatherRuleService service = serviceAt("file:" + rulesFile);
+
+        service.updateThresholds(objectMapper.readTree("""
+                {"temperatureC": {"HIGH": 33}, "precipitationMm": {}}
+                """));
+
+        assertThat(objectMapper.readTree(rulesFile.toFile()).path("temperatureC").path("HIGH").asDouble())
+                .isEqualTo(33.0);
+    }
+
+    private WeatherRuleService serviceAt(String location) {
+        WeatherProperties properties = new WeatherProperties();
+        properties.setRulesFile(location);
+        return new WeatherRuleService(objectMapper, new DefaultResourceLoader(), properties);
     }
 
     private WeatherRuleService service(String json) {
