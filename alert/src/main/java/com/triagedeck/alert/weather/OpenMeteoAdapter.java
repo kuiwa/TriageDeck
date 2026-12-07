@@ -1,8 +1,11 @@
 package com.triagedeck.alert.weather;
 
 import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -25,7 +28,7 @@ public class OpenMeteoAdapter {
     private static final Logger log = LoggerFactory.getLogger(OpenMeteoAdapter.class);
     private static final String BASE_URL = "https://api.open-meteo.com/v1/forecast";
 
-    private static final DateTimeFormatter ISO = DateTimeFormatter.ISO_OFFSET_DATE_TIME.withZone(ZoneOffset.UTC);
+    private static final DateTimeFormatter OFFSET_DATE_TIME = DateTimeFormatter.ISO_OFFSET_DATE_TIME;
 
     private final RestTemplate restTemplate;
     private final ObjectMapper objectMapper;
@@ -71,7 +74,7 @@ public class OpenMeteoAdapter {
         if (current.path("temperature_2m").isMissingNode()) {
             throw new IllegalStateException("open-meteo 缺少 temperature_2m");
         }
-        Instant observedAt = parseIso(current.path("time").asText());
+        Instant observedAt = parseObservedAt(current.path("time").asText());
         return new WeatherObservation(
                 locationKey,
                 collectedAt,
@@ -124,11 +127,24 @@ public class OpenMeteoAdapter {
         }
     }
 
-    private Instant parseIso(String text) {
+    /**
+     * Open-Meteo 在 {@code timezone=UTC} 时返回分钟精度且不带时区的时间（如 {@code 2026-12-07T09:30}）；
+     * 这里兼容带秒/带偏移的写法，无偏移一律按 UTC 解释。
+     */
+    static Instant parseObservedAt(String text) {
         if (text == null || text.isBlank()) {
             return null;
         }
-        return Instant.from(ISO.parse(text));
+        try {
+            return OffsetDateTime.parse(text, OFFSET_DATE_TIME).toInstant();
+        } catch (DateTimeParseException e) {
+            try {
+                return LocalDateTime.parse(text, DateTimeFormatter.ISO_LOCAL_DATE_TIME)
+                        .toInstant(ZoneOffset.UTC);
+            } catch (DateTimeParseException stillInvalid) {
+                throw new IllegalArgumentException("open-meteo 返回无法解析的观测时间: " + text, e);
+            }
+        }
     }
 
     /** 裁剪后的天气观测数据（不含无界供应商原文）。 */
