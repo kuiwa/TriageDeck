@@ -45,9 +45,9 @@ docker compose logs -f app
 ./gradlew :app:bootRun               # 后端跑宿主机（依赖仍由本文件提供）
 
 # 服务器（/opt/triagedeck，.env 里已有 TRIAGEDECK_IMAGE_TAG 与 KEYCLOAK_PUBLIC_URL）
-docker compose -f compose.server.yml up -d
-docker compose -f compose.server.yml ps
-docker compose -f compose.server.yml logs -f app
+# 完整步骤（含 kafka-init 与健康判据）见 §0.3；这里只列最常用命令。
+docker compose -f docker-compose.yml -f compose.server.yml ps
+docker compose -f docker-compose.yml -f compose.server.yml logs -f app
 ```
 
 ## 0.2 Redis 告警缓存与 metrics
@@ -82,6 +82,188 @@ curl -fsS \
 ```
 
 响应 `measurements` 中的 `COUNT` 是匹配该 `cache.type` / `cache.result` 的观测次数。将 `cache.result:hit` 改为 `cache.result:miss` 可查询未命中；`cache.type:active_detail` 可查看活动详情。若缓存开关关闭，读请求会记录 `bypass`，不会产生缓存命中。
+
+## 0.3 服务器手动启动（与 CD 同一条命令）
+
+服务器上不要用 `docker compose up -d --build`：服务器没有源码构建步骤，`compose.server.yml`
+已把 app 固定为 GHCR 镜像（`build: !reset null`）。手动启动与 `scripts/deploy-server.sh`
+第 8 步使用同一组命令：
+
+```bash
+cd /opt/triagedeck
+
+# 1) 启动并等待健康（显式两份文件，与 deploy-server.sh 完全一致）
+docker compose -f docker-compose.yml -f compose.server.yml \
+  up -d --wait --wait-timeout 420 postgres keycloak kafka redis app
+
+# 2) 建 topic（幂等的一次性任务；新数据卷首次启动必须执行）
+docker compose -f docker-compose.yml -f compose.server.yml \
+  run --rm kafka-init
+
+# 3) 判据：本机 health 为 UP
+curl -fsS http://127.0.0.1:8080/actuator/health
+```
+
+`compose.server.yml` 用 `include:` 引用了 `docker-compose.yml`，因此
+`docker compose -f compose.server.yml up -d` 与上面的双文件写法等价；需要逐字对齐 CD 时用双文件写法。
+
+启动前确认：
+
+- 以专用非 root 部署用户（Docker 组）执行，不要用 `sudo`；
+- `/opt/triagedeck/.env` 存在，且恰有一行 `TRIAGEDECK_IMAGE_TAG=<40 位 commit SHA>` 与
+  `KEYCLOAK_PUBLIC_URL=https://app.kevivian.com`；
+- `/opt/triagedeck/keycloak/realm-export.json` 存在；
+- `.env` 中 `POSTGRES_PASSWORD`、`KEYCLOAK_ADMIN_PASSWORD`、`KC_DEMO_*_PASSWORD`、
+  `KC_COLLECTOR_SECRET` 均已填写。缺任何一个，Compose 会在解析阶段直接报缺少必填变量。
+
+常用观察命令：
+
+```bash
+cd /opt/triagedeck
+docker compose -f docker-compose.yml -f compose.server.yml ps
+docker compose -f docker-compose.yml -f compose.server.yml logs -f app
+docker compose -f docker-compose.yml -f compose.server.yml logs --tail=100 kafka-init
+```
+
+判据补充：
+
+- `postgres`、`keycloak`、`kafka`、`redis`、`app` 应为 running/healthy；
+  `kafka-init` 成功退出（`exited 0`）是正常状态，它不是常驻服务。
+- Keycloak discovery 的 `issuer` 必须等于 app 的 `KEYCLOAK_ISSUER_URI`；两者都由
+  `.env` 的 `KEYCLOAK_PUBLIC_URL` 派生，不一致会导致登录后 401 循环。可在服务器核对：
+
+```bash
+cd /opt/triagedeck
+endpoint="$(docker compose -f docker-compose.yml -f compose.server.yml port keycloak 8080 | head -n1)"
+curl -fsS "http://$endpoint/realms/triagedeck/.well-known/openid-configuration" \
+  | python3 -c 'import json,sys; print(json.load(sys.stdin)["issuer"])'
+grep -E '^KEYCLOAK_PUBLIC_URL=' .env
+```
+
+这一命令只启动 `.env` 中**当前**的镜像 tag，不会发布新版本，也没有 CD 的部署前快照与
+自动回滚。发新版本请走 `main` 的 CI/CD；确需手动换版本时按下面「指定 app 版本」操作。
+
+### 指定 app 版本
+
+app 版本只由 `/opt/triagedeck/.env` 的两个变量决定，`compose.server.yml` 拼成
+`image: <TRIAGEDECK_IMAGE_REPOSITORY>:<TRIAGEDECK_IMAGE_TAG>`：
+
+```dotenv
+# 必填，镜像 tag。CD 每次部署自动改写为当次 main 的 40 位 commit SHA
+TRIAGEDECK_IMAGE_TAG=4c2372e5d5402a90e63d526bc515d34eac580ec4
+# 可选，默认 ghcr.dockerproxy.net/kuiwa/triagedeck
+TRIAGEDECK_IMAGE_REPOSITORY=ghcr.dockerproxy.net/kuiwa/triagedeck
+```
+
+手动切换版本：
+
+```bash
+cd /opt/triagedeck
+tag=COMMIT_SHA_HERE
+repo="$(sed -n 's/^TRIAGEDECK_IMAGE_REPOSITORY=//p' .env)"
+repo="${repo:-ghcr.dockerproxy.net/kuiwa/triagedeck}"
+sed -i "s/^TRIAGEDECK_IMAGE_TAG=.*/TRIAGEDECK_IMAGE_TAG=$tag/" .env
+docker pull "$repo:$tag"
+docker compose -f docker-compose.yml -f compose.server.yml up -d --wait --wait-timeout 420 app
+```
+
+- `TRIAGEDECK_IMAGE_TAG` 以 40 位提交 SHA 为准；`latest` 只适合临时试跑，不能作为回滚依据。
+- 查看当前运行的版本：
+
+  ```bash
+  cd /opt/triagedeck
+  docker compose -f docker-compose.yml -f compose.server.yml ps -q app \
+    | xargs -r docker inspect --format '{{.Config.Image}}'
+  ```
+
+- 自动部署（`deploy-server.sh`）会校验 tag 必须是 40 位 SHA，且部署前把当前镜像打成 `:rollback`。
+- 只改 `.env` 不会影响已运行容器，必须 `up -d` 重建 app；Keycloak 等其它服务无需重启。
+- 镜像回滚不会回滚 Flyway 迁移与数据；跨版本降级前先确认 schema 兼容并有备份。
+
+### 用 CD 脚本部署指定 SHA（手工触发）
+
+CD 的部署动作全在 `scripts/deploy-server.sh` 中：快照当前 app 容器 → 改写 `.env` 的 tag →
+拉镜像 → `up -d --wait` → `run --rm kafka-init` → 校验 health 与 OIDC issuer → 失败自动回滚。
+手工部署就是把「上传文件」「执行脚本」这两步自己做一遍，以
+`397831e21c175951353a35421f530dfd675e218f` 为例。
+
+**文件必须取自同一个提交。** CD 检出的是被测提交；`docker-compose.yml` 在不同提交之间有差异
+（例如较新提交多了天气规则挂载，而服务器没有 `alert/src/...` 源码目录），用当前工作区文件
+部署旧镜像会导致容器起不来。
+
+#### 路径 A：从本机推送到服务器
+
+```bash
+cd /path/to/TriageDeck
+tag=397831e21c175951353a35421f530dfd675e218f
+stage="/tmp/triagedeck-deploy-$tag"   # 目录名是脚本的硬校验，不能改
+
+# 1) 按 CD 的方式，从该提交取出三件套
+rm -rf "$stage" && mkdir -p "$stage"
+git archive "$tag" docker-compose.yml compose.server.yml scripts/deploy-server.sh \
+  | tar -x -C "$stage"
+
+# 2) 传到服务器同名目录（deploy 为专用部署用户，HOST 换成实际地址）
+ssh -p "${DEPLOY_PORT:-22}" deploy@HOST "mkdir -m 700 -p '$stage'"
+scp -P "${DEPLOY_PORT:-22}" \
+  "$stage/docker-compose.yml" "$stage/compose.server.yml" "$stage/scripts/deploy-server.sh" \
+  "deploy@HOST:$stage/"
+
+# 3) 执行；脚本自己 cd /opt/triagedeck，结束时删除 stage 文件
+ssh -p "${DEPLOY_PORT:-22}" deploy@HOST "bash '$stage/deploy-server.sh' '$tag' '$stage'"
+```
+
+#### 路径 B：直接在服务器上执行
+
+前提：`/opt/triagedeck` 是仓库 clone，且该提交已在本地对象库中。
+
+```bash
+cd /opt/triagedeck && git fetch --all --tags
+tag=397831e21c175951353a35421f530dfd675e218f
+stage="/tmp/triagedeck-deploy-$tag"
+rm -rf "$stage" && mkdir -m 700 -p "$stage"
+git archive "$tag" docker-compose.yml compose.server.yml scripts/deploy-server.sh \
+  | tar -x -C "$stage"
+bash "$stage/deploy-server.sh" "$tag" "$stage"
+```
+
+#### 前置检查（不满足脚本会直接退出）
+
+```bash
+cd /opt/triagedeck
+id -un                                                   # 必须是 deploy 等非 root 用户
+grep -c '^TRIAGEDECK_IMAGE_TAG=' .env                    # 必须为 1
+test -f keycloak/realm-export.json && echo realm-ok
+docker compose -f docker-compose.yml -f compose.server.yml config --quiet && echo compose-ok
+docker compose -f docker-compose.yml -f compose.server.yml ps -q app   # 必须有输出
+docker pull ghcr.dockerproxy.net/kuiwa/triagedeck:397831e21c175951353a35421f530dfd675e218f
+```
+
+- `ps -q app` 无输出说明当前没有运行中的 app，脚本会以
+  「An existing app container is required so a failed deployment can be rolled back.」退出；
+  先按 §0.3 起栈再执行部署脚本。
+- 脚本只在本地没有该 tag 时才拉取；镜像仓库不是 `ghcr.io` 时会与 `ghcr.io` 比对 manifest digest，
+  取不到只告警、不阻断。
+
+#### 成功判据
+
+脚本最后一行输出：
+
+```text
+Deployed image ghcr.dockerproxy.net/kuiwa/triagedeck:397831e21c…; local health and in-cluster OIDC issuer checks passed.
+```
+
+随后复核：
+
+```bash
+cd /opt/triagedeck
+grep '^TRIAGEDECK_IMAGE_TAG=' .env
+docker compose -f docker-compose.yml -f compose.server.yml ps
+curl -fsS http://127.0.0.1:8080/actuator/health
+```
+
+注意：脚本会把该提交的两份 Compose 文件安装到 `/opt/triagedeck`，下次 CD 部署新版本会再覆盖回来；
+部署旧提交会连同旧编排配置一起生效，且不回滚 Flyway 迁移与数据。
 
 ## 1. 部署链路
 
