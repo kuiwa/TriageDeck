@@ -1,0 +1,15 @@
+# 构建上下文瘦身：前端依赖与构建产物一律在 Dockerfile 里重新生成。
+# 尤其是 frontend/vite.config.js —— 本地 tsc 残留的旧产物会优先于 vite.config.ts
+# 被 Vite 加载，导致多入口（landing）配置被静默忽略。
+.git
+.gradle
+build
+*/build
+frontend/node_modules
+frontend/dist
+frontend/.vite
+frontend/*.tsbuildinfo
+frontend/vite.config.js
+frontend/vite.config.d.ts
+.local
+.playwright

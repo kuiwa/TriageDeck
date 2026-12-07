@@ -36,8 +36,10 @@ public class SecurityConfig {
                         .requestMatchers("/actuator/health").permitAll()
                         .requestMatchers("/actuator/metrics", "/actuator/metrics/**").hasRole("admin")
                         // 前端静态资源与 SPA 入口（docs/02-design.md §3：静态资源不鉴权）
+                        // /landing/**：官网首页（根域 kevivian.com 直接反代到这里），登录前必须可见
                         .requestMatchers("/", "/index.html", "/assets/**", "/favicon.ico", "/callback")
                         .permitAll()
+                        .requestMatchers("/landing/**").permitAll()
                         // 前端运行期配置：登录前就要读，必须公开
                         .requestMatchers("/runtime-config.js").permitAll()
                         .requestMatchers("/api/whoami", "/api/_perm/check").authenticated()
