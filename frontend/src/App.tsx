@@ -13,8 +13,8 @@ import { MOCK_WHOAMI } from "./shared/mockData";
 import { AlertTable } from "./features/alerts/components/AlertTable";
 import { HistoryTable } from "./features/alerts/components/HistoryTable";
 import { AlertDetailPanel } from "./features/alerts/components/AlertDetailPanel";
-import { WeatherRulesPanel } from "./features/alerts/components/WeatherRulesPanel";
-import { WeatherCollectPanel } from "./features/alerts/components/WeatherCollectPanel";
+import { Topbar } from "./features/alerts/components/Topbar";
+import { WeatherPage } from "./features/alerts/components/WeatherPage";
 import { AuditTable } from "./features/audit/components/AuditTable";
 import { AiQueryPanel } from "./features/ai/components/AiQueryPanel";
 import { IngestForm } from "./features/alerts/components/IngestForm";
@@ -281,54 +281,7 @@ export function App() {
 
   return (
     <main className="app-shell">
-      <nav className="topbar" aria-label="主导航">
-        <div className="brand-lockup">
-          <div className="brand-mark" aria-hidden="true">TD</div>
-          <div>
-            <h1 className="brand-name">TriageDeck</h1>
-            <p className="brand-description">告警分诊台 · 统一审计控制台</p>
-          </div>
-        </div>
-        <div className="account-actions">
-          <span className="account-chip">
-            <strong>{whoami.data?.username || "user"}</strong>
-            {" · "}
-            {whoami.data?.roles.join(", ") || "viewer"}
-          </span>
-          <div className="topbar-account-links">
-            <a
-              className="button button-secondary"
-              href={KEYCLOAK_ACCOUNT_PROFILE_URL}
-              target="_blank"
-              rel="noreferrer"
-            >
-              Profile
-            </a>
-            <a
-              className="button button-secondary"
-              href={KEYCLOAK_ACCOUNT_PASSWORD_URL}
-              target="_blank"
-              rel="noreferrer"
-            >
-              Password
-            </a>
-            <a
-              className="button button-secondary"
-              href={KEYCLOAK_ADMIN_CONSOLE_URL}
-              target="_blank"
-              rel="noreferrer"
-            >
-              Keycloak Admin console
-            </a>
-          </div>
-          <button
-            onClick={() => void userManager.signoutRedirect()}
-            className="button button-quiet"
-          >
-            退出
-          </button>
-        </div>
-      </nav>
+      <Topbar whoami={whoami.data ?? null} />
 
       <SeverityDashboard
         summary={severitySummary.data}
@@ -430,21 +383,7 @@ export function App() {
       ) : activeView === "ai" ? (
         <AiQueryPanel accessToken={user?.access_token ?? null} />
       ) : activeView === "weather" ? (
-        <>
-          <section className="dashboard-heading" aria-labelledby="weather-title">
-            <div>
-              <p className="eyebrow">Weather management</p>
-              <h2 className="page-title" id="weather-title">天气管理</h2>
-              <p className="page-description">
-                配置天气告警门限并手动触发采集。门限保存后立即生效，无需重启后端。
-              </p>
-            </div>
-          </section>
-          <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
-            <WeatherRulesPanel />
-            <WeatherCollectPanel />
-          </div>
-        </>
+        <WeatherPage />
       ) : activeView === "ingest" ? (
         <IngestForm accessToken={user?.access_token ?? null} canIngest={canIngest} />
       ) : detailId !== null ? (
@@ -563,23 +502,7 @@ function MockApp() {
 
   return (
     <main className="app-shell">
-      <nav className="topbar" aria-label="主导航">
-        <div className="brand-lockup">
-          <div className="brand-mark" aria-hidden="true">TD</div>
-          <div>
-            <h1 className="brand-name">TriageDeck</h1>
-            <p className="brand-description">告警分诊台 · 统一审计控制台</p>
-          </div>
-        </div>
-        <div className="account-actions">
-          <span className="account-chip">
-            <strong>{MOCK_WHOAMI.username}</strong>
-            {" · "}
-            {MOCK_WHOAMI.roles.join(", ") || "viewer"}
-          </span>
-          <span className="mock-badge">模拟演示模式</span>
-        </div>
-      </nav>
+      <Topbar whoami={MOCK_WHOAMI} />
 
       <SeverityDashboard
         summary={{
