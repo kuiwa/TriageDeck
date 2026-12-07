@@ -14,7 +14,7 @@ BOOTSTRAP="${KAFKA_BOOTSTRAP_SERVERS:-localhost:9092}"
 PARTITIONS="${KAFKA_TOPIC_PARTITIONS:-1}"
 REPLICATION="${KAFKA_TOPIC_REPLICATION:-1}"
 
-TOPICS=(alert.ingested alert.cleared alert.ingested.dlt alert.cleared.dlt)
+TOPICS=(alert.ingested alert.cleared alert.ingested.dlt alert.cleared.dlt weather.observation weather.observation.dlt)
 
 if [[ ! -x "${KAFKA_BIN}/kafka-topics" ]]; then
   echo "找不到 ${KAFKA_BIN}/kafka-topics（用 KAFKA_BIN=... 指定 Kafka 安装目录）" >&2

@@ -47,6 +47,52 @@ if [[ "$tag_count" != "1" ]]; then
   echo "The server .env must contain exactly one TRIAGEDECK_IMAGE_TAG entry." >&2
   exit 1
 fi
+
+# 天气规则：仓库只在镜像里提供默认配置（classpath:weather-alert-rules.json）。
+# 服务器独有配置放在部署目录自己的 weather/ 子目录，不放进仓库工作树，也不由 CD 下发；
+# 该目录为空时应用会用默认配置生成一份，因此缺自定义配置不会导致启动失败。
+weather_rules_dir="$deploy_dir/weather"
+weather_rules_file="$weather_rules_dir/weather-alert-rules.json"
+legacy_rules_file="$deploy_dir/weather-alert-rules.json"
+mkdir -p -- "$weather_rules_dir"
+# 旧版本把规则文件放在部署目录根部（或用 WEATHER_RULES_HOST_FILE 指定单文件），
+# 迁移到 weather/ 子目录（不覆盖已有的新文件）。
+legacy_configured_rules_file="$(sed -n 's/^WEATHER_RULES_HOST_FILE=//p' "$env_file" | tail -n 1)"
+if [[ -f "$legacy_configured_rules_file" && ! -f "$weather_rules_file" ]]; then
+  if [[ "$legacy_configured_rules_file" == "$deploy_dir"/* ]]; then
+    mv -- "$legacy_configured_rules_file" "$weather_rules_file"
+  else
+    install -m 644 -- "$legacy_configured_rules_file" "$weather_rules_file"
+  fi
+fi
+if [[ -f "$legacy_rules_file" && ! -f "$weather_rules_file" ]]; then
+  mv -- "$legacy_rules_file" "$weather_rules_file"
+fi
+# 迁移完成后删除部署目录根部残留的旧文件，避免与新位置混淆。
+if [[ -f "$legacy_rules_file" && -f "$weather_rules_file" && "$legacy_rules_file" != "$weather_rules_file" ]]; then
+  rm -f -- "$legacy_rules_file"
+fi
+if ! grep -q '^WEATHER_RULES_HOST_DIR=' "$env_file"; then
+  printf 'WEATHER_RULES_HOST_DIR=%s\n' "$weather_rules_dir" >> "$env_file"
+fi
+# 旧的单文件变量已废弃，注释掉避免与新目录变量混淆。
+sed -i 's|^WEATHER_RULES_HOST_FILE=|# WEATHER_RULES_HOST_FILE=|' "$env_file"
+
+# 挂载目录必须是目录，规则文件（若存在）必须是普通文件；否则容器会读到空内容后启动即崩，
+# 这里提前给出可执行的错误，而不是等到 up --wait 判 unhealthy 再回滚。
+configured_rules_dir="$(sed -n 's/^WEATHER_RULES_HOST_DIR=//p' "$env_file" | tail -n 1)"
+configured_rules_dir="${configured_rules_dir:-$weather_rules_dir}"
+if [[ -e "$configured_rules_dir" && ! -d "$configured_rules_dir" ]]; then
+  echo "WEATHER_RULES_HOST_DIR must be a directory, but it is not: $configured_rules_dir" >&2
+  exit 1
+fi
+configured_rules_file="$configured_rules_dir/weather-alert-rules.json"
+if [[ -e "$configured_rules_file" && ! -f "$configured_rules_file" ]]; then
+  echo "Weather rules path must be a regular file, but it is not: $configured_rules_file" >&2
+  echo "Remove the stray path and re-run the deployment." >&2
+  exit 1
+fi
+
 if ! compose config --quiet; then
   echo "The server Compose configuration is invalid." >&2
   exit 1

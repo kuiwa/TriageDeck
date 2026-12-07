@@ -61,3 +61,7 @@ test-results/
 .devcontainer/vscode-state/
 
 .local/
+
+# 服务器部署目录（/opt/triagedeck 同时是一个 git 工作树）里的运行时配置目录。
+# 仓库只提供默认配置（打进镜像）；服务器独有配置放在这个独立目录，不进仓库。
+/weather/

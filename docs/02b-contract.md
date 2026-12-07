@@ -86,7 +86,7 @@
 | `app.kafka.consumer.group.weather` | `triagedeck-weather-ingest` | 天气观测消费组 |
 | `app.weather.enabled` | `false` | 天气采集总开关，首期默认关，显式开启 |
 | `app.weather.locations` | — | 地点列表，如 `chengdu,beijing`；各地点相互隔离，单地点失败不阻断其他 |
-| `app.weather.rules-file` | `classpath:weather-alert-rules.json` | 天气分级 JSON 规则文件；可由 env `WEATHER_RULES_FILE` 覆盖，启动时加载 |
+| `app.weather.rules-file` | `classpath:weather-alert-rules.json` | 天气分级 JSON 规则文件；可由 env `WEATHER_RULES_FILE` 覆盖。缺失/为空/不可读时回退内置默认值并尽力落盘，内容非法时启动失败（ADR-0020） |
 | `app.weather.poll-interval` | `300s` | 采集周期 |
 | `app.weather.request-timeout` | `10s` | 供应商 HTTP 请求超时 |
 | `app.weather.max-retries` | `2` | 有限重试次数 |
@@ -638,6 +638,8 @@
 ```
 
 数值由部署方配置，两组均可为空对象。比较为 `观测值 >= 门限`，门限按 LOW → CRITICAL 单调递增；未命中任一门限的级别为 `INFO`。温度使用摄氏度；降水使用 Open-Meteo `current.precipitation`，单位毫米，不作小时/日累计。一次观测采用气温与降水命中等级中的较高者。
+
+规则文件遵循 ADR-0020：仓库内 `classpath:weather-alert-rules.json` 是随镜像发布的默认配置；服务器使用 `/opt/triagedeck/weather/weather-alert-rules.json`（容器内 `/etc/triagedeck/weather/weather-alert-rules.json`）。该文件缺失、为空、是目录或不可读时，应用使用内置默认值并尽力写回一份；文件存在但内容非法（顶层非对象、未知指标、级别非法、门限不单调）时启动失败。
 
 天气日报告警每个城市、每个 `Asia/Shanghai` 自然日一条，`eventCode=WEATHER_DAILY_<yyyyMMdd>`。每次有效观测更新其级别和最新 payload，级别跟随最新观测可升可降；payload 至少含 `weatherDate`、`temperatureC`、`precipitation`、`precipitationUnit`、`severityThresholds`。每日零点经 SYSTEM 清除前一日仍活动的天气日报告警。
 
