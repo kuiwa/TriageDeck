@@ -259,6 +259,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/weather/rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查询当前天气门限配置（权限 weather:configure） */
+        get: operations["getWeatherRules"];
+        /** 更新天气门限配置，热更新立即生效（权限 weather:configure） */
+        put: operations["updateWeatherRules"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -337,6 +355,22 @@ export interface components {
         WeatherCollectResponse: {
             count: number;
             message?: string;
+        };
+        WeatherRules: {
+            temperatureC: {
+                [key: string]: number;
+            };
+            precipitationMm: {
+                [key: string]: number;
+            };
+        };
+        WeatherRulesUpdate: {
+            temperatureC: {
+                [key: string]: number;
+            };
+            precipitationMm: {
+                [key: string]: number;
+            };
         };
         AlertHistoryPage: components["schemas"]["PageMeta"] & {
             items: components["schemas"]["AlertHistoryView"][];
@@ -1015,6 +1049,55 @@ export interface operations {
                     "application/json": components["schemas"]["WeatherCollectResponse"];
                 };
             };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getWeatherRules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 天气门限配置 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WeatherRules"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    updateWeatherRules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WeatherRulesUpdate"];
+            };
+        };
+        responses: {
+            /** @description 更新后的天气门限配置 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WeatherRules"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
         };

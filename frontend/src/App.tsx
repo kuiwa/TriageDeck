@@ -13,6 +13,8 @@ import { MOCK_WHOAMI } from "./shared/mockData";
 import { AlertTable } from "./features/alerts/components/AlertTable";
 import { HistoryTable } from "./features/alerts/components/HistoryTable";
 import { AlertDetailPanel } from "./features/alerts/components/AlertDetailPanel";
+import { WeatherRulesPanel } from "./features/alerts/components/WeatherRulesPanel";
+import { WeatherCollectPanel } from "./features/alerts/components/WeatherCollectPanel";
 import { AuditTable } from "./features/audit/components/AuditTable";
 import { AiQueryPanel } from "./features/ai/components/AiQueryPanel";
 import { IngestForm } from "./features/alerts/components/IngestForm";
@@ -81,7 +83,7 @@ export function App() {
   const [historyFilters, setHistoryFilters] = useState<AlertsQueryParams>({ size: PAGE_SIZE });
   const [clearMessage, setClearMessage] = useState<string | null>(null);
   const [detailId, setDetailId] = useState<string | null>(null);
-  const [activeView, setActiveView] = useState<"alerts" | "audit" | "ai" | "ingest">("alerts");
+  const [activeView, setActiveView] = useState<"alerts" | "audit" | "ai" | "ingest" | "weather">("alerts");
   useEffect(() => {
     let active = true;
     void initializeAuthentication()
@@ -405,6 +407,17 @@ export function App() {
           >
             告警上报
           </button>
+          <button
+            role="tab"
+            aria-selected={activeView === "weather"}
+            className={`tab-button ${activeView === "weather" ? "tab-active" : ""}`}
+            onClick={() => {
+              setActiveView("weather");
+              setDetailId(null);
+            }}
+          >
+            天气管理
+          </button>
         </div>
       </section>
 
@@ -416,6 +429,22 @@ export function App() {
         <AuditTable accessToken={user?.access_token ?? null} />
       ) : activeView === "ai" ? (
         <AiQueryPanel accessToken={user?.access_token ?? null} />
+      ) : activeView === "weather" ? (
+        <>
+          <section className="dashboard-heading" aria-labelledby="weather-title">
+            <div>
+              <p className="eyebrow">Weather management</p>
+              <h2 className="page-title" id="weather-title">天气管理</h2>
+              <p className="page-description">
+                配置天气告警门限并手动触发采集。门限保存后立即生效，无需重启后端。
+              </p>
+            </div>
+          </section>
+          <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+            <WeatherRulesPanel />
+            <WeatherCollectPanel />
+          </div>
+        </>
       ) : activeView === "ingest" ? (
         <IngestForm accessToken={user?.access_token ?? null} canIngest={canIngest} />
       ) : detailId !== null ? (
