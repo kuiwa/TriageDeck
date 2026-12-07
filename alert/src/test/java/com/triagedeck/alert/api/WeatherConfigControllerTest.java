@@ -1,15 +1,12 @@
 package com.triagedeck.alert.api;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.http.ResponseEntity;
@@ -44,23 +41,50 @@ class WeatherConfigControllerTest {
 
     @Test
     void should_collect_all_registered_locations() {
-        when(configService.locations()).thenReturn(Set.of("chengdu", "beijing"));
+        when(collector.collectAllNow())
+                .thenReturn(new WeatherCollector.CollectOutcome(2, 2, List.of()));
 
         ResponseEntity<Object> result = controller.collectAll();
 
         assertThat(result.getStatusCode().is2xxSuccessful()).isTrue();
-        verify(collector, times(1)).collectAndPublish("chengdu");
-        verify(collector, times(1)).collectAndPublish("beijing");
+        assertThat(result.getBody()).isEqualTo(Map.of(
+                "count", 2, "succeeded", 2, "failed", 0, "failures", List.of()));
+    }
+
+    @Test
+    void should_report_failed_locations() {
+        when(collector.collectAllNow()).thenReturn(new WeatherCollector.CollectOutcome(
+                2, 1, List.of(new WeatherCollector.CollectFailure("beijing", "open-meteo 返回空响应"))));
+
+        ResponseEntity<Object> result = controller.collectAll();
+
+        assertThat(result.getBody()).isEqualTo(Map.of(
+                "count", 2,
+                "succeeded", 1,
+                "failed", 1,
+                "failures", List.of(new WeatherCollector.CollectFailure("beijing", "open-meteo 返回空响应"))));
     }
 
     @Test
     void should_return_zero_when_no_locations_registered() {
-        when(configService.locations()).thenReturn(Set.of());
+        when(collector.collectAllNow())
+                .thenReturn(new WeatherCollector.CollectOutcome(0, 0, List.of()));
 
         ResponseEntity<Object> result = controller.collectAll();
 
         assertThat(result.getStatusCode().is2xxSuccessful()).isTrue();
-        verify(collector, never()).collectAndPublish(anyString());
+        assertThat(result.getBody()).isEqualTo(Map.of(
+                "message", "no locations registered",
+                "count", 0, "succeeded", 0, "failed", 0, "failures", List.of()));
+    }
+
+    @Test
+    void should_upsert_location_with_explicit_coordinates() {
+        ResponseEntity<Object> result = controller.upsertLocation(
+                new WeatherConfigController.UpsertLocationRequest("shanghai", 31.2304, 121.4737));
+
+        assertThat(result.getStatusCode().is2xxSuccessful()).isTrue();
+        verify(configService).upsert("shanghai", 31.2304, 121.4737);
     }
 
     @Test

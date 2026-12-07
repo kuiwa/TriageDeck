@@ -346,6 +346,10 @@ export interface components {
         };
         WeatherLocationRequest: {
             location: string;
+            /** @description 可选；与 longitude 同时提供，缺省时使用 app.weather.coordinates */
+            latitude?: number;
+            /** @description 可选；与 latitude 同时提供 */
+            longitude?: number;
         };
         WeatherLocationResponse: {
             location: string;
@@ -353,8 +357,18 @@ export interface components {
             status: "registered";
         };
         WeatherCollectResponse: {
+            /** @description 本轮尝试采集的城市总数 */
             count: number;
+            succeeded: number;
+            failed: number;
+            failures: components["schemas"]["WeatherCollectFailure"][];
+            /** @description 无城市可采集时返回 no locations registered */
             message?: string;
+        };
+        WeatherCollectFailure: {
+            location: string;
+            /** @description 采集失败原因（已裁剪长度） */
+            reason: string;
         };
         WeatherRules: {
             temperatureC: {

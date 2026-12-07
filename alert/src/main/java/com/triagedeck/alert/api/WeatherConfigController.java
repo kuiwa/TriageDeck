@@ -1,5 +1,6 @@
 package com.triagedeck.alert.api;
 
+import java.util.List;
 import java.util.Map;
 
 import org.springframework.http.ResponseEntity;
@@ -34,11 +35,15 @@ public class WeatherConfigController {
         this.traceIds = traceIds;
     }
 
-    /** 注册一个城市，添加后立即生效。天气门限统一从 JSON 规则文件读取。 */
+    /** 注册一个城市，可显式提供坐标；添加后立即生效。天气门限统一从 JSON 规则文件读取。 */
     @PostMapping("/locations")
     @RequirePermission(obj = "weather", act = "configure")
     public ResponseEntity<Object> upsertLocation(@RequestBody UpsertLocationRequest request) {
-        configService.upsert(request.location());
+        if (request.latitude() == null && request.longitude() == null) {
+            configService.upsert(request.location());
+        } else {
+            configService.upsert(request.location(), request.latitude(), request.longitude());
+        }
         return ResponseEntity.ok(Map.of("location", request.location(), "status", "registered"));
     }
 
@@ -46,18 +51,20 @@ public class WeatherConfigController {
     @PostMapping("/collect")
     @RequirePermission(obj = "weather", act = "configure")
     public ResponseEntity<Object> collectAll() {
-        var locations = configService.locations();
-        if (locations.isEmpty()) {
-            return ResponseEntity.ok(Map.of("message", "no locations registered", "count", 0));
+        WeatherCollector.CollectOutcome outcome = collector.collectAllNow();
+        if (outcome.count() == 0) {
+            return ResponseEntity.ok(Map.of(
+                    "message", "no locations registered",
+                    "count", 0,
+                    "succeeded", 0,
+                    "failed", 0,
+                    "failures", List.of()));
         }
-        for (String location : locations) {
-            try {
-                collector.collectAndPublish(location);
-            } catch (Exception e) {
-                // 单个城市失败不阻断其他城市，已在 collectAndPublish 内记结构化错误
-            }
-        }
-        return ResponseEntity.ok(Map.of("count", locations.size()));
+        return ResponseEntity.ok(Map.of(
+                "count", outcome.count(),
+                "succeeded", outcome.succeeded(),
+                "failed", outcome.failures().size(),
+                "failures", outcome.failures()));
     }
 
     /** 查询当前天气门限配置。 */
@@ -75,6 +82,10 @@ public class WeatherConfigController {
         return ResponseEntity.ok(result);
     }
 
-    public record UpsertLocationRequest(String location) {
+    public record UpsertLocationRequest(String location, Double latitude, Double longitude) {
+        /** 兼容仅传 location 的旧请求体。 */
+        public UpsertLocationRequest(String location) {
+            this(location, null, null);
+        }
     }
 }

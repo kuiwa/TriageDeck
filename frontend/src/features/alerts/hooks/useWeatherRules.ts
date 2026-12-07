@@ -7,22 +7,22 @@ import {
 
 /**
  * 天气门限规则：查询 + 热更新。
- * 保存后后端立即生效，无需重启。
+ * 保存后后端立即生效，无需重启。无权限时不发查询。
  */
-export function useWeatherRules(accessToken: string | null) {
+export function useWeatherRules(accessToken: string | null, enabled = true) {
   const query = useQuery<WeatherRulesView, Error>({
     queryKey: ["weather", "rules"],
     queryFn: async () => {
-      if (!accessToken) throw new Error("NO_TOKEN");
+      if (!accessToken) throw new Error("未登录或登录已过期，请重新登录");
       return await fetchWeatherRules(accessToken);
     },
-    enabled: !!accessToken,
+    enabled: enabled && !!accessToken,
     staleTime: 30_000,
   });
 
   const mutation = useMutation<WeatherRulesView, Error, WeatherRulesUpdateRequest>({
     mutationFn: async (rules) => {
-      if (!accessToken) throw new Error("NO_TOKEN");
+      if (!accessToken) throw new Error("未登录或登录已过期，请重新登录");
       return await updateWeatherRules(accessToken, rules);
     },
   });

@@ -1,3 +1,4 @@
+import type { components } from "./schema";
 import type {
   AiQueryResponse,
   AlertDetailView,
@@ -10,6 +11,9 @@ import type {
   WeatherRulesUpdateRequest,
   WeatherRulesView,
 } from "./types";
+
+/** 手动采集结果，直接取自 openapi 生成类型（含逐城市失败原因）。 */
+export type WeatherCollectResult = components["schemas"]["WeatherCollectResponse"];
 
 export interface WhoAmI {
   username: string;
@@ -286,6 +290,22 @@ function toIsoUtc(value: string): string {
   return Number.isNaN(date.getTime()) ? value : date.toISOString();
 }
 
+/**
+ * 读取后端 `{code,message,traceId}` 错误体，拼上 HTTP 状态，便于前端直接展示。
+ * 非 JSON 错误体回退到 fallback 文案。
+ */
+async function weatherRequestError(response: Response, fallback: string): Promise<string> {
+  try {
+    const body = (await response.json()) as { message?: string };
+    if (body.message) {
+      return `${body.message}（HTTP ${response.status}）`;
+    }
+  } catch {
+    // 错误体不是 JSON，使用兜底文案
+  }
+  return `${fallback}（HTTP ${response.status}）`;
+}
+
 export async function fetchWeatherRules(
   accessToken: string | null
 ): Promise<WeatherRulesView> {
@@ -294,7 +314,7 @@ export async function fetchWeatherRules(
   });
   if (response.status === 401) throw new Error("UNAUTHORIZED");
   if (response.status === 403) throw new Error("无权查看天气规则（缺少 weather:configure 权限）");
-  if (!response.ok) throw new Error("FETCH_WEATHER_RULES_FAILED");
+  if (!response.ok) throw new Error(await weatherRequestError(response, "FETCH_WEATHER_RULES_FAILED"));
   return response.json() as Promise<WeatherRulesView>;
 }
 
@@ -312,17 +332,17 @@ export async function updateWeatherRules(
   });
   if (response.status === 401) throw new Error("UNAUTHORIZED");
   if (response.status === 403) throw new Error("无权修改天气规则（缺少 weather:configure 权限）");
-  if (!response.ok) throw new Error("UPDATE_WEATHER_RULES_FAILED");
+  if (!response.ok) throw new Error(await weatherRequestError(response, "UPDATE_WEATHER_RULES_FAILED"));
   return response.json() as Promise<WeatherRulesView>;
 }
 
-export async function collectWeather(accessToken: string | null): Promise<{ count: number }> {
+export async function collectWeather(accessToken: string | null): Promise<WeatherCollectResult> {
   const response = await fetch(`/api/weather/collect`, {
     method: "POST",
     headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
   });
   if (response.status === 401) throw new Error("UNAUTHORIZED");
   if (response.status === 403) throw new Error("无权触发天气采集（缺少 weather:configure 权限）");
-  if (!response.ok) throw new Error("COLLECT_WEATHER_FAILED");
-  return response.json() as Promise<{ count: number }>;
+  if (!response.ok) throw new Error(await weatherRequestError(response, "COLLECT_WEATHER_FAILED"));
+  return response.json() as Promise<WeatherCollectResult>;
 }

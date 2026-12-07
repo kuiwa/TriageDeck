@@ -218,6 +218,11 @@ export function App() {
     (p) => p.obj === "ai" && p.act === "briefing",
   ) ?? false;
 
+  const canConfigureWeather = whoami.data?.permissions.some(
+    (p) => p.obj === "weather" && p.act === "configure",
+  ) ?? false;
+  const permissionsLoading = whoami.isPending;
+
   const handleClear = async (alertId: string, reason?: string | null) => {
     const token = user?.access_token;
     if (!token) return;
@@ -383,7 +388,11 @@ export function App() {
       ) : activeView === "ai" ? (
         <AiQueryPanel accessToken={user?.access_token ?? null} />
       ) : activeView === "weather" ? (
-        <WeatherPage />
+        <WeatherPage
+          accessToken={user?.access_token ?? null}
+          canConfigure={canConfigureWeather}
+          permissionsLoading={permissionsLoading}
+        />
       ) : activeView === "ingest" ? (
         <IngestForm accessToken={user?.access_token ?? null} canIngest={canIngest} />
       ) : detailId !== null ? (

@@ -2,7 +2,15 @@ import React from "react";
 import { WeatherRulesPanel } from "./WeatherRulesPanel";
 import { WeatherCollectPanel } from "./WeatherCollectPanel";
 
-export function WeatherPage() {
+export function WeatherPage({
+  accessToken,
+  canConfigure,
+  permissionsLoading,
+}: {
+  accessToken: string | null;
+  canConfigure: boolean;
+  permissionsLoading: boolean;
+}) {
   return (
     <>
       <section className="dashboard-heading" aria-labelledby="weather-title">
@@ -15,8 +23,16 @@ export function WeatherPage() {
         </div>
       </section>
       <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
-        <WeatherRulesPanel />
-        <WeatherCollectPanel />
+        <WeatherRulesPanel
+          accessToken={accessToken}
+          canConfigure={canConfigure}
+          permissionsLoading={permissionsLoading}
+        />
+        <WeatherCollectPanel
+          accessToken={accessToken}
+          canConfigure={canConfigure}
+          permissionsLoading={permissionsLoading}
+        />
       </div>
     </>
   );
