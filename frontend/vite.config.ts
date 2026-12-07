@@ -40,7 +40,18 @@ export default defineConfig(({ mode }) => {
       }
     },
     build: {
-      outDir: "dist"
+      outDir: "dist",
+      rollupOptions: {
+        // 两个入口：
+        //   index.html          → 控制台 SPA（部署在 classpath:/static/index.html）
+        //   landing/index.html  → 官网首页（部署在 classpath:/static/landing/index.html，
+        //                          由 nginx 在根域 / 上直接反代）
+        // 相对路径由 Vite 按 root（frontend/）解析；不用 path.resolve 是为了不引入 @types/node。
+        input: {
+          main: "index.html",
+          landing: "landing/index.html"
+        }
+      }
     }
   };
 });
