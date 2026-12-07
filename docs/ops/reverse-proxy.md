@@ -211,6 +211,37 @@ curl -sSk  --resolve $LANDING:443:127.0.0.1 https://$LANDING/ | grep -o 'assets/
 | 官网白屏且 `/assets/*.js` 404 | 新镜像没上线：首页与资源都在 app jar 里，CD 必须重建 app（`docker compose -f compose.server.yml up -d app`） |
 | 续期 | certbot 默认 systemd timer；`sudo certbot renew --dry-run` 自检，reload 由 `--deploy-hook` 或 timer 处理 |
 | 想临时回到 IP 直连 | 栈本身监听 `0.0.0.0:8080/8081`；浏览器用 `http://1.15.146.245:8080`（登录会跳 `http://1.15.146.245:8081`，需 `.env` 把 `KEYCLOAK_PUBLIC_URL` 改回 IP 并重建）。仅作应急，口令明文传输。 |
+| 打开根域看到「备案」提示页 / HTTPS 直接 reset | **未备案拦截**，见 §6.1；与 nginx 配置无关 |
+
+### 6.1 未备案拦截（`kevivian.com` 被 302 到 dnspod webblock）
+
+症状（2026-12-07 实测）：
+
+```text
+curl -sI http://kevivian.com/     → 302 Location: https://dnspod.qcloud.com/static/webblock.html?d=kevivian.com
+curl -sI https://kevivian.com/    → curl: (35) Recv failure: Connection reset by peer（443 端口本身可连）
+curl -sI http://www.kevivian.com/ → 同样 302 到 webblock
+curl -sI -H 'Host: app.kevivian.com' http://IP:8080/ → 同样 302（说明拦截按 Host/SNI 生效，换端口绕不过）
+curl -sI http://IP:8080/          → 200（Host 是 IP，不触发域名拦截）
+```
+
+判定要点：
+
+1. **拦截在接入层，不在 nginx**：服务器本机 `--resolve ...:127.0.0.1` 访问同一个域名是 200。
+2. **按域名生效，任意端口**：所以「改用 8443/8080 + 域名」不能绕过；只有用 IP 访问可以。
+3. **备案是按网站域名登记的**：`app.kevivian.com` 已在备案内 → 正常；apex `kevivian.com`
+   不在备案内 → 被拦。所以「app 正常、根域被拦」是预期现象，不是配置回退。
+4. 完成备案（或把 `kevivian.com` 加到现有备案的网站域名里）后，apex 与 www 自动解除，不需要改代码。
+
+备案期间的可用入口（不依赖域名）：
+
+```text
+http://1.15.146.245:8080/landing/index.html   # 官网首页（新镜像已内置）
+http://1.15.146.245:8080/landing/             # 同上，SPA 路由兼容（SpaWebConfig 转发）
+```
+
+> 备案通过后再执行 `sudo ./scripts/install-reverse-proxy.sh --landing-domain kevivian.com --email <邮箱>`
+> 正式启用 `https://kevivian.com`。
 
 ## 7. 安全建议（可选收紧）
 

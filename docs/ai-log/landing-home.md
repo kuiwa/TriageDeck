@@ -39,3 +39,18 @@
 - 全套双语：按 `docs/ops/reverse-proxy.md` 之外的设计说明，在 `shared/i18n/messages/{zh,en}/`
   下按 namespace 增文件，再逐模块替换文案。
 - 后端错误 `message`、Keycloak 登录页语言、AI 回复语言需单独立项。
+
+## 5. 追加：apex 备案拦截排查（2026-12-07 晚）
+
+- 现象：`https://kevivian.com` 打不开（HTTP 302 到 `dnspod.qcloud.com/static/webblock.html`，HTTPS reset）；
+  `app.kevivian.com` 正常。用户询问是否正常。
+- 排查命令与结论：
+  - `curl -sI http://kevivian.com/` → 302 webblock；`https://` → reset；
+  - `curl -sI -H 'Host: app.kevivian.com' http://1.15.146.245:8080/` → 同样 302
+    → 拦截按 Host/SNI 生效，**换端口不能绕过**；只有 Host=IP 才 200；
+  - 结论：腾讯云未备案域名拦截。备案登记的是 `app.kevivian.com`，apex 未登记，属正常现象，与本次改动无关。
+- 顺带修正体验问题：`http://1.15.146.245:8080/landing` 报 `NOT_FOUND`。
+  Spring Boot 只对根路径做 `index.html` 欢迎页，子目录不会自动解析。
+  在 `SpaWebConfig` 增加 `/landing` → `redirect:/landing/index.html`、`/landing/` → forward。
+- 文档：`docs/ops/reverse-proxy.md` 新增 §6.1「未备案拦截」，`docs/ops/cd-deployment.md` §0.1 标注官网备案前不可用。
+- 未做：境外托管 / 境外反代（用户选择等备案）；未改 DNS、nginx、Keycloak。
