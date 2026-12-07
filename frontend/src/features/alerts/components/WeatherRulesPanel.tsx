@@ -3,6 +3,8 @@ import type { WeatherRulesView } from "../../../shared/api/types";
 import { WeatherRulesView as RulesDisplay } from "./WeatherRulesView";
 import { WeatherRulesEditForm } from "./WeatherRulesEditForm";
 import { useWeatherRules } from "../hooks/useWeatherRules";
+import { useI18n, type MessageKey } from "../../../shared/i18n";
+import { describeApiError } from "../../../shared/i18n/errors";
 
 export function WeatherRulesPanel({
   accessToken,
@@ -13,8 +15,9 @@ export function WeatherRulesPanel({
   canConfigure: boolean;
   permissionsLoading: boolean;
 }) {
+  const { t } = useI18n();
   const [editMode, setEditMode] = useState(false);
-  const [saveMessage, setSaveMessage] = useState<string | null>(null);
+  const [saveMessage, setSaveMessage] = useState<MessageKey | null>(null);
 
   const { rules, isLoading, isError, error, updateRules, isUpdating, updateError, refetch } =
     useWeatherRules(accessToken, canConfigure);
@@ -33,7 +36,7 @@ export function WeatherRulesPanel({
     setSaveMessage(null);
     try {
       await updateRules(nextRules);
-      setSaveMessage("门限已保存并立即生效，无需重启");
+      setSaveMessage("weather.rules.saved");
       setEditMode(false);
       void refetch();
     } catch (err) {
@@ -44,8 +47,8 @@ export function WeatherRulesPanel({
   if (permissionsLoading) {
     return (
       <section className="alert-card" aria-labelledby="weather-rules-title">
-        <h2 className="section-title" id="weather-rules-title">天气门限配置</h2>
-        <p className="detail-caption">正在加载权限…</p>
+        <h2 className="section-title" id="weather-rules-title">{t("weather.rules.title")}</h2>
+        <p className="detail-caption">{t("weather.rules.loadingPermissions")}</p>
       </section>
     );
   }
@@ -53,11 +56,11 @@ export function WeatherRulesPanel({
   if (!canConfigure) {
     return (
       <section className="alert-card" aria-labelledby="weather-rules-title">
-        <h2 className="section-title" id="weather-rules-title">天气门限配置</h2>
+        <h2 className="section-title" id="weather-rules-title">{t("weather.rules.title")}</h2>
         <p className="detail-caption" role="note">
           {accessToken
-            ? "当前账号缺少 weather:configure 权限，无法查看或修改天气门限。"
-            : "未登录或登录已过期，请重新登录。"}
+            ? t("weather.rules.noPermission")
+            : t("weather.rules.notLoggedIn")}
         </p>
       </section>
     );
@@ -66,8 +69,8 @@ export function WeatherRulesPanel({
   if (isLoading) {
     return (
       <section className="alert-card" aria-labelledby="weather-rules-title">
-        <h2 className="section-title" id="weather-rules-title">天气门限配置</h2>
-        <p className="detail-caption">正在加载…</p>
+        <h2 className="section-title" id="weather-rules-title">{t("weather.rules.title")}</h2>
+        <p className="detail-caption">{t("weather.rules.loading")}</p>
       </section>
     );
   }
@@ -75,8 +78,8 @@ export function WeatherRulesPanel({
   if (isError) {
     return (
       <section className="alert-card" aria-labelledby="weather-rules-title">
-        <h2 className="section-title" id="weather-rules-title">天气门限配置</h2>
-        <div className="error-inline" role="alert">加载失败：{error?.message}</div>
+        <h2 className="section-title" id="weather-rules-title">{t("weather.rules.title")}</h2>
+        <div className="error-inline" role="alert">{t("weather.rules.loadFailed", { message: describeApiError(error, t, "errors.weatherRules") })}</div>
       </section>
     );
   }
@@ -90,9 +93,9 @@ export function WeatherRulesPanel({
     <section className="alert-card" aria-labelledby="weather-rules-title">
       <div className="audit-card-header">
         <div>
-          <h2 className="section-title" id="weather-rules-title">天气门限配置</h2>
+          <h2 className="section-title" id="weather-rules-title">{t("weather.rules.title")}</h2>
           <p className="section-caption">
-            观测值 ≥ 门限时触发对应等级，未达任何门限则为 INFO。
+            {t("weather.rules.caption")}
           </p>
         </div>
         <button
@@ -101,7 +104,7 @@ export function WeatherRulesPanel({
           onClick={handleEdit}
           disabled={isUpdating}
         >
-          {isUpdating ? "保存中…" : "编辑门限"}
+          {isUpdating ? t("weather.rules.saving") : t("weather.rules.edit")}
         </button>
       </div>
 
@@ -117,7 +120,7 @@ export function WeatherRulesPanel({
         <RulesDisplay rules={currentRules} />
       )}
 
-      {saveMessage && <div className="detail-caption" style={{ marginTop: 12 }}>{saveMessage}</div>}
+      {saveMessage && <div className="detail-caption" style={{ marginTop: 12 }}>{t(saveMessage)}</div>}
     </section>
   );
 }

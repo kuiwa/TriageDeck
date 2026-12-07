@@ -5,7 +5,11 @@ import {
   AlertHistoryView,
   AlertView,
 } from "../../../shared/api/types";
-import { getAlertDetail } from "../../../shared/api/apiClient";
+import {
+  apiHeaders,
+  getAlertDetail,
+  toApiRequestError,
+} from "../../../shared/api/apiClient";
 
 export interface AlertsQueryParams {
   page?: number;
@@ -44,11 +48,11 @@ export async function fetchAlerts(
   if (params.to) searchParams.set("to", toIsoUtc(params.to));
 
   const response = await fetch(`/api/alerts/active?${searchParams}`, {
-    headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
+    headers: apiHeaders(accessToken),
   });
 
-  if (response.status === 401) throw new Error("UNAUTHORIZED");
-  if (!response.ok) throw new Error("FETCH_ALERTS_FAILED");
+  if (response.status === 401) throw await toApiRequestError(response, "UNAUTHORIZED");
+  if (!response.ok) throw await toApiRequestError(response, "FETCH_ALERTS_FAILED");
 
   return response.json();
 }
@@ -68,16 +72,14 @@ export async function clearAlert(
 
   const response = await fetch(`/api/alerts/${alertId}/clear?${searchParams}`, {
     method: "POST",
-    headers: {
-      Authorization: `Bearer ${accessToken}`,
-    },
+    headers: apiHeaders(accessToken),
   });
 
-  if (response.status === 401) throw new Error("UNAUTHORIZED");
+  if (response.status === 401) throw await toApiRequestError(response, "UNAUTHORIZED");
   if (response.status === 409) {
     return { success: false, alreadyCleared: true };
   }
-  if (!response.ok) throw new Error("CLEAR_ALERT_FAILED");
+  if (!response.ok) throw await toApiRequestError(response, "CLEAR_ALERT_FAILED");
 
   return { success: true, alreadyCleared: false };
 }
@@ -102,11 +104,11 @@ async function fetchHistoryAlerts(
   if (params.to) searchParams.set("to", toIsoUtc(params.to));
 
   const response = await fetch(`/api/alerts/history?${searchParams}`, {
-    headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
+    headers: apiHeaders(accessToken),
   });
 
-  if (response.status === 401) throw new Error("UNAUTHORIZED");
-  if (!response.ok) throw new Error("FETCH_HISTORY_ALERTS_FAILED");
+  if (response.status === 401) throw await toApiRequestError(response, "UNAUTHORIZED");
+  if (!response.ok) throw await toApiRequestError(response, "FETCH_HISTORY_ALERTS_FAILED");
 
   return response.json();
 }

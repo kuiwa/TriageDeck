@@ -1,6 +1,7 @@
 package com.triagedeck.alert.api;
 
 import com.triagedeck.platform.error.ApiError;
+import com.triagedeck.platform.i18n.Messages;
 
 import com.triagedeck.alert.service.AlertDetailService;
 import com.triagedeck.platform.security.RequirePermission;
@@ -36,6 +37,6 @@ public class AlertDetailController {
             return ResponseEntity.ok(AlertDetailView.from(found.get()));
         }
         return ResponseEntity.status(HttpStatus.NOT_FOUND)
-                .body(new ApiError("ALERT_NOT_FOUND", "告警不存在", traceIds.current()));
+                .body(new ApiError("ALERT_NOT_FOUND", Messages.get("error.alertNotFound"), traceIds.current()));
     }
 }

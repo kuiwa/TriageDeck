@@ -1,10 +1,6 @@
 import { useEffect } from "react";
-import {
-  LOCALE_LABELS,
-  SUPPORTED_LOCALES,
-  useI18n,
-  type MessageKey,
-} from "../shared/i18n";
+import { useI18n, type MessageKey } from "../shared/i18n";
+import { LanguageSwitcher } from "../shared/components/LanguageSwitcher";
 import { buildAppLoginUrl } from "./appLink";
 
 const FEATURES: ReadonlyArray<{ title: MessageKey; body: MessageKey }> = [
@@ -29,7 +25,7 @@ const STACK: ReadonlyArray<{ label: MessageKey; items: readonly string[] }> = [
 ];
 
 export function LandingApp() {
-  const { locale, setLocale, t } = useI18n();
+  const { locale, t } = useI18n();
   const loginUrl = buildAppLoginUrl(locale);
 
   useEffect(() => {
@@ -54,20 +50,7 @@ export function LandingApp() {
         </nav>
 
         <div className="landing-header-actions">
-          <div className="landing-lang" role="group" aria-label={t("common.language.switch")}>
-            {SUPPORTED_LOCALES.map((item) => (
-              <button
-                key={item}
-                type="button"
-                className={item === locale ? "is-active" : undefined}
-                aria-pressed={item === locale}
-                aria-label={t("common.language.switchTo", { language: LOCALE_LABELS[item] })}
-                onClick={() => setLocale(item)}
-              >
-                {LOCALE_LABELS[item]}
-              </button>
-            ))}
-          </div>
+          <LanguageSwitcher className="landing-lang" />
           <a className="landing-button landing-button-primary" href={loginUrl}>
             {t("common.action.login")}
           </a>

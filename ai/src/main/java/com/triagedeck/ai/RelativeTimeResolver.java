@@ -25,9 +25,12 @@ public final class RelativeTimeResolver {
     public record Range(Instant from, Instant to, boolean dayScoped, LocalDate day) {
     }
 
-    /** 匹配 “最近7天 / 最近 7 天 / 近七天 / 最近7几天 / 7天”。 */
+    /** 匹配 “最近7天 / 近七天 / 7天” 与 “last/past 7 days / 7 days”。 */
     private static final Pattern RECENT_DAYS = Pattern.compile(
-            "(?:最近|近)\\s*(\\d+|[一二三四五六七八九十]+)\\s*几?\\s*天|(\\d+)\\s*天");
+            "(?:最近|近)\\s*(\\d+|[一二三四五六七八九十]+)\\s*几?\\s*天"
+            + "|(\\d+)\\s*天"
+            + "|(?:last|past)\\s*(\\d+)\\s*days?"
+            + "|(\\d+)\\s*days?");
 
     private RelativeTimeResolver() {
     }
@@ -43,19 +46,23 @@ public final class RelativeTimeResolver {
         }
         String q = question.toLowerCase(Locale.ROOT);
 
-        if (containsAny(q, "今天", "今日")) {
+        if (containsAny(q, "今天", "今日", "today")) {
             return Optional.of(day(now.toLocalDate(), zone));
         }
-        if (containsAny(q, "昨天", "昨日")) {
-            return Optional.of(day(now.toLocalDate().minusDays(1), zone));
-        }
-        if (containsAny(q, "前天")) {
+        // "day before yesterday" 必须先于 "yesterday" 判断，否则会被后者截胡。
+        if (containsAny(q, "前天", "day before yesterday")) {
             return Optional.of(day(now.toLocalDate().minusDays(2), zone));
+        }
+        if (containsAny(q, "昨天", "昨日", "yesterday")) {
+            return Optional.of(day(now.toLocalDate().minusDays(1), zone));
         }
 
         Matcher m = RECENT_DAYS.matcher(q);
         if (m.find()) {
-            String num = m.group(1) != null ? m.group(1) : m.group(2);
+            String num = m.group(1) != null ? m.group(1)
+                    : m.group(2) != null ? m.group(2)
+                    : m.group(3) != null ? m.group(3)
+                    : m.group(4);
             Integer n = parseNumber(num);
             if (n != null && n >= 1 && n <= 90) {
                 Instant to = now.toInstant();

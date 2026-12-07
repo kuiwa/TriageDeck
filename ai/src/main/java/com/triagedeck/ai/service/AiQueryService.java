@@ -7,8 +7,10 @@ import com.triagedeck.alert.api.AlertFilter;
 import com.triagedeck.alert.api.AlertPageView;
 import com.triagedeck.alert.api.AlertView;
 import com.triagedeck.alert.api.port.AlertReadPort;
+import com.triagedeck.platform.i18n.Messages;
 import com.triagedeck.platform.trace.TraceIds;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -65,7 +67,7 @@ public class AiQueryService {
             throw new AiQueryUnavailableException(traceIds.current());
         }
 
-        Optional<String> modelJson = aiGateway.toFilterJson(question);
+        Optional<String> modelJson = aiGateway.toFilterJson(question, LocaleContextHolder.getLocale());
         boolean degraded = modelJson.isEmpty();
         String filterJson = modelJson.orElseGet(() -> toJson(parseQuestionToFilter(question)));
 
@@ -93,8 +95,8 @@ public class AiQueryService {
         List<String> sources = filter.source() != null ? List.of(filter.source()) : List.of();
 
         String explanation = degraded
-                ? "大模型未配置或调用失败，已回退关键词规则解析（结果可能不完整）。"
-                : "已由大模型解析为受控筛选条件（" + aiGateway.modelName() + "）。";
+                ? Messages.get("ai.explanation.degraded")
+                : Messages.get("ai.explanation.model", aiGateway.modelName());
 
         return new AiQueryResult(
                 filter.occurredAtFrom(),
@@ -149,26 +151,28 @@ public class AiQueryService {
         else if (containsAny(q, new String[]{"info", "提示"})) severities.add("INFO");
         if (!severities.isEmpty()) map.put("severities", severities);
 
-        String[] bizWords = new String[]{"支付", "订单", "登录", "数据库", "网络", "超时", "失败", "异常"};
+        String[] bizWords = new String[]{
+                "支付", "订单", "登录", "数据库", "网络", "超时", "失败", "异常",
+                "payment", "order", "login", "database", "network", "timeout", "failure", "error", "exception"};
         for (String w : bizWords) {
-            if (question.contains(w)) {
+            if (q.contains(w.toLowerCase(Locale.ROOT))) {
                 map.put("keyword", w);
                 break;
             }
         }
 
-        if (containsAny(q, new String[]{"昨天"})) {
+        if (containsAny(q, new String[]{"昨天", "yesterday"})) {
             Instant yesterday = Instant.now()
                     .minus(1, ChronoUnit.DAYS)
                     .atZone(ZoneOffset.UTC).toLocalDate().atStartOfDay(ZoneOffset.UTC).toInstant();
             map.put("from", yesterday.toString());
             map.put("to", yesterday.plus(1, ChronoUnit.DAYS).minus(1, ChronoUnit.MILLIS).toString());
-        } else if (containsAny(q, new String[]{"今天"})) {
+        } else if (containsAny(q, new String[]{"今天", "today"})) {
             Instant today = Instant.now()
                     .atZone(ZoneOffset.UTC).toLocalDate().atStartOfDay(ZoneOffset.UTC).toInstant();
             map.put("from", today.toString());
             map.put("to", today.plus(1, ChronoUnit.DAYS).minus(1, ChronoUnit.MILLIS).toString());
-        } else if (containsAny(q, new String[]{"最近7天", "近七天", "7天"})) {
+        } else if (containsAny(q, new String[]{"最近7天", "近七天", "7天", "last 7 days", "past 7 days", "7 days"})) {
             map.put("from", Instant.now().minus(7, ChronoUnit.DAYS).toString());
         }
 

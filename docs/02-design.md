@@ -35,6 +35,8 @@ platform ──> （无业务依赖）
 
 React 19 + TS + Vite + TanStack Query + Tailwind；`oidc-client-ts` 管 PKCE 与内存 token；类型由 `docs/api/openapi.yaml` 生成（命令见 `02b-contract.md §7`）。构建产物由 `:app` 的 Gradle 任务拷进 `static/`，单 jar 交付。
 
+控制台与落地页共用 `frontend/src/shared/i18n`（`zh` 为类型真相，`en` 缺 key 由 `typecheck` 拦截）。语言偏好经 URL `?lang=` → `localStorage` → 浏览器 → `zh` 解析；API 请求统一带 `Accept-Language`，后端 `platform.i18n.Messages` 负责错误 envelope、审计 CSV 表头与 AI 说明/兜底简报的文案。
+
 ### 1.4 关键取舍（详见 ADR）
 
 | 取舍 | 结论 | ADR |

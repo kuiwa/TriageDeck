@@ -6,6 +6,7 @@ import com.triagedeck.alert.api.AlertView;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.stereotype.Component;
 
 import java.net.URI;
@@ -17,6 +18,7 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.Locale;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -39,7 +41,7 @@ public class AiGateway {
      * 解析到它臆测的日期（实测曾返回 2026-03 而正确应为 2026-11）。
      */
     private static final String FILTER_SYSTEM_TEMPLATE = """
-            你是告警查询解析器。把用户的中文问题转换为严格的 JSON 对象，仅允许这些键：
+            你是告警查询解析器。把用户的问题（中文或英文）转换为严格的 JSON 对象，仅允许这些键：
             scope(active|history)、from(ISO-8601 UTC)、to(ISO-8601 UTC)、severities(数组，取值 CRITICAL/HIGH/MEDIUM/LOW/INFO)、
             sources(字符串数组)、keyword(字符串)、clearedBy(字符串)。
             规则：只输出 JSON 对象本身，不要任何解释或 Markdown；无法解析时输出 {}。
@@ -54,6 +56,9 @@ public class AiGateway {
             - “今天”：from = 今天 00:00:00.000 → UTC；to = 今天 23:59:59.999 → UTC
             - “昨天”：from = 昨天 00:00:00.000 → UTC；to = 昨天 23:59:59.999 → UTC
             - “最近N天”：from = 现在往前 N×24 小时 → UTC；to = 现在 → UTC
+            - "today"：from = today 00:00:00.000 → UTC；to = today 23:59:59.999 → UTC
+            - "yesterday"：from = yesterday 00:00:00.000 → UTC；to = yesterday 23:59:59.999 → UTC
+            - "last/past N days"：from = now - N×24 hours → UTC；to = now → UTC
             from/to 一律输出 ISO-8601 UTC（带 Z），例如 2026-11-28T00:00:00Z。
             """;
 
@@ -110,7 +115,12 @@ public class AiGateway {
     }
 
     /** 把自然语言问题转成受控 filter JSON；未配置/失败返回 empty。 */
+    /** 兼容旧调用：使用当前请求语言。 */
     public Optional<String> toFilterJson(String question) {
+        return toFilterJson(question, LocaleContextHolder.getLocale());
+    }
+
+    public Optional<String> toFilterJson(String question, Locale locale) {
         if (!isConfigured()) {
             return Optional.empty();
         }
@@ -135,11 +145,11 @@ public class AiGateway {
     }
 
     /** 生成结构化简报 JSON；未配置/失败返回 empty。 */
-    public Optional<String> toBriefingJson(AlertView alert) {
+    public Optional<String> toBriefingJson(AlertView alert, Locale locale) {
         if (!isConfigured()) {
             return Optional.empty();
         }
-        return chat(BRIEFING_SYSTEM, alertPrompt(alert));
+        return chat(BRIEFING_SYSTEM + "\n" + briefingLanguage(locale), alertPrompt(alert));
     }
 
     private Optional<String> chat(String system, String user) {
@@ -200,6 +210,12 @@ public class AiGateway {
         } catch (Exception e) {
             return String.valueOf(data);
         }
+    }
+
+    private static String briefingLanguage(Locale locale) {
+        return "en".equalsIgnoreCase(locale == null ? "" : locale.getLanguage())
+                ? "All text and summary fields must be written in English."
+                : "所有 text 与 summary 字段必须使用中文。";
     }
 
     private static String trimTrailingSlash(String value) {

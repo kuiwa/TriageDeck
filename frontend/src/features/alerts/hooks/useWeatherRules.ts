@@ -4,6 +4,7 @@ import {
   fetchWeatherRules,
   updateWeatherRules,
 } from "../../../shared/api/apiClient";
+import { ApiRequestError } from "../../../shared/api/apiError";
 
 /**
  * 天气门限规则：查询 + 热更新。
@@ -13,7 +14,7 @@ export function useWeatherRules(accessToken: string | null, enabled = true) {
   const query = useQuery<WeatherRulesView, Error>({
     queryKey: ["weather", "rules"],
     queryFn: async () => {
-      if (!accessToken) throw new Error("未登录或登录已过期，请重新登录");
+      if (!accessToken) throw new ApiRequestError("UNAUTHORIZED");
       return await fetchWeatherRules(accessToken);
     },
     enabled: enabled && !!accessToken,
@@ -22,7 +23,7 @@ export function useWeatherRules(accessToken: string | null, enabled = true) {
 
   const mutation = useMutation<WeatherRulesView, Error, WeatherRulesUpdateRequest>({
     mutationFn: async (rules) => {
-      if (!accessToken) throw new Error("未登录或登录已过期，请重新登录");
+      if (!accessToken) throw new ApiRequestError("UNAUTHORIZED");
       return await updateWeatherRules(accessToken, rules);
     },
   });

@@ -64,4 +64,46 @@ class RelativeTimeResolverTest {
     void should_return_empty_when_no_relative_time() {
         assertTrue(RelativeTimeResolver.resolve("支付相关的严重告警", ZONE, NOW).isEmpty());
     }
+
+    @Test
+    void should_resolve_english_today() {
+        Optional<RelativeTimeResolver.Range> r = RelativeTimeResolver.resolve(
+                "any alerts today", ZONE, NOW);
+        assertTrue(r.isPresent());
+        assertEquals(Instant.parse("2026-11-28T16:00:00Z"), r.get().from());
+        assertEquals(Instant.parse("2026-11-29T15:59:59.999Z"), r.get().to());
+    }
+
+    @Test
+    void should_resolve_english_yesterday() {
+        Optional<RelativeTimeResolver.Range> r = RelativeTimeResolver.resolve(
+                "payment alerts yesterday", ZONE, NOW);
+        assertTrue(r.isPresent());
+        assertEquals(Instant.parse("2026-11-27T16:00:00Z"), r.get().from());
+    }
+
+    @Test
+    void should_resolve_english_day_before_yesterday() {
+        Optional<RelativeTimeResolver.Range> r = RelativeTimeResolver.resolve(
+                "alerts from the day before yesterday", ZONE, NOW);
+        assertTrue(r.isPresent());
+        assertEquals(Instant.parse("2026-11-26T16:00:00Z"), r.get().from());
+    }
+
+    @Test
+    void should_resolve_english_last_days() {
+        Optional<RelativeTimeResolver.Range> r = RelativeTimeResolver.resolve(
+                "high severity alerts in the last 7 days", ZONE, NOW);
+        assertTrue(r.isPresent());
+        assertFalse(r.get().dayScoped());
+        assertEquals(Instant.parse("2026-11-22T02:00:00Z"), r.get().from());
+    }
+
+    @Test
+    void should_resolve_english_past_days() {
+        Optional<RelativeTimeResolver.Range> r = RelativeTimeResolver.resolve(
+                "alerts in the past 3 days", ZONE, NOW);
+        assertTrue(r.isPresent());
+        assertEquals(Instant.parse("2026-11-26T02:00:00Z"), r.get().from());
+    }
 }

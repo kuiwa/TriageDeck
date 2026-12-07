@@ -1,6 +1,7 @@
 package com.triagedeck.ai.api;
 
 import com.triagedeck.platform.error.ApiError;
+import com.triagedeck.platform.i18n.Messages;
 
 import com.triagedeck.ai.service.AiQueryService;
 import com.triagedeck.platform.security.RequirePermission;
@@ -36,20 +37,20 @@ public class AiQueryController {
         String question = request == null ? null : request.question();
         if (question == null || question.isBlank() || question.length() > MAX_QUESTION_LEN) {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST)
-                    .body(new ApiError("VALIDATION_FAILED", "问题不能为空且不超过 500 字", traceIds.current()));
+                    .body(new ApiError("VALIDATION_FAILED", Messages.get("error.questionInvalid", MAX_QUESTION_LEN), traceIds.current()));
         }
 
         try {
             return ResponseEntity.ok(toResponse(queryService.query(question, request.limit())));
         } catch (AiQueryService.AiQueryParseException e) {
             String hint = e.droppedFields.isEmpty()
-                    ? "无法从问题中解析出受控条件，请换一种说法（可指定级别/来源/关键词/时间）"
-                    : "包含不允许的字段：" + e.droppedFields;
+                    ? Messages.get("error.aiUnparseable")
+                    : Messages.get("error.aiUnparseableFields", e.droppedFields);
             return ResponseEntity.status(HttpStatus.UNPROCESSABLE_ENTITY)
                     .body(new ApiError("AI_UNPARSEABLE", hint, traceIds.current()));
         } catch (AiQueryService.AiQueryUnavailableException e) {
             return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
-                    .body(new ApiError("AI_UNAVAILABLE", "AI 服务暂不可用，请稍后重试", traceIds.current()));
+                    .body(new ApiError("AI_UNAVAILABLE", Messages.get("error.aiUnavailable"), traceIds.current()));
         }
     }
 

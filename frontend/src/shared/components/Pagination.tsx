@@ -1,3 +1,5 @@
+import { useI18n } from "../i18n";
+
 interface PaginationProps {
   page: number;
   size: number;
@@ -31,6 +33,7 @@ function buildPageItems(currentPage: number, totalPages: number): number[] {
 }
 
 export function Pagination({ page, size, total, onPageChange, ariaLabel }: PaginationProps) {
+  const { t } = useI18n();
   const totalPages = Math.max(1, Math.ceil(total / Math.max(1, size)));
   const currentPage = Math.min(Math.max(page, 0), totalPages - 1);
   const pageItems = buildPageItems(currentPage, totalPages);
@@ -43,7 +46,7 @@ export function Pagination({ page, size, total, onPageChange, ariaLabel }: Pagin
         onClick={() => onPageChange(currentPage - 1)}
         disabled={currentPage === 0}
       >
-        上一页
+        {t("pagination.previous")}
       </button>
       <div className="pagination-pages">
         {pageItems.map((item, index) =>
@@ -57,7 +60,7 @@ export function Pagination({ page, size, total, onPageChange, ariaLabel }: Pagin
               type="button"
               className={`button button-pager ${item === currentPage ? "pager-active" : ""}`}
               aria-current={item === currentPage ? "page" : undefined}
-              aria-label={`第 ${item + 1} 页`}
+              aria-label={t("pagination.pageLabel", { page: item + 1 })}
               onClick={() => onPageChange(item)}
             >
               {item + 1}
@@ -71,7 +74,7 @@ export function Pagination({ page, size, total, onPageChange, ariaLabel }: Pagin
         onClick={() => onPageChange(currentPage + 1)}
         disabled={currentPage >= totalPages - 1}
       >
-        下一页
+        {t("pagination.next")}
       </button>
     </nav>
   );

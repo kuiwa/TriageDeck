@@ -16,6 +16,13 @@ export const LOCALE_QUERY_PARAM = "lang";
 
 export const LOCALE_STORAGE_KEY = "td.locale";
 
+/** 当前生效语言。供非 React 模块（如 apiClient）读取 Accept-Language。 */
+let activeLocale: Locale = DEFAULT_LOCALE;
+
+export function getCurrentLocale(): Locale {
+  return activeLocale;
+}
+
 /** 语言切换器上的显示名，用各自语言书写，不翻译。 */
 export const LOCALE_LABELS: Record<Locale, string> = {
   zh: "中文",
@@ -60,6 +67,7 @@ export function detectBrowserLocale(): Locale | null {
 }
 
 export function applyLocaleToDocument(locale: Locale): void {
+  activeLocale = locale;
   document.documentElement.lang = locale === "zh" ? "zh-CN" : "en";
 }
 

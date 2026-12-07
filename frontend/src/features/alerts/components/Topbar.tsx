@@ -5,26 +5,31 @@ import {
   KEYCLOAK_ACCOUNT_PROFILE_URL,
   KEYCLOAK_ADMIN_CONSOLE_URL,
 } from "../../../auth/keycloakUrls";
+import { useI18n } from "../../../shared/i18n";
+import { LanguageSwitcher } from "../../../shared/components/LanguageSwitcher";
 
 interface TopbarProps {
   whoami: { username: string; roles: readonly string[] } | null;
 }
 
 export function Topbar({ whoami }: TopbarProps) {
+  const { t } = useI18n();
+
   return (
-    <nav className="topbar" aria-label="主导航">
+    <nav className="topbar" aria-label={t("console.nav.aria")}>
       <div className="brand-lockup">
         <div className="brand-mark" aria-hidden="true">TD</div>
         <div>
           <h1 className="brand-name">TriageDeck</h1>
-          <p className="brand-description">告警分诊台 · 统一审计控制台</p>
+          <p className="brand-description">{t("console.brand.description")}</p>
         </div>
       </div>
       <div className="account-actions">
+        <LanguageSwitcher />
         <span className="account-chip">
-          <strong>{whoami?.username || "user"}</strong>
+          <strong>{whoami?.username || t("console.account.fallbackUser")}</strong>
           {" · "}
-          {whoami?.roles.join(", ") || "viewer"}
+          {whoami?.roles.join(", ") || t("console.account.fallbackRole")}
         </span>
         <div className="topbar-account-links">
           <a
@@ -33,7 +38,7 @@ export function Topbar({ whoami }: TopbarProps) {
             target="_blank"
             rel="noreferrer"
           >
-            Profile
+            {t("console.account.profile")}
           </a>
           <a
             className="button button-secondary"
@@ -41,7 +46,7 @@ export function Topbar({ whoami }: TopbarProps) {
             target="_blank"
             rel="noreferrer"
           >
-            Password
+            {t("console.account.password")}
           </a>
           <a
             className="button button-secondary"
@@ -49,14 +54,14 @@ export function Topbar({ whoami }: TopbarProps) {
             target="_blank"
             rel="noreferrer"
           >
-            Keycloak Admin console
+            {t("console.account.admin")}
           </a>
         </div>
         <button
           onClick={() => void userManager.signoutRedirect()}
           className="button button-quiet"
         >
-          退出
+          {t("common.action.logout")}
         </button>
       </div>
     </nav>

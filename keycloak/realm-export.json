@@ -1,6 +1,9 @@
 {
   "realm": "triagedeck",
   "enabled": true,
+  "internationalizationEnabled": true,
+  "supportedLocales": ["en", "zh-CN"],
+  "defaultLocale": "zh-CN",
   "sslRequired": "none",
   "eventsEnabled": true,
   "eventsListeners": ["jboss-logging"],

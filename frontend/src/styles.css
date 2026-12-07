@@ -131,6 +131,34 @@ textarea:focus-visible {
   gap: 14px;
 }
 
+.lang-switch {
+  display: inline-flex;
+  padding: 3px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: #fff;
+}
+
+.lang-switch button {
+  padding: 5px 12px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--color-muted);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.lang-switch button:hover {
+  color: var(--color-brand);
+}
+
+.lang-switch button.is-active {
+  background: var(--color-brand);
+  color: #fff;
+}
+
 .account-chip {
   max-width: min(45vw, 360px);
   overflow: hidden;

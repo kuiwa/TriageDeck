@@ -1,4 +1,25 @@
+import { ai } from "./ai";
+import { alerts } from "./alerts";
+import { audit } from "./audit";
 import { common } from "./common";
+import { console } from "./console";
+import { errors } from "./errors";
 import { landing } from "./landing";
+import { mock } from "./mock";
+import { pagination } from "./pagination";
+import { severity } from "./severity";
+import { weather } from "./weather";
 
-export const en = { ...common, ...landing };
+export const en = {
+  ...common,
+  ...console,
+  ...severity,
+  ...pagination,
+  ...alerts,
+  ...audit,
+  ...ai,
+  ...weather,
+  ...errors,
+  ...mock,
+  ...landing,
+};

@@ -1,6 +1,8 @@
 import React, { useState } from "react";
 import type { WeatherCollectResult } from "../../../shared/api/apiClient";
 import { useWeatherCollect } from "../hooks/useWeatherCollect";
+import { useI18n } from "../../../shared/i18n";
+import { describeApiError } from "../../../shared/i18n/errors";
 
 interface WeatherCollectPanelProps {
   accessToken: string | null;
@@ -13,8 +15,9 @@ export function WeatherCollectPanel({
   canConfigure,
   permissionsLoading,
 }: WeatherCollectPanelProps) {
+  const { t } = useI18n();
   const [result, setResult] = useState<WeatherCollectResult | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
 
   const collect = useWeatherCollect(accessToken);
 
@@ -24,7 +27,7 @@ export function WeatherCollectPanel({
     try {
       setResult(await collect.mutateAsync());
     } catch (err) {
-      setError(err instanceof Error ? err.message : "采集触发失败");
+      setError(err);
     }
   };
 
@@ -34,9 +37,9 @@ export function WeatherCollectPanel({
     <section className="alert-card" aria-labelledby="weather-collect-title">
       <div className="audit-card-header">
         <div>
-          <h2 className="section-title" id="weather-collect-title">手动天气采集</h2>
+          <h2 className="section-title" id="weather-collect-title">{t("weather.collect.title")}</h2>
           <p className="section-caption">
-            立即对所有已注册城市执行一次 Open-Meteo 采集并发布到 Kafka。采集后天气告警会按规则评估并落库。
+            {t("weather.collect.caption")}
           </p>
         </div>
       </div>
@@ -48,20 +51,20 @@ export function WeatherCollectPanel({
           disabled={disabled}
           title={
             permissionsLoading
-              ? "正在加载权限…"
+              ? t("weather.collect.loadingPermissionsTitle")
               : canConfigure
                 ? undefined
-                : "缺少 weather:configure 权限"
+                : t("weather.collect.noPermissionTitle")
           }
         >
-          {collect.isPending ? "采集中…" : "立即采集所有城市"}
+          {collect.isPending ? t("weather.collect.collecting") : t("weather.collect.button")}
         </button>
         {permissionsLoading ? (
-          <span className="detail-caption" role="note">正在加载权限…</span>
+          <span className="detail-caption" role="note">{t("weather.collect.loadingPermissions")}</span>
         ) : (
           !canConfigure && (
             <span className="detail-caption" role="note">
-              当前账号缺少 weather:configure 权限，无法触发采集。
+              {t("weather.collect.noPermission")}
             </span>
           )
         )}
@@ -69,24 +72,31 @@ export function WeatherCollectPanel({
       {result && (
         <div style={{ marginTop: 12 }}>
           {result.count === 0 ? (
-            <div className="detail-caption">{result.message ?? "没有已注册城市"}</div>
+            <div className="detail-caption">{t("weather.collect.noLocations")}</div>
           ) : (
             <div className="detail-caption">
-              已触发 {result.count} 个城市：成功 {result.succeeded}，失败 {result.failed}
+              {t("weather.collect.result", {
+                count: result.count,
+                succeeded: result.succeeded,
+                failed: result.failed,
+              })}
             </div>
           )}
           {result.failures.length > 0 && (
             <ul className="detail-caption" style={{ margin: "8px 0 0 18px" }}>
               {result.failures.map((failure) => (
                 <li key={failure.location}>
-                  {failure.location}：{failure.reason}
+                  {t("weather.collect.failure", {
+                    location: failure.location,
+                    reason: failure.reason,
+                  })}
                 </li>
               ))}
             </ul>
           )}
         </div>
       )}
-      {error && <div className="error-inline" role="alert" style={{ marginTop: 12 }}>{error}</div>}
+      {error !== null && <div className="error-inline" role="alert" style={{ marginTop: 12 }}>{describeApiError(error, t, "errors.weatherCollect")}</div>}
     </section>
   );
 }

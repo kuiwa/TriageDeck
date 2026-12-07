@@ -1,6 +1,7 @@
 package com.triagedeck.ai.api;
 
 import com.triagedeck.platform.error.ApiError;
+import com.triagedeck.platform.i18n.Messages;
 
 import com.triagedeck.platform.trace.TraceIds;
 import org.springframework.http.HttpStatus;
@@ -26,13 +27,13 @@ public class AiBriefingExceptionHandler {
     public ResponseEntity<ApiError> notFound() {
         return ResponseEntity.status(HttpStatus.NOT_FOUND)
                 .contentType(MediaType.APPLICATION_JSON)
-                .body(new ApiError("ALERT_NOT_FOUND", "告警不存在", traceIds.current()));
+                .body(new ApiError("ALERT_NOT_FOUND", Messages.get("error.alertNotFound"), traceIds.current()));
     }
 
     @ExceptionHandler(AiBriefingController.AiBriefingUnavailableException.class)
     public ResponseEntity<ApiError> unavailable() {
         return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
                 .contentType(MediaType.APPLICATION_JSON)
-                .body(new ApiError("AI_UNAVAILABLE", "AI 服务暂不可用", traceIds.current()));
+                .body(new ApiError("AI_UNAVAILABLE", Messages.get("error.aiUnavailable"), traceIds.current()));
     }
 }

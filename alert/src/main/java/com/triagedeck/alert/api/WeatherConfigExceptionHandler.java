@@ -6,6 +6,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 import com.triagedeck.platform.error.ApiError;
+import com.triagedeck.platform.i18n.Messages;
 import com.triagedeck.platform.trace.TraceIds;
 
 /**
@@ -22,10 +23,12 @@ public class WeatherConfigExceptionHandler {
     }
 
     @ExceptionHandler({ IllegalArgumentException.class, IllegalStateException.class })
-    public ResponseEntity<ApiError> handleInvalidInput(Exception exception) {
-        String message = exception.getMessage();
+    public ResponseEntity<ApiError> handleInvalidInput(Exception exception,
+                                                       jakarta.servlet.http.HttpServletRequest request) {
+        String message = WeatherErrorMessages.localize(
+                exception.getMessage(), request.getLocale());
         if (message == null || message.isBlank()) {
-            message = "天气配置请求不合法";
+            message = Messages.get(request.getLocale(), "error.weather.invalid");
         }
         return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                 .body(new ApiError("VALIDATION_FAILED", message, traceIds.current()));

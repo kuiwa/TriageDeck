@@ -7,6 +7,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 
 import com.triagedeck.platform.audit.AccessDeniedAuditPort;
 import com.triagedeck.platform.error.ApiError;
+import com.triagedeck.platform.i18n.Messages;
 import com.triagedeck.platform.trace.TraceIds;
 import com.triagedeck.security.auth.CurrentActor;
 import jakarta.servlet.http.HttpServletRequest;
@@ -43,7 +44,7 @@ public final class JsonAccessDeniedHandler implements AccessDeniedHandler {
         response.setStatus(HttpServletResponse.SC_FORBIDDEN);
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
         objectMapper.writeValue(response.getOutputStream(),
-                new ApiError("ACCESS_DENIED", "无权访问该资源", traceId));
+                new ApiError("ACCESS_DENIED", Messages.get(request.getLocale(), "error.accessDenied"), traceId));
 
         // 403 越权审计：写在 handler 里，不要用 @RestControllerAdvice
         try {

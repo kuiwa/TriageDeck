@@ -30,7 +30,9 @@
 { "code": "ALREADY_CLEARED", "message": "告警已被清除", "traceId": "3f2a1c9e8b7d4a10" }
 ```
 
-- 三条字段**永远存在**；`message` 为可读中文，不含堆栈/不变量/表名。
+- 三条字段**永远存在**；`message` 为可读文案，不含堆栈/不变量/表名。
+- `message` 跟随请求头 `Accept-Language`：`en` / `en-*` 返回英文，其余（含缺省）返回中文。
+- 审计 CSV 的表头同样跟随 `Accept-Language`；CSV 数据行中的枚举值保持契约原值。
 - `traceId` 来自请求头 `X-Trace-Id`（无则服务端生成），同时写入审计 `trace_id`。
 - `Content-Type: application/json`；CSV 端点的错误也返回 JSON（`Accept` 冲突时仅此例外）。
 - 401 由 `JsonAuthenticationEntryPoint` 输出；403 由 `JsonAccessDeniedHandler` 输出（并写审计）。
