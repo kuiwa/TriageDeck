@@ -4,12 +4,20 @@ import { WeatherRulesView as RulesDisplay } from "./WeatherRulesView";
 import { WeatherRulesEditForm } from "./WeatherRulesEditForm";
 import { useWeatherRules } from "../hooks/useWeatherRules";
 
-export function WeatherRulesPanel() {
+export function WeatherRulesPanel({
+  accessToken,
+  canConfigure,
+  permissionsLoading,
+}: {
+  accessToken: string | null;
+  canConfigure: boolean;
+  permissionsLoading: boolean;
+}) {
   const [editMode, setEditMode] = useState(false);
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
 
   const { rules, isLoading, isError, error, updateRules, isUpdating, updateError, refetch } =
-    useWeatherRules(null);
+    useWeatherRules(accessToken, canConfigure);
 
   const handleEdit = useCallback(() => {
     setEditMode(true);
@@ -32,6 +40,28 @@ export function WeatherRulesPanel() {
       throw err;
     }
   };
+
+  if (permissionsLoading) {
+    return (
+      <section className="alert-card" aria-labelledby="weather-rules-title">
+        <h2 className="section-title" id="weather-rules-title">天气门限配置</h2>
+        <p className="detail-caption">正在加载权限…</p>
+      </section>
+    );
+  }
+
+  if (!canConfigure) {
+    return (
+      <section className="alert-card" aria-labelledby="weather-rules-title">
+        <h2 className="section-title" id="weather-rules-title">天气门限配置</h2>
+        <p className="detail-caption" role="note">
+          {accessToken
+            ? "当前账号缺少 weather:configure 权限，无法查看或修改天气门限。"
+            : "未登录或登录已过期，请重新登录。"}
+        </p>
+      </section>
+    );
+  }
 
   if (isLoading) {
     return (

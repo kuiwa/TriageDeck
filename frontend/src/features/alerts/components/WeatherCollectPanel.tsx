@@ -1,23 +1,34 @@
 import React, { useState } from "react";
+import type { WeatherCollectResult } from "../../../shared/api/apiClient";
 import { useWeatherCollect } from "../hooks/useWeatherCollect";
 
-export function WeatherCollectPanel() {
-  const [message, setMessage] = useState<string | null>(null);
+interface WeatherCollectPanelProps {
+  accessToken: string | null;
+  canConfigure: boolean;
+  permissionsLoading: boolean;
+}
+
+export function WeatherCollectPanel({
+  accessToken,
+  canConfigure,
+  permissionsLoading,
+}: WeatherCollectPanelProps) {
+  const [result, setResult] = useState<WeatherCollectResult | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const collect = useWeatherCollect(null);
+  const collect = useWeatherCollect(accessToken);
 
   const handleCollect = async () => {
-    setMessage(null);
+    setResult(null);
     setError(null);
     try {
-      const result = await collect.mutateAsync(undefined);
-      setMessage(`已触发 ${result.count} 个城市的天气采集`);
-      setTimeout(() => setMessage(null), 5000);
+      setResult(await collect.mutateAsync());
     } catch (err) {
       setError(err instanceof Error ? err.message : "采集触发失败");
     }
   };
+
+  const disabled = permissionsLoading || !canConfigure || !accessToken || collect.isPending;
 
   return (
     <section className="alert-card" aria-labelledby="weather-collect-title">
@@ -34,16 +45,48 @@ export function WeatherCollectPanel() {
           type="button"
           className="button button-primary"
           onClick={handleCollect}
-          disabled={collect.isPending}
+          disabled={disabled}
+          title={
+            permissionsLoading
+              ? "正在加载权限…"
+              : canConfigure
+                ? undefined
+                : "缺少 weather:configure 权限"
+          }
         >
           {collect.isPending ? "采集中…" : "立即采集所有城市"}
         </button>
-        {collect.isError && (
-          <span className="error-inline" role="alert">{collect.error.message}</span>
+        {permissionsLoading ? (
+          <span className="detail-caption" role="note">正在加载权限…</span>
+        ) : (
+          !canConfigure && (
+            <span className="detail-caption" role="note">
+              当前账号缺少 weather:configure 权限，无法触发采集。
+            </span>
+          )
         )}
       </div>
-      {message && <div className="detail-caption" style={{ marginTop: 12 }}>{message}</div>}
-      {error && <div className="error-inline" role="alert">{error}</div>}
+      {result && (
+        <div style={{ marginTop: 12 }}>
+          {result.count === 0 ? (
+            <div className="detail-caption">{result.message ?? "没有已注册城市"}</div>
+          ) : (
+            <div className="detail-caption">
+              已触发 {result.count} 个城市：成功 {result.succeeded}，失败 {result.failed}
+            </div>
+          )}
+          {result.failures.length > 0 && (
+            <ul className="detail-caption" style={{ margin: "8px 0 0 18px" }}>
+              {result.failures.map((failure) => (
+                <li key={failure.location}>
+                  {failure.location}：{failure.reason}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+      {error && <div className="error-inline" role="alert" style={{ marginTop: 12 }}>{error}</div>}
     </section>
   );
 }

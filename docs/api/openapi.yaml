@@ -515,6 +515,16 @@ components:
       required: [location]
       properties:
         location: { type: string, minLength: 1, maxLength: 128 }
+        latitude:
+          type: number
+          minimum: -90
+          maximum: 90
+          description: 可选；与 longitude 同时提供，缺省时使用 app.weather.coordinates
+        longitude:
+          type: number
+          minimum: -180
+          maximum: 180
+          description: 可选；与 latitude 同时提供
 
     WeatherLocationResponse:
       type: object
@@ -525,10 +535,22 @@ components:
 
     WeatherCollectResponse:
       type: object
-      required: [count]
+      required: [count, succeeded, failed, failures]
       properties:
-        count: { type: integer, minimum: 0 }
-        message: { type: string }
+        count: { type: integer, minimum: 0, description: 本轮尝试采集的城市总数 }
+        succeeded: { type: integer, minimum: 0 }
+        failed: { type: integer, minimum: 0 }
+        failures:
+          type: array
+          items: { $ref: '#/components/schemas/WeatherCollectFailure' }
+        message: { type: string, description: 无城市可采集时返回 no locations registered }
+
+    WeatherCollectFailure:
+      type: object
+      required: [location, reason]
+      properties:
+        location: { type: string }
+        reason: { type: string, description: 采集失败原因（已裁剪长度） }
 
     WeatherRules:
       type: object

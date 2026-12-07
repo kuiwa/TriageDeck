@@ -1,6 +1,8 @@
 package com.triagedeck.alert.weather;
 
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Set;
 
 import org.slf4j.Logger;
@@ -48,22 +50,36 @@ public class WeatherCollector {
         if (!properties.isEnabled()) {
             return;
         }
-        Set<String> locations = configService.locations();
-        if (locations.isEmpty()) {
-            locations = Set.copyOf(properties.getLocations());
-        }
+        collectAllNow();
+    }
+
+    /**
+     * 立即对“已注册城市；为空时回退 {@code app.weather.locations}”各采集一次。
+     * 单地点失败只记录并在结果中报告，不阻断其余地点。
+     */
+    public CollectOutcome collectAllNow() {
+        Set<String> locations = configService.effectiveLocations(properties.getLocations());
+        int succeeded = 0;
+        List<CollectFailure> failures = new ArrayList<>();
         for (String location : locations) {
             try {
                 collectAndPublish(location);
+                succeeded++;
             } catch (Exception e) {
                 log.error("action=weather_collect_failed location={} error={}", location, e.getClass().getSimpleName());
+                failures.add(new CollectFailure(location, describe(e)));
             }
         }
+        return new CollectOutcome(locations.size(), succeeded, List.copyOf(failures));
     }
 
     /** 采集指定城市并发布到 weather.observation（供定时任务与手动拉取端点复用）。 */
     public void collectAndPublish(String location) {
-        OpenMeteoAdapter.WeatherObservation obs = adapter.collect(location);
+        LocationCoordinates coords = configService.registeredCoordinates(location)
+                .or(() -> properties.coordinatesOf(location))
+                .orElseThrow(() -> new IllegalArgumentException(
+                        "城市未配置坐标，请在 app.weather.coordinates 配置或注册时提供: " + location));
+        OpenMeteoAdapter.WeatherObservation obs = adapter.collect(location, coords);
         String collectionId = "obs:" + location + ":" + obs.collectedAt().truncatedTo(ChronoUnit.MINUTES);
         WeatherObservationMessage msg = adapter.toMessage(obs, collectionId);
         String json;
@@ -75,5 +91,20 @@ public class WeatherCollector {
         kafkaTemplate.send(topic, location, json);
         log.info("action=weather_collect location={} collectionId={} observedAt={}",
                 location, collectionId, obs.observedAt());
+    }
+
+    private static String describe(Exception e) {
+        String message = e.getMessage();
+        if (message == null || message.isBlank()) {
+            return e.getClass().getSimpleName();
+        }
+        return message.length() > 200 ? message.substring(0, 200) : message;
+    }
+
+    /** 一次手动/定时采集的结果：总城市数、成功数，以及逐城市失败原因。 */
+    public record CollectOutcome(int count, int succeeded, List<CollectFailure> failures) {
+    }
+
+    public record CollectFailure(String location, String reason) {
     }
 }

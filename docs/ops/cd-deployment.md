@@ -120,6 +120,10 @@ curl -fsS http://127.0.0.1:8080/actuator/health
   `weather-alert-rules.json` 时，应用启动会用默认配置生成一份。已有文件一律沿用，不覆盖。
   不要把该变量指向仓库路径（如 `./alert/src/...`）：服务器工作树不跟随 `main`，而且服务器配置
   不应放进仓库目录（AGENTS.md §10、ADR-0020）。
+- 天气城市坐标：默认内置成都（`30.5728,104.0668`）与北京（`39.9042,116.4074`），可用
+  `WEATHER_COORDINATES_CHENGDU` / `WEATHER_COORDINATES_BEIJING` 覆盖。新增城市直接在
+  `POST /api/weather/locations` 带 `latitude`/`longitude` 注册；不带坐标又不在内置表里的城市
+  采集会失败，并在 `POST /api/weather/collect` 的 `failures` 中报告原因。
 
 常用观察命令：
 

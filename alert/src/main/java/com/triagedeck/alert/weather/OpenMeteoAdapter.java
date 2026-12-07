@@ -3,7 +3,6 @@ package com.triagedeck.alert.weather;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
-import java.util.Map;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -26,11 +25,6 @@ public class OpenMeteoAdapter {
     private static final Logger log = LoggerFactory.getLogger(OpenMeteoAdapter.class);
     private static final String BASE_URL = "https://api.open-meteo.com/v1/forecast";
 
-    // 首期固定地点 -> 经纬度（Open-Meteo 必需）
-    private static final Map<String, double[]> COORDS = Map.of(
-            "chengdu", new double[] { 30.5728, 104.0668 },
-            "beijing", new double[] { 39.9042, 116.4074 });
-
     private static final DateTimeFormatter ISO = DateTimeFormatter.ISO_OFFSET_DATE_TIME.withZone(ZoneOffset.UTC);
 
     private final RestTemplate restTemplate;
@@ -48,13 +42,12 @@ public class OpenMeteoAdapter {
      * 采集指定地点并裁剪观测字段。
      * @return 裁剪后的观测；温度缺失视为解析失败（不得被当作正常或恢复信号）
      */
-    public WeatherObservation collect(String locationKey) {
-        double[] coords = COORDS.get(locationKey);
+    public WeatherObservation collect(String locationKey, LocationCoordinates coords) {
         if (coords == null) {
-            throw new IllegalArgumentException("未配置地点: " + locationKey);
+            throw new IllegalArgumentException("未配置地点坐标: " + locationKey);
         }
         Instant collectedAt = Instant.now();
-        String url = BASE_URL + "?latitude=" + coords[0] + "&longitude=" + coords[1]
+        String url = BASE_URL + "?latitude=" + coords.latitude() + "&longitude=" + coords.longitude()
                 + "&current=temperature_2m,relative_humidity_2m,precipitation,weather_code,wind_speed_10m"
                 + "&timezone=UTC";
         String json;

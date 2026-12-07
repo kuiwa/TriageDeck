@@ -86,6 +86,7 @@
 | `app.kafka.consumer.group.weather` | `triagedeck-weather-ingest` | 天气观测消费组 |
 | `app.weather.enabled` | `false` | 天气采集总开关，首期默认关，显式开启 |
 | `app.weather.locations` | — | 地点列表，如 `chengdu,beijing`；各地点相互隔离，单地点失败不阻断其他 |
+| `app.weather.coordinates` | `chengdu=30.5728,104.0668`；`beijing=39.9042,116.4074` | 城市 → `"纬度,经度"`；注册城市未显式提供坐标时使用，内置城市可用 `WEATHER_COORDINATES_CHENGDU` / `WEATHER_COORDINATES_BEIJING` 覆盖。格式非法或超出范围时启动失败 |
 | `app.weather.rules-file` | `classpath:weather-alert-rules.json` | 天气分级 JSON 规则文件；可由 env `WEATHER_RULES_FILE` 覆盖。缺失/为空/不可读时回退内置默认值并尽力落盘，内容非法时启动失败（ADR-0020） |
 | `app.weather.poll-interval` | `300s` | 采集周期 |
 | `app.weather.request-timeout` | `10s` | 供应商 HTTP 请求超时 |
@@ -607,23 +608,25 @@
 权限 `weather:configure`。请求体：
 
 ```json
-{ "location": "shanghai" }
+{ "location": "shanghai", "latitude": 31.2304, "longitude": 121.4737 }
 ```
 
-- `location` 必填，城市 key，例如 `shanghai`；
+- `location` 必填，城市 key，例如 `shanghai`（大小写不敏感，入库统一小写）；
+- `latitude` / `longitude` 可选，必须同时提供；缺省时使用 `app.weather.coordinates` 中该城市的坐标；
+- 城市既无显式坐标、也不在 `app.weather.coordinates` 中时仍可注册，但采集会失败并在 `POST /api/weather/collect` 的 `failures` 中报告；
 - 天气门限统一从 `app.weather.rules-file` 读取，不接受城市级门限；
 - 添加后立即生效，定时任务下一轮即采用新城市。
 
 返回 `200`：`{ "location": "shanghai", "status": "registered" }`。
-错误：`400 VALIDATION_FAILED`（location 为空）、`403 ACCESS_DENIED`（无 `weather:configure` 权限）。
+错误：`400 VALIDATION_FAILED`（location 为空、只给一个坐标、坐标超出范围）、`403 ACCESS_DENIED`（无 `weather:configure` 权限）。
 
 ### #15 `POST /api/weather/collect`
 
 权限 `weather:configure`。无请求体。
 
-立即对**所有已注册城市**各执行一次 Open-Meteo 采集并发布到 `weather.observation`；单个城市失败不阻断其他城市。
+立即对**所有已注册城市**各执行一次 Open-Meteo 采集并发布到 `weather.observation`；注册城市为空时回退 `app.weather.locations`；单个城市失败不阻断其他城市。
 
-返回 `200`：`{ "count": N }`，或 `{ "message": "no locations registered", "count": 0 }`。
+返回 `200`：`{ "count": 2, "succeeded": 1, "failed": 1, "failures": [{ "location": "beijing", "reason": "..." }] }`；无城市可采集时返回 `{ "message": "no locations registered", "count": 0, "succeeded": 0, "failed": 0, "failures": [] }`。
 错误：`403 ACCESS_DENIED`（无 `weather:configure` 权限）。
 
 ### 天气分级规则与日报告警
@@ -859,6 +862,7 @@ npx openapi-typescript ../docs/api/openapi.yaml -o src/shared/api/schema.d.ts
 | v1.1 | 2026-12-04 | `audit` 资源新增 `read_raw`、`read_masked`，新增 `casbin:reload`；新增外部策略目录与热加载接口；审计列表按动作脱敏 | 0013 |
 | v1.2 | 2026-12-05 | 新增天气观测表 `weather_observation`（`collectionId` 幂等 + 快照）、平台观测 envelope `WeatherObservationMessage`、Kafka `weather.observation` topic 与 DLT、天气采集配置键；B7 增加天气自动恢复受限例外 | 0016 |
 | v1.3 | 2026-12-06 | 天气门限 JSON 配置、每日每城单条告警、Asia/Shanghai 日切 SYSTEM 清除、天气日报 payload 规则 | 0018 |
+| v1.4 | 2026-12-07 | `app.weather.coordinates` 城市坐标配置；`POST /api/weather/locations` 支持可选 `latitude`/`longitude`；`POST /api/weather/collect` 返回 `succeeded`/`failed`/`failures` 并回退 `app.weather.locations` | 0016、0017 |
 
 > 后续任何字段/枚举/错误码变更都必须在 `01` 中留 **ADR**，并在本表追加一行；否则视为不合格产出。
 
