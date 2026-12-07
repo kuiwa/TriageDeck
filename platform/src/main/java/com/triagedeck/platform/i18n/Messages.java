@@ -19,6 +19,13 @@ public final class Messages {
 
     private static final String BASENAME = "i18n.messages";
 
+    /**
+     * 关闭「回退到 JVM 默认 Locale」的行为。否则在默认语言为英文的机器（如 CI runner）上，
+     * 请求中文会先命中 {@code messages_en.properties}，与默认中文的约定相反。
+     */
+    private static final ResourceBundle.Control CONTROL =
+            ResourceBundle.Control.getNoFallbackControl(ResourceBundle.Control.FORMAT_DEFAULT);
+
     private Messages() {
     }
 
@@ -32,7 +39,7 @@ public final class Messages {
         }
         try {
             ResourceBundle bundle = ResourceBundle.getBundle(
-                    BASENAME, normalize(locale), Messages.class.getClassLoader());
+                    BASENAME, normalize(locale), Messages.class.getClassLoader(), CONTROL);
             String template = bundle.getString(key);
             return args == null || args.length == 0
                     ? template

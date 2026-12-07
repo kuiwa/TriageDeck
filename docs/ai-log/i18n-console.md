@@ -23,6 +23,7 @@
 ## 3. 人工改了什么
 
 - 无（待评审）。
+- 修复 CI：`Messages` 使用 `ResourceBundle.Control.getNoFallbackControl`，不再回退到 JVM 默认 Locale（CI runner 默认 en，导致请求中文却拿到英文）。已用 `-Duser.language=en` 复现并验证修复。
 
 ## 4. 已知边界
 
