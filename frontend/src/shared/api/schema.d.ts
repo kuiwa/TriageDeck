@@ -964,8 +964,8 @@ export interface operations {
     checkPermission: {
         parameters: {
             query: {
-                obj: "alert" | "audit" | "casbin" | "ai" | "whoami" | "_perm";
-                act: "read" | "read_raw" | "read_masked" | "ingest" | "clear" | "export" | "reload" | "briefing" | "query" | "digest" | "check";
+                obj: "alert" | "audit" | "casbin" | "ai" | "whoami" | "_perm" | "weather";
+                act: "read" | "read_raw" | "read_masked" | "ingest" | "clear" | "export" | "reload" | "briefing" | "query" | "digest" | "check" | "configure";
             };
             header?: never;
             path?: never;

@@ -722,11 +722,14 @@ p, admin,    audit,  read_raw
 p, operator, audit,  read_masked
 p, viewer,   audit,  read_masked
 p, admin,    casbin, reload
+p, admin,    weather, configure
 ```
 
 - `service` 角色供设备/外部系统用：Keycloak confidential client `ingest-service` 的 service account 持有它。
 - `read_raw`：返回原始字段，仅 admin 拥有。`read_masked`：返回脱敏字段，operator / viewer 拥有。`read`：列表入口门禁，三个角色均拥有。
 - `casbin:reload`：仅 admin 可调用 `POST /api/admin/casbin/reload` 重载外部策略文件。
+- `weather:configure`：仅 admin；前端的天气门限与手动采集入口依赖它。
+- 新增 obj / act 必须同时改 `PermissionService.ACTIONS` 白名单，否则即使策略文件允许也会被判 403。
 - `viewer` 无 `alert:clear`、无 `audit:export`（US-A3/US-C4 的最小权限解释）。
 - 演示「改配置即改行为」（US-A5）：给 `viewer` 加 `p, viewer, alert, clear` 后重启，`#12` 由 `false` 变 `true`，`#4` 由 403 变 200。
 
