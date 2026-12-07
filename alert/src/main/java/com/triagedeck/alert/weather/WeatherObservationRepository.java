@@ -1,5 +1,6 @@
 package com.triagedeck.alert.weather;
 
+import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.UUID;
 
@@ -40,8 +41,8 @@ public class WeatherObservationRepository {
                 .addValue("collectionId", collectionId)
                 .addValue("source", source)
                 .addValue("locationKey", locationKey)
-                .addValue("observedAt", observedAt)
-                .addValue("collectedAt", collectedAt)
+                .addValue("observedAt", Timestamp.from(observedAt))
+                .addValue("collectedAt", Timestamp.from(collectedAt))
                 .addValue("payload", payload == null ? "{}" : payload.toString());
         return jdbc.update(INSERT_SQL, params) > 0;
     }

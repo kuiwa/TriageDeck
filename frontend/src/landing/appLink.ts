@@ -6,7 +6,7 @@
  * 本地：落地页与 app 是同一个 Vite dev server（/landing/index.html 与 /），
  *       此时必须跳到同源根路径，否则会跳到线上环境。
  */
-import { LOCALE_QUERY_PARAM, type Locale } from "../shared/i18n";
+import { DEFAULT_LOCALE, LOCALE_QUERY_PARAM, type Locale } from "../shared/i18n";
 
 const PRODUCTION_APP_URL = "https://app.kevivian.com";
 
@@ -17,9 +17,17 @@ function resolveAppOrigin(): string {
   return PRODUCTION_APP_URL;
 }
 
-/** 控制台入口（未登录时 app 会自动发起 OIDC 登录）。 */
+/**
+ * 控制台入口（未登录时 app 会自动发起 OIDC 登录）。
+ *
+ * 控制台目前只有中文，中文即默认语言，?lang=zh 不改变任何行为；而带查询参数的入口在
+ * 部分网络下不可达（2026-12-07 线上复现：裸地址 200，带 ?lang= 无法访问）。
+ * 因此默认语言直接使用裸地址，只有非默认语言才附加参数（英文入口暂未实现）。
+ */
 export function buildAppLoginUrl(locale: Locale): string {
   const url = new URL(resolveAppOrigin());
-  url.searchParams.set(LOCALE_QUERY_PARAM, locale);
+  if (locale !== DEFAULT_LOCALE) {
+    url.searchParams.set(LOCALE_QUERY_PARAM, locale);
+  }
   return url.toString();
 }

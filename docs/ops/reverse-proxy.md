@@ -61,8 +61,8 @@ www.kevivian.com           → 301 https://kevivian.com
 ```
 
 首页是构建期产出的纯静态页（React 第二入口），登录前的 `/landing/**` 与 `/assets/**`
-由 `SecurityConfig` 匿名放行；点击 Login 跳到 `https://app.kevivian.com/?lang=<zh|en>`，
-由控制台现有的 OIDC 流程接管，认证链路不变。
+由 `SecurityConfig` 匿名放行；点击 Login 跳到 `https://app.kevivian.com/`（默认中文，
+不带查询参数；英文暂带 `?lang=en`），由控制台现有的 OIDC 流程接管，认证链路不变。
 
 Keycloak 用 `KC_PROXY_HEADERS=xforwarded` 读取 `X-Forwarded-Proto/Host`，
 但 issuer 以 `KC_HOSTNAME` 为准，所以 `KC_HOSTNAME` 必须是完整公网地址。
@@ -191,7 +191,7 @@ curl -sSk  --resolve $LANDING:443:127.0.0.1 https://$LANDING/ | grep -o 'assets/
 | `https://www.kevivian.com/` | `301 https://kevivian.com/` |
 | `http://kevivian.com/` | `301 https://kevivian.com/` |
 | `https://kevivian.com/api/whoami` | `404`（根域白名单，不代理 API） |
-| 登录按钮 | 跳到 `https://app.kevivian.com/?lang=<zh\|en>`，随后进入 Keycloak 登录页 |
+| 登录按钮 | 中文（默认语言）跳到 `https://app.kevivian.com/`（不带查询参数）；英文暂跳 `https://app.kevivian.com/?lang=en`，随后进入 Keycloak 登录页 |
 
 ### 5.2 控制台
 
