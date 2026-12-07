@@ -1,0 +1,133 @@
+import { useEffect } from "react";
+import {
+  LOCALE_LABELS,
+  SUPPORTED_LOCALES,
+  useI18n,
+  type MessageKey,
+} from "../shared/i18n";
+import { buildAppLoginUrl } from "./appLink";
+
+const FEATURES: ReadonlyArray<{ title: MessageKey; body: MessageKey }> = [
+  { title: "landing.feature.triage.title", body: "landing.feature.triage.body" },
+  { title: "landing.feature.audit.title", body: "landing.feature.audit.body" },
+  { title: "landing.feature.ai.title", body: "landing.feature.ai.body" },
+  { title: "landing.feature.weather.title", body: "landing.feature.weather.body" },
+  { title: "landing.feature.ingress.title", body: "landing.feature.ingress.body" },
+  { title: "landing.feature.access.title", body: "landing.feature.access.body" },
+];
+
+/** 技术名称是专有名词，不翻译；只有分组标题走消息表。 */
+const STACK: ReadonlyArray<{ label: MessageKey; items: readonly string[] }> = [
+  {
+    label: "landing.stack.backend",
+    items: ["Java 21", "Spring Boot 3.5", "Spring Data JPA", "Flyway", "PostgreSQL 16"],
+  },
+  { label: "landing.stack.messaging", items: ["Apache Kafka (KRaft)", "Redis 7"] },
+  { label: "landing.stack.frontend", items: ["React 19", "TypeScript", "Vite", "TanStack Query"] },
+  { label: "landing.stack.security", items: ["Keycloak 26 · OIDC + PKCE", "Casbin"] },
+  { label: "landing.stack.ops", items: ["Docker Compose", "GitHub Actions", "nginx + Let's Encrypt"] },
+];
+
+export function LandingApp() {
+  const { locale, setLocale, t } = useI18n();
+  const loginUrl = buildAppLoginUrl(locale);
+
+  useEffect(() => {
+    document.title = t("landing.meta.title");
+    const description = document.querySelector('meta[name="description"]');
+    if (description) description.setAttribute("content", t("landing.meta.description"));
+  }, [locale, t]);
+
+  return (
+    <div className="landing">
+      <header className="landing-header">
+        <a className="landing-brand" href="#top">
+          <span className="landing-brand-mark" aria-hidden="true">
+            TD
+          </span>
+          <span className="landing-brand-name">TriageDeck</span>
+        </a>
+
+        <nav className="landing-nav" aria-label={t("landing.nav.features")}>
+          <a href="#features">{t("landing.nav.features")}</a>
+          <a href="#stack">{t("landing.nav.stack")}</a>
+        </nav>
+
+        <div className="landing-header-actions">
+          <div className="landing-lang" role="group" aria-label={t("common.language.switch")}>
+            {SUPPORTED_LOCALES.map((item) => (
+              <button
+                key={item}
+                type="button"
+                className={item === locale ? "is-active" : undefined}
+                aria-pressed={item === locale}
+                aria-label={t("common.language.switchTo", { language: LOCALE_LABELS[item] })}
+                onClick={() => setLocale(item)}
+              >
+                {LOCALE_LABELS[item]}
+              </button>
+            ))}
+          </div>
+          <a className="landing-button landing-button-primary" href={loginUrl}>
+            {t("common.action.login")}
+          </a>
+        </div>
+      </header>
+
+      <main id="top">
+        <section className="landing-hero">
+          <p className="landing-eyebrow">{t("landing.hero.eyebrow")}</p>
+          <h1>{t("landing.hero.title")}</h1>
+          <p className="landing-lead">{t("landing.hero.description")}</p>
+          <div className="landing-hero-actions">
+            <a className="landing-button landing-button-primary landing-button-large" href={loginUrl}>
+              {t("landing.hero.cta")}
+            </a>
+          </div>
+          <p className="landing-hint">{t("landing.hero.ctaHint")}</p>
+        </section>
+
+        <section id="features" className="landing-section">
+          <header className="landing-section-head">
+            <h2>{t("landing.features.title")}</h2>
+            <p>{t("landing.features.description")}</p>
+          </header>
+          <ul className="landing-grid">
+            {FEATURES.map((feature) => (
+              <li key={feature.title} className="landing-card">
+                <h3>{t(feature.title)}</h3>
+                <p>{t(feature.body)}</p>
+              </li>
+            ))}
+          </ul>
+        </section>
+
+        <section id="stack" className="landing-section landing-section-muted">
+          <header className="landing-section-head">
+            <h2>{t("landing.stack.title")}</h2>
+            <p>{t("landing.stack.description")}</p>
+          </header>
+          <dl className="landing-stack">
+            {STACK.map((group) => (
+              <div key={group.label} className="landing-stack-group">
+                <dt>{t(group.label)}</dt>
+                <dd>
+                  <ul>
+                    {group.items.map((item) => (
+                      <li key={item}>{item}</li>
+                    ))}
+                  </ul>
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+      </main>
+
+      <footer className="landing-footer">
+        <p>{t("landing.footer.note")}</p>
+        <p>{t("landing.footer.rights", { year: new Date().getFullYear() })}</p>
+      </footer>
+    </div>
+  );
+}

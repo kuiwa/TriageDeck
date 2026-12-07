@@ -6,14 +6,15 @@
 > 本文替代 `docs/ops/github-cd-deployment-checklist.md`（旧文档已停用，仅留作历史记录）。
 > 更新时间：2026-12-03。
 
-## 0.1 公网入口（2026-12-03 起）
+## 0.1 公网入口（2026-12-03 起，2026-12-07 增加官网）
 
 | 项 | 值 |
 |---|---|
-| 浏览器入口 | `https://app.kevivian.com`（Let's Encrypt 证书，nginx 终结 TLS） |
+| 控制台入口 | `https://app.kevivian.com`（Let's Encrypt 证书，nginx 终结 TLS） |
+| 官网首页 | `https://kevivian.com`（同一 app 镜像的 `/landing/index.html`，`www` 301 到根域） |
 | Keycloak issuer | `https://app.kevivian.com/realms/triagedeck`（同源 `/realms/` 反代） |
 | `.env` 必备 | `KEYCLOAK_PUBLIC_URL=https://app.kevivian.com` |
-| nginx 配置 | 仓库 [`deploy/nginx/triagedeck.conf`](../../deploy/nginx/triagedeck.conf)，安装脚本 [`scripts/install-reverse-proxy.sh`](../../scripts/install-reverse-proxy.sh) |
+| nginx 配置 | 仓库 [`deploy/nginx/triagedeck.conf`](../../deploy/nginx/triagedeck.conf) + [`triagedeck-landing.conf`](../../deploy/nginx/triagedeck-landing.conf)，安装脚本 [`scripts/install-reverse-proxy.sh`](../../scripts/install-reverse-proxy.sh) |
 | 文档 | [`reverse-proxy.md`](./reverse-proxy.md) |
 
 > 早期文档里的「域名被云厂商 SNI 拦截、只能 IP 明文」已不成立：2026-12-03 23:40

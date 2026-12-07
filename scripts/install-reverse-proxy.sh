@@ -1,36 +1,44 @@
 #!/usr/bin/env bash
-# 安装/更新 TriageDeck 的 nginx 单域名 HTTPS 统一入口。
+# 安装/更新 TriageDeck 的 nginx HTTPS 统一入口（控制台 + 官网首页）。
 #
-#   sudo ./scripts/install-reverse-proxy.sh                       # 默认 app.kevivian.com
+#   sudo ./scripts/install-reverse-proxy.sh                       # app.kevivian.com + kevivian.com
 #   sudo ./scripts/install-reverse-proxy.sh --domain app.example.com --email ops@example.com
+#   sudo ./scripts/install-reverse-proxy.sh --landing-domain example.com
+#   sudo ./scripts/install-reverse-proxy.sh --no-landing           # 只装控制台
 #   sudo ./scripts/install-reverse-proxy.sh --prune-legacy         # 顺带删除历史遗留 site
 #
 # 做的事：
 #   1. 把 deploy/nginx/triagedeck-proxy.conf 装到 /etc/nginx/snippets/
 #   2. 把 deploy/nginx/triagedeck.conf 按 --domain 替换后装到
 #      /etc/nginx/sites-available/triagedeck 并启用
-#   3. 证书不存在时（给了 --email）：临时放一个 80 端口配置 + certbot webroot 申请
-#   4. nginx -t 通过后 reload
+#   3. 把 deploy/nginx/triagedeck-landing.conf 按 --landing-domain 替换后装到
+#      /etc/nginx/sites-available/triagedeck-landing 并启用（--no-landing 时移除）
+#   4. 证书不存在时（给了 --email）：临时放一个 80 端口配置 + certbot webroot 申请
+#      （控制台一个 lineage；官网一个 lineage，SAN 含 www.<landing-domain>）
+#   5. nginx -t 通过后 reload
 #
 # 为什么必须由 nginx 统一入口：见 docs/ops/reverse-proxy.md。
 set -euo pipefail
 
 DOMAIN="app.kevivian.com"
+LANDING_DOMAIN="kevivian.com"
 EMAIL=""
 PRUNE_LEGACY=0
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 usage() {
-  sed -n '2,12p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+  sed -n '2,19p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
   exit "${1:-0}"
 }
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --domain)       DOMAIN="${2:?--domain needs a value}"; shift 2 ;;
-    --email)        EMAIL="${2:?--email needs a value}"; shift 2 ;;
-    --prune-legacy) PRUNE_LEGACY=1; shift ;;
-    -h|--help)      usage 0 ;;
+    --domain)           DOMAIN="${2:?--domain needs a value}"; shift 2 ;;
+    --landing-domain)   LANDING_DOMAIN="${2:?--landing-domain needs a value}"; shift 2 ;;
+    --no-landing)       LANDING_DOMAIN=""; shift ;;
+    --email)            EMAIL="${2:?--email needs a value}"; shift 2 ;;
+    --prune-legacy)     PRUNE_LEGACY=1; shift ;;
+    -h|--help)          usage 0 ;;
     *) echo "unknown argument: $1" >&2; usage 1 ;;
   esac
 done
@@ -46,11 +54,18 @@ if ! command -v nginx >/dev/null 2>&1; then
 fi
 
 SRC_CONF="$REPO_ROOT/deploy/nginx/triagedeck.conf"
+SRC_LANDING_CONF="$REPO_ROOT/deploy/nginx/triagedeck-landing.conf"
 SRC_SNIPPET="$REPO_ROOT/deploy/nginx/triagedeck-proxy.conf"
 [[ -f $SRC_CONF && -f $SRC_SNIPPET ]] || { echo "找不到 deploy/nginx/ 下的模板文件" >&2; exit 1; }
+[[ -z $LANDING_DOMAIN || -f $SRC_LANDING_CONF ]] || { echo "找不到 deploy/nginx/triagedeck-landing.conf" >&2; exit 1; }
 
+# 模板里的域名是字面量，按参数整体替换（含证书路径与 www. 前缀）。
 render_conf() {
   sed "s/app\.kevivian\.com/${DOMAIN//./\\.}/g" "$SRC_CONF"
+}
+
+render_landing_conf() {
+  sed "s/kevivian\.com/${LANDING_DOMAIN//./\\.}/g" "$SRC_LANDING_CONF"
 }
 
 install_snippet() {
@@ -64,24 +79,49 @@ install_site() {
   $SUDO ln -sfn /etc/nginx/sites-available/triagedeck /etc/nginx/sites-enabled/triagedeck
 }
 
-# 证书缺失时先用 80 端口把 ACME challenge 服务起来，再让 certbot 走 webroot 申请
+install_landing_site() {
+  $SUDO mkdir -p /etc/nginx/sites-available /etc/nginx/sites-enabled
+  render_landing_conf | $SUDO tee /etc/nginx/sites-available/triagedeck-landing >/dev/null
+  $SUDO ln -sfn /etc/nginx/sites-available/triagedeck-landing /etc/nginx/sites-enabled/triagedeck-landing
+}
+
+remove_landing_site() {
+  if [[ -e /etc/nginx/sites-enabled/triagedeck-landing ]]; then
+    echo "[landing] 移除官网 site（--no-landing）"
+    $SUDO rm -f /etc/nginx/sites-enabled/triagedeck-landing /etc/nginx/sites-available/triagedeck-landing
+  fi
+}
+
+# 证书缺失时先用 80 端口把 ACME challenge 服务起来，再让 certbot 走 webroot 申请。
+# 用法：ensure_certificate <primary-domain> [extra-domain...]
+# 一条 lineage 覆盖所有名字，SAN 里包含 extras（官网需要 www.<domain>）。
 ensure_certificate() {
-  local cert_dir="/etc/letsencrypt/live/$DOMAIN"
+  local primary="$1"; shift
+  local extras=("$@")
+  local cert_dir="/etc/letsencrypt/live/$primary"
   if [[ -f $cert_dir/fullchain.pem ]]; then
     echo "[cert] 已存在：$cert_dir/fullchain.pem"
     return
   fi
+
+  local names="$primary"
+  local manual_flags="-d $primary"
+  for extra in "${extras[@]}"; do
+    names="$names $extra"
+    manual_flags="$manual_flags -d $extra"
+  done
+
   if [[ -z $EMAIL ]]; then
     cat >&2 <<EOF
 [cert] 证书不存在：$cert_dir/fullchain.pem
        二选一：
          a) 重新执行本脚本并带 --email you@example.com（自动 certbot webroot 申请）
-         b) 手工申请后重跑：sudo certbot certonly --nginx -d $DOMAIN --email you@example.com --agree-tos
+         b) 手工申请后重跑：sudo certbot certonly --nginx $manual_flags --email you@example.com --agree-tos
 EOF
     exit 1
   fi
 
-  echo "[cert] 申请 Let's Encrypt 证书：$DOMAIN"
+  echo "[cert] 申请 Let's Encrypt 证书：$names"
   $SUDO mkdir -p /var/www/certbot
   local bootstrap
   bootstrap="$(mktemp)"
@@ -89,7 +129,7 @@ EOF
 server {
     listen 80;
     listen [::]:80;
-    server_name $DOMAIN;
+    server_name $names;
     location /.well-known/acme-challenge/ { root /var/www/certbot; }
     location / { return 404; }
 }
@@ -99,7 +139,10 @@ EOF
   rm -f "$bootstrap"
   $SUDO nginx -t
   $SUDO systemctl reload nginx
-  if ! $SUDO certbot certonly --webroot -w /var/www/certbot -d "$DOMAIN" \
+
+  local certbot_args=(--webroot -w /var/www/certbot -d "$primary")
+  for extra in "${extras[@]}"; do certbot_args+=(-d "$extra"); done
+  if ! $SUDO certbot certonly "${certbot_args[@]}" \
         --email "$EMAIL" --agree-tos --non-interactive --keep-until-expiring; then
     $SUDO rm -f /etc/nginx/sites-enabled/triagedeck-bootstrap /etc/nginx/sites-available/triagedeck-bootstrap
     echo "[cert] certbot 申请失败：确认域名已解析到本机、安全组放行 80/TCP" >&2
@@ -117,34 +160,67 @@ prune_legacy() {
   done
 }
 
-echo "[1/5] 检查上游端口"
+echo "[1/6] 检查上游端口"
 for p in 8080 8081; do
   if ! ss -ltn 2>/dev/null | grep -q ":$p "; then
     echo "      警告：127.0.0.1:$p 未被监听，先把栈起来（docker compose -f compose.server.yml up -d）" >&2
   fi
 done
 
-echo "[2/5] 证书"
-ensure_certificate
+echo "[2/6] 控制台证书"
+ensure_certificate "$DOMAIN"
 
-echo "[3/5] 安装 site 与 snippet"
+if [[ -n $LANDING_DOMAIN ]]; then
+  echo "[3/6] 官网证书"
+  ensure_certificate "$LANDING_DOMAIN" "www.$LANDING_DOMAIN"
+else
+  echo "[3/6] 官网已禁用（--no-landing），跳过证书"
+fi
+
+echo "[4/6] 安装 site 与 snippet"
 install_snippet
 install_site
+if [[ -n $LANDING_DOMAIN ]]; then
+  install_landing_site
+else
+  remove_landing_site
+fi
 [[ $PRUNE_LEGACY -eq 1 ]] && prune_legacy
 
-echo "[4/5] nginx -t"
+echo "[5/6] nginx -t"
 $SUDO nginx -t
 
-echo "[5/5] reload"
+echo "[6/6] reload"
 $SUDO systemctl reload nginx
 
 cat <<EOF
 
-完成。浏览器入口：https://$DOMAIN
+完成。
+  控制台：https://$DOMAIN
+EOF
+
+if [[ -n $LANDING_DOMAIN ]]; then
+  cat <<EOF
+  官网：  https://$LANDING_DOMAIN
+EOF
+fi
+
+cat <<EOF
+
 自检：
   curl -sS https://$DOMAIN/actuator/health
   curl -sS https://$DOMAIN/runtime-config.js
   curl -sS https://$DOMAIN/realms/triagedeck/.well-known/openid-configuration
+EOF
+
+if [[ -n $LANDING_DOMAIN ]]; then
+  cat <<EOF
+  curl -sI https://$LANDING_DOMAIN/
+  curl -sI https://www.$LANDING_DOMAIN/        # 期望 301 到 https://$LANDING_DOMAIN/
+EOF
+fi
+
+cat <<EOF
 
 注意：Keycloak 的 issuer 由 /opt/triagedeck/.env 的 KEYCLOAK_PUBLIC_URL 决定，
 必须等于 https://$DOMAIN，否则登录后 401 循环（改完重建 keycloak 与 app）。
