@@ -78,6 +78,20 @@ class PermissionServiceTest {
     }
 
     @Test
+    void should_allow_weather_configure_only_for_admin() {
+        assertThat(permissionService.isAllowed(Set.of("admin"), "weather", "configure")).isTrue();
+        assertThat(permissionService.isAllowed(Set.of("operator"), "weather", "configure")).isFalse();
+        assertThat(permissionService.isAllowed(Set.of("viewer"), "weather", "configure")).isFalse();
+        assertThat(permissionService.isAllowed(Set.of("service"), "weather", "configure")).isFalse();
+    }
+
+    @Test
+    void should_reject_unknown_weather_action() {
+        assertThat(permissionService.isAllowed(Set.of("admin"), "weather", "read")).isFalse();
+        assertThat(permissionService.isValidObjectAndAction("weather", "configure")).isTrue();
+    }
+
+    @Test
     void should_reload_policy_from_external_directory(@TempDir Path tempDir) throws IOException {
         Files.writeString(tempDir.resolve("model.conf"), modelConf());
         Path policy = tempDir.resolve("policy.csv");

@@ -25,7 +25,8 @@ public class PermissionService {
             "casbin", List.of("reload"),
             "ai", List.of("briefing", "query", "digest"),
             "whoami", List.of("read"),
-            "_perm", List.of("check"));
+            "_perm", List.of("check"),
+            "weather", List.of("configure"));
 
     private final String policyDir;
     private volatile Enforcer enforcer;

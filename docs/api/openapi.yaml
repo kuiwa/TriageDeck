@@ -270,8 +270,8 @@ paths:
       operationId: checkPermission
       summary: 权限判定调试端点（#12，仅非 prod；权限 _perm:check）
       parameters:
-        - { name: obj, in: query, required: true, schema: { type: string, enum: [alert, audit, casbin, ai, whoami, _perm] } }
-        - { name: act, in: query, required: true, schema: { type: string, enum: [read, read_raw, read_masked, ingest, clear, export, reload, briefing, query, digest, check] } }
+        - { name: obj, in: query, required: true, schema: { type: string, enum: [alert, audit, casbin, ai, whoami, _perm, weather] } }
+        - { name: act, in: query, required: true, schema: { type: string, enum: [read, read_raw, read_masked, ingest, clear, export, reload, briefing, query, digest, check, configure] } }
       responses:
         '200':
           content:
