@@ -1,7 +1,9 @@
 import React, { useState } from "react";
-import { SEVERITY_LABELS, SEVERITY_ORDER } from "../../../shared/severity";
+import { SEVERITY_ORDER, severityLabel } from "../../../shared/severity";
 import { useIngestAlert } from "../hooks/useIngestAlert";
 import type { IngestRequest } from "../../../shared/api/types";
+import { useI18n, type MessageKey } from "../../../shared/i18n";
+import { describeApiError } from "../../../shared/i18n/errors";
 
 interface IngestFormProps {
   accessToken: string | null;
@@ -15,6 +17,7 @@ function nowLocalInput(): string {
 }
 
 export function IngestForm({ accessToken, canIngest }: IngestFormProps) {
+  const { t } = useI18n();
   const [source, setSource] = useState("");
   const [type, setType] = useState("");
   const [resourceId, setResourceId] = useState("");
@@ -23,7 +26,7 @@ export function IngestForm({ accessToken, canIngest }: IngestFormProps) {
   const [message, setMessage] = useState("");
   const [occurredAt, setOccurredAt] = useState<string>(nowLocalInput());
   const [payloadText, setPayloadText] = useState("");
-  const [formError, setFormError] = useState<string | null>(null);
+  const [formError, setFormError] = useState<MessageKey | null>(null);
 
   const mutation = useIngestAlert(accessToken);
 
@@ -32,7 +35,7 @@ export function IngestForm({ accessToken, canIngest }: IngestFormProps) {
     setFormError(null);
 
     if (!source.trim() || !type.trim() || !resourceId.trim() || !message.trim()) {
-      setFormError("source / type / resourceId / message 均为必填");
+      setFormError("alerts.ingest.required");
       return;
     }
 
@@ -41,12 +44,12 @@ export function IngestForm({ accessToken, canIngest }: IngestFormProps) {
       try {
         const parsed = JSON.parse(payloadText);
         if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-          setFormError("payload 必须是 JSON 对象（{...}）");
+          setFormError("alerts.ingest.payloadObject");
           return;
         }
         payload = parsed as Record<string, unknown>;
       } catch {
-        setFormError("payload 不是合法 JSON");
+        setFormError("alerts.ingest.payloadInvalid");
         return;
       }
     }
@@ -69,16 +72,16 @@ export function IngestForm({ accessToken, canIngest }: IngestFormProps) {
       <div className="audit-card-header">
         <div>
           <h2 className="section-title" id="ingest-title">
-            告警上报
+            {t("alerts.ingest.title")}
           </h2>
           <p className="section-caption">
-            手工上报一条告警。相同 source/type/resourceId/eventCode 会被合并为同一条（occurrenceCount 递增）。
+            {t("alerts.ingest.caption")}
           </p>
         </div>
       </div>
 
       {!canIngest && (
-        <div className="audit-hint">当前账号缺少 alert:ingest 权限，无法上报。</div>
+        <div className="audit-hint">{t("alerts.ingest.noPermission")}</div>
       )}
 
       <form className="ingest-form" onSubmit={handleSubmit}>
@@ -90,7 +93,7 @@ export function IngestForm({ accessToken, canIngest }: IngestFormProps) {
               value={source}
               onChange={(e) => setSource(e.target.value)}
               maxLength={128}
-              placeholder="如 payment-api"
+              placeholder={t("alerts.ingest.sourcePlaceholder")}
             />
           </label>
           <label className="ingest-field">
@@ -100,7 +103,7 @@ export function IngestForm({ accessToken, canIngest }: IngestFormProps) {
               value={type}
               onChange={(e) => setType(e.target.value)}
               maxLength={128}
-              placeholder="如 availability"
+              placeholder={t("alerts.ingest.typePlaceholder")}
             />
           </label>
           <label className="ingest-field">
@@ -110,7 +113,7 @@ export function IngestForm({ accessToken, canIngest }: IngestFormProps) {
               value={resourceId}
               onChange={(e) => setResourceId(e.target.value)}
               maxLength={128}
-              placeholder="如 host-01"
+              placeholder={t("alerts.ingest.resourcePlaceholder")}
             />
           </label>
           <label className="ingest-field">
@@ -120,7 +123,7 @@ export function IngestForm({ accessToken, canIngest }: IngestFormProps) {
               value={eventCode}
               onChange={(e) => setEventCode(e.target.value)}
               maxLength={128}
-              placeholder="可选"
+              placeholder={t("alerts.ingest.optional")}
             />
           </label>
           <label className="ingest-field">
@@ -132,7 +135,7 @@ export function IngestForm({ accessToken, canIngest }: IngestFormProps) {
             >
               {SEVERITY_ORDER.map((s) => (
                 <option key={s} value={s}>
-                  {SEVERITY_LABELS[s]} ({s})
+                  {severityLabel(t, s)} ({s})
                 </option>
               ))}
             </select>
@@ -156,12 +159,12 @@ export function IngestForm({ accessToken, canIngest }: IngestFormProps) {
             onChange={(e) => setMessage(e.target.value)}
             maxLength={4000}
             rows={2}
-            placeholder="告警内容，例如：payment-api 5xx 比例超过 20%"
+            placeholder={t("alerts.ingest.messagePlaceholder")}
           />
         </label>
 
         <label className="ingest-field">
-          <span className="filter-label">payload（JSON 对象，可选）</span>
+          <span className="filter-label">{t("alerts.ingest.payloadLabel")}</span>
           <textarea
             className="dialog-textarea"
             value={payloadText}
@@ -177,21 +180,23 @@ export function IngestForm({ accessToken, canIngest }: IngestFormProps) {
             className="button button-primary"
             disabled={!canIngest || mutation.isPending}
           >
-            {mutation.isPending ? "上报中…" : "上报告警"}
+            {mutation.isPending ? t("alerts.ingest.submitting") : t("alerts.ingest.submit")}
           </button>
-          {formError && <span className="error-inline" role="alert">{formError}</span>}
+          {formError && <span className="error-inline" role="alert">{t(formError)}</span>}
           {mutation.isError && (
-            <span className="error-inline" role="alert">{mutation.error.message}</span>
+            <span className="error-inline" role="alert">{describeApiError(mutation.error, t, "errors.ingestAlert")}</span>
           )}
         </div>
       </form>
 
       {mutation.data && (
         <div className="ingest-result" role="status">
-          {mutation.data.created ? "已新建告警" : "已合并到已有告警"}：ID{" "}
-          <span className="cell-mono">{mutation.data.id}</span>，当前发生次数{" "}
-          <strong>{mutation.data.occurrenceCount}</strong>，级别{" "}
-          <strong>{mutation.data.severity}</strong>。
+          {t("alerts.ingest.result", {
+            created: mutation.data.created ? t("alerts.ingest.created") : t("alerts.ingest.merged"),
+            id: mutation.data.id,
+            count: mutation.data.occurrenceCount,
+            severity: mutation.data.severity,
+          })}
         </div>
       )}
     </section>

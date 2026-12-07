@@ -2,8 +2,9 @@ import React, { useCallback, useMemo } from "react";
 import type { AlertHistoryView } from "../../../shared/api/types";
 import type { AlertsQueryParams } from "../../../features/alerts/hooks/useAlerts";
 import { Pagination } from "../../../shared/components/Pagination";
-import { SEVERITY_LABELS, SEVERITY_ORDER, severityClass } from "../../../shared/severity";
+import { SEVERITY_ORDER, severityClass, severityLabel } from "../../../shared/severity";
 import { formatLocalDateTime } from "../../../shared/datetime";
+import { useI18n } from "../../../shared/i18n";
 
 interface HistoryTableProps {
   items: AlertHistoryView[];
@@ -26,6 +27,7 @@ export function HistoryTable({
   filter,
   onFilterChange,
 }: HistoryTableProps) {
+  const { t } = useI18n();
   // 受控组件：过滤值直接从父组件传入的 filter 读取，组件内部不再另存一份状态。
   const filterSeverity = filter?.severity ?? "";
   const filterSource = filter?.source ?? "";
@@ -104,9 +106,9 @@ export function HistoryTable({
     <section className="alert-card" aria-labelledby="history-title">
       <div className="alert-card-header">
         <div>
-          <h2 className="section-title" id="history-title">历史告警</h2>
+          <h2 className="section-title" id="history-title">{t("alerts.history.title")}</h2>
           <p className="section-caption">
-            共 {total} 条 <span aria-hidden="true">·</span> 第 {page + 1} 页 <span aria-hidden="true">·</span> 每页 {size} 条
+            {t("alerts.active.summary", { total, page: page + 1, size })}
           </p>
         </div>
       </div>
@@ -114,51 +116,51 @@ export function HistoryTable({
       {onFilterChange && (
         <div className="audit-filter">
           <div className="filter-row">
-            <span className="filter-label">级别</span>
+            <span className="filter-label">{t("alerts.filter.severity")}</span>
             <select
               className="filter-input"
               value={filterSeverity ?? ""}
               onChange={handleSeverityChange}
             >
-              <option value="">全部</option>
+              <option value="">{t("common.value.all")}</option>
               {SEVERITY_ORDER.map((s) => (
                 <option key={s} value={s}>
-                  {SEVERITY_LABELS[s]} ({s})
+                  {severityLabel(t, s)} ({s})
                 </option>
               ))}
             </select>
-            <span className="filter-label">来源</span>
+            <span className="filter-label">{t("alerts.filter.source")}</span>
             <input
               className="filter-input"
               type="text"
               value={filterSource ?? ""}
               onChange={handleSourceChange}
-              placeholder="来源系统（精确匹配）"
+              placeholder={t("alerts.filter.sourcePlaceholder")}
             />
-            <span className="filter-label">处理人</span>
+            <span className="filter-label">{t("alerts.filter.clearedBy")}</span>
             <input
               className="filter-input"
               type="text"
               value={filterClearedBy ?? ""}
               onChange={handleClearedByChange}
-              placeholder="清除人（精确匹配）"
+              placeholder={t("alerts.filter.clearedByPlaceholder")}
             />
-            <span className="filter-label">关键字</span>
+            <span className="filter-label">{t("alerts.filter.keyword")}</span>
             <input
               className="filter-input"
               type="text"
               value={filterKeyword ?? ""}
               onChange={handleKeywordChange}
-              placeholder="告警内容（模糊匹配）"
+              placeholder={t("alerts.filter.keywordPlaceholder")}
             />
-            <span className="filter-label">起（本地）</span>
+            <span className="filter-label">{t("alerts.filter.from")}</span>
             <input
               className="filter-input"
               type="datetime-local"
               value={filterFrom ?? ""}
               onChange={handleFromChange}
             />
-            <span className="filter-label">止（本地）</span>
+            <span className="filter-label">{t("alerts.filter.to")}</span>
             <input
               className="filter-input"
               type="datetime-local"
@@ -171,35 +173,35 @@ export function HistoryTable({
                 className="button button-quiet button-small"
                 onClick={handleReset}
               >
-                重置筛选
+                {t("alerts.filter.reset")}
               </button>
             )}
           </div>
         </div>
       )}
 
-      <div className="table-scroll" tabIndex={0} aria-label="历史告警列表，可横向滚动">
+      <div className="table-scroll" tabIndex={0} aria-label={t("alerts.history.scrollAria")}>
         <table className="alert-table">
-          <caption className="sr-only">历史告警列表</caption>
+          <caption className="sr-only">{t("alerts.history.caption")}</caption>
           <thead>
             <tr>
-              <th scope="col">告警 ID</th>
-              <th scope="col">级别</th>
-              <th scope="col">来源</th>
-              <th scope="col">类型</th>
-              <th scope="col">资源</th>
-              <th scope="col">告警内容</th>
-              <th scope="col">最近发生（本地）</th>
-              <th scope="col">发生次数</th>
-              <th scope="col">清除时间（本地）</th>
-              <th scope="col">清除人</th>
+              <th scope="col">{t("alerts.column.id")}</th>
+              <th scope="col">{t("alerts.column.severity")}</th>
+              <th scope="col">{t("alerts.column.source")}</th>
+              <th scope="col">{t("alerts.column.type")}</th>
+              <th scope="col">{t("alerts.column.resource")}</th>
+              <th scope="col">{t("alerts.column.message")}</th>
+              <th scope="col">{t("alerts.column.lastSeen")}</th>
+              <th scope="col">{t("alerts.column.occurrenceCount")}</th>
+              <th scope="col">{t("alerts.column.clearedAt")}</th>
+              <th scope="col">{t("alerts.column.clearedBy")}</th>
             </tr>
           </thead>
           <tbody>
             {items.length === 0 ? (
               <tr>
                 <td colSpan={10} className="empty-state">
-                  暂无历史告警。
+                  {t("alerts.history.empty")}
                 </td>
               </tr>
             ) : (
@@ -231,7 +233,7 @@ export function HistoryTable({
           size={size}
           total={total}
           onPageChange={onPageChange}
-          ariaLabel="历史告警分页"
+          ariaLabel={t("alerts.history.paginationAria")}
         />
       </div>
     </section>

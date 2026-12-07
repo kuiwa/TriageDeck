@@ -1,8 +1,10 @@
 import React, { useState } from "react";
 import type { AlertDetailView, BriefingDonePayload } from "../../../shared/api/types";
-import { SEVERITY_LABELS, SEVERITY_ORDER, severityClass } from "../../../shared/severity";
+import { SEVERITY_ORDER, severityClass, severityLabel } from "../../../shared/severity";
 import { formatLocalDateTime } from "../../../shared/datetime";
 import { streamBriefing } from "../../../shared/api/apiClient";
+import { useI18n, type Translate } from "../../../shared/i18n";
+import { describeApiError } from "../../../shared/i18n/errors";
 
 interface AlertDetailPanelProps {
   detail: AlertDetailView;
@@ -26,24 +28,39 @@ function asRecord(value: unknown): Record<string, unknown> | null {
     : null;
 }
 
-function metricValue(payload: Record<string, unknown>, key: string, unit: string): string {
+function metricValue(
+  payload: Record<string, unknown>,
+  key: string,
+  unit: string,
+  t: Translate,
+): string {
   const value = payload[key];
-  return typeof value === "number" && Number.isFinite(value) ? `${value.toFixed(1)} ${unit}` : "暂无数据";
+  return typeof value === "number" && Number.isFinite(value)
+    ? `${value.toFixed(1)} ${unit}`
+    : t("alerts.detail.weather.noData");
 }
 
-function thresholdSummary(payload: Record<string, unknown>, metric: string, unit: string): string {
+function thresholdSummary(
+  payload: Record<string, unknown>,
+  metric: string,
+  unit: string,
+  t: Translate,
+): string {
   const thresholds = asRecord(asRecord(payload.severityThresholds)?.[metric]);
-  if (!thresholds) return "未配置门限（默认 INFO）";
+  if (!thresholds) return t("alerts.detail.weather.noThresholds");
   const configured = SEVERITY_ORDER.flatMap((severity) => {
     const value = thresholds[severity];
     return typeof value === "number" && Number.isFinite(value)
-      ? [`${SEVERITY_LABELS[severity]} ${value} ${unit}`]
+      ? [`${severityLabel(t, severity)} ${value} ${unit}`]
       : [];
   });
-  return configured.length > 0 ? configured.join(" · ") : "未配置门限（默认 INFO）";
+  return configured.length > 0
+    ? configured.join(" · ")
+    : t("alerts.detail.weather.noThresholds");
 }
 
 function WeatherDailySummary({ detail }: { detail: AlertDetailView }) {
+  const { t } = useI18n();
   if (detail.source !== "OPEN_METEO" || detail.type !== "WEATHER"
       || !detail.eventCode.startsWith("WEATHER_DAILY_")) return null;
 
@@ -51,8 +68,8 @@ function WeatherDailySummary({ detail }: { detail: AlertDetailView }) {
   if (!payload) {
     return (
       <section className="detail-section weather-daily" aria-labelledby="weather-daily-title">
-        <h3 className="detail-section-title" id="weather-daily-title">天气日报</h3>
-        <p className="detail-caption">最新天气观测数据暂不可用。</p>
+        <h3 className="detail-section-title" id="weather-daily-title">{t("alerts.detail.weather.title")}</h3>
+        <p className="detail-caption">{t("alerts.detail.weather.unavailable")}</p>
       </section>
     );
   }
@@ -61,36 +78,36 @@ function WeatherDailySummary({ detail }: { detail: AlertDetailView }) {
   return (
     <section className="detail-section weather-daily" aria-labelledby="weather-daily-title">
       <div className="weather-daily-heading">
-        <h3 className="detail-section-title" id="weather-daily-title">天气日报</h3>
+        <h3 className="detail-section-title" id="weather-daily-title">{t("alerts.detail.weather.title")}</h3>
         <span className={`severity-badge ${severityClass(detail.severity)}`}>{detail.severity}</span>
       </div>
       <dl className="weather-daily-grid">
         <div className="detail-field">
-          <dt>城市</dt>
+          <dt>{t("alerts.detail.weather.city")}</dt>
           <dd>{detail.resourceId}</dd>
         </div>
         <div className="detail-field">
-          <dt>业务日期（Asia/Shanghai）</dt>
+          <dt>{t("alerts.detail.weather.businessDate")}</dt>
           <dd>{weatherDate}</dd>
         </div>
         <div className="detail-field">
-          <dt>最新气温</dt>
-          <dd>{metricValue(payload, "temperatureC", "°C")}</dd>
+          <dt>{t("alerts.detail.weather.temperature")}</dt>
+          <dd>{metricValue(payload, "temperatureC", "°C", t)}</dd>
         </div>
         <div className="detail-field">
-          <dt>当前降水</dt>
-          <dd>{metricValue(payload, "precipitation", "mm")}</dd>
+          <dt>{t("alerts.detail.weather.precipitation")}</dt>
+          <dd>{metricValue(payload, "precipitation", "mm", t)}</dd>
         </div>
         <div className="detail-field">
-          <dt>气温门限</dt>
-          <dd>{thresholdSummary(payload, "temperatureC", "°C")}</dd>
+          <dt>{t("alerts.detail.weather.temperatureThresholds")}</dt>
+          <dd>{thresholdSummary(payload, "temperatureC", "°C", t)}</dd>
         </div>
         <div className="detail-field">
-          <dt>降水门限</dt>
-          <dd>{thresholdSummary(payload, "precipitationMm", "mm")}</dd>
+          <dt>{t("alerts.detail.weather.precipitationThresholds")}</dt>
+          <dd>{thresholdSummary(payload, "precipitationMm", "mm", t)}</dd>
         </div>
       </dl>
-      <p className="detail-caption">告警等级跟随当天最新观测；低于所有已配置门限时为 INFO。</p>
+      <p className="detail-caption">{t("alerts.detail.weather.caption")}</p>
     </section>
   );
 }
@@ -101,10 +118,11 @@ export function AlertDetailPanel({
   accessToken,
   canBriefing,
 }: AlertDetailPanelProps) {
+  const { t } = useI18n();
   const [streaming, setStreaming] = useState(false);
   const [streamText, setStreamText] = useState("");
   const [briefing, setBriefing] = useState<BriefingDonePayload | null>(null);
-  const [briefingError, setBriefingError] = useState<string | null>(null);
+  const [briefingError, setBriefingError] = useState<unknown>(null);
 
   const handleBriefing = async () => {
     if (!accessToken) return;
@@ -118,7 +136,7 @@ export function AlertDetailPanel({
         onDone: (payload) => setBriefing(payload),
       });
     } catch (error) {
-      setBriefingError(error instanceof Error ? error.message : "生成简报失败");
+      setBriefingError(error);
     } finally {
       setStreaming(false);
     }
@@ -132,15 +150,15 @@ export function AlertDetailPanel({
             type="button"
             className="button button-quiet button-small"
             onClick={onBack}
-            aria-label="返回告警列表"
+            aria-label={t("alerts.detail.backAria")}
           >
-            ← 返回列表
+            {t("alerts.detail.back")}
           </button>
           <h2 className="section-title" id="detail-title">
-            告警详情
+            {t("alerts.detail.title")}
           </h2>
           <p className="section-caption">
-            告警 ID：{detail.id} &nbsp;·&nbsp; 状态：{detail.status}
+            {t("alerts.detail.caption", { id: detail.id, status: detail.status })}
           </p>
         </div>
         <div className="detail-header-badges">
@@ -149,7 +167,7 @@ export function AlertDetailPanel({
               detail.status === "ACTIVE" ? "detail-status-active" : "detail-status-cleared"
             }`}
           >
-            {detail.status === "ACTIVE" ? "活动" : "已清除"}
+            {detail.status === "ACTIVE" ? t("alerts.detail.status.active") : t("alerts.detail.status.cleared")}
           </span>
           <span
             className={`severity-badge ${severityClass(detail.severity)}`}
@@ -162,39 +180,39 @@ export function AlertDetailPanel({
 
       <div className="detail-grid">
         <div className="detail-field">
-          <dt>级别</dt>
+          <dt>{t("alerts.detail.severity")}</dt>
           <dd>{detail.severity}</dd>
         </div>
         <div className="detail-field">
-          <dt>来源</dt>
+          <dt>{t("alerts.detail.source")}</dt>
           <dd className="cell-mono">{detail.source}</dd>
         </div>
         <div className="detail-field">
-          <dt>类型</dt>
+          <dt>{t("alerts.detail.type")}</dt>
           <dd className="cell-mono">{detail.type}</dd>
         </div>
         <div className="detail-field">
-          <dt>资源</dt>
+          <dt>{t("alerts.detail.resource")}</dt>
           <dd className="cell-mono">{detail.resourceId}</dd>
         </div>
         <div className="detail-field">
-          <dt>事件码</dt>
+          <dt>{t("alerts.detail.eventCode")}</dt>
           <dd className="cell-mono">{detail.eventCode || "—"}</dd>
         </div>
         <div className="detail-field">
-          <dt>发生次数</dt>
+          <dt>{t("alerts.detail.occurrenceCount")}</dt>
           <dd>{detail.occurrenceCount}</dd>
         </div>
         <div className="detail-field">
-          <dt>指纹</dt>
+          <dt>{t("alerts.detail.fingerprint")}</dt>
           <dd className="cell-mono">{detail.fingerprint}</dd>
         </div>
         <div className="detail-field">
-          <dt>首次出现</dt>
+          <dt>{t("alerts.detail.firstSeen")}</dt>
           <dd className="cell-mono">{formatLocalDateTime(detail.firstSeenAt)}</dd>
         </div>
         <div className="detail-field">
-          <dt>最近出现</dt>
+          <dt>{t("alerts.detail.lastSeen")}</dt>
           <dd className="cell-mono">{formatLocalDateTime(detail.lastSeenAt)}</dd>
         </div>
       </div>
@@ -202,12 +220,12 @@ export function AlertDetailPanel({
       <WeatherDailySummary detail={detail} />
 
       <div className="detail-section">
-        <h3 className="detail-section-title">告警内容</h3>
+        <h3 className="detail-section-title">{t("alerts.detail.messageTitle")}</h3>
         <p className="detail-message">{detail.message}</p>
       </div>
 
       <div className="detail-section">
-        <h3 className="detail-section-title">AI 简报</h3>
+        <h3 className="detail-section-title">{t("alerts.detail.briefingTitle")}</h3>
         <div className="ai-briefing-actions">
           <button
             type="button"
@@ -215,15 +233,15 @@ export function AlertDetailPanel({
             onClick={handleBriefing}
             disabled={!canBriefing || streaming || !accessToken}
           >
-            {streaming ? "生成中…" : "生成 AI 简报"}
+            {streaming ? t("alerts.detail.briefingGenerating") : t("alerts.detail.briefingGenerate")}
           </button>
           {!canBriefing && (
-            <span className="detail-caption">缺少 ai:briefing 权限，无法生成</span>
+            <span className="detail-caption">{t("alerts.detail.briefingForbidden")}</span>
           )}
         </div>
 
-        {briefingError && (
-          <div className="error-inline" role="alert">{briefingError}</div>
+        {briefingError !== null && (
+          <div className="error-inline" role="alert">{describeApiError(briefingError, t, "errors.briefing")}</div>
         )}
 
         {streaming && !briefing && streamText && (
@@ -234,13 +252,13 @@ export function AlertDetailPanel({
           <div className="ai-briefing">
             {briefing.degraded && briefing.briefing.summary && (
               <div className="ai-hint ai-hint-warn">
-                降级摘要：{briefing.briefing.summary}
+                {t("alerts.detail.briefingDegraded", { summary: briefing.briefing.summary })}
               </div>
             )}
             {([
-              ["impact", "影响"],
-              ["hypotheses", "假设"],
-              ["actions", "建议动作"],
+              ["impact", t("alerts.detail.impact")],
+              ["hypotheses", t("alerts.detail.hypotheses")],
+              ["actions", t("alerts.detail.actions")],
             ] as const).map(([key, label]) => (
               <div className="ai-briefing-group" key={key}>
                 <h4 className="ai-briefing-group-title">{label}</h4>
@@ -252,7 +270,7 @@ export function AlertDetailPanel({
                       <li key={`${key}-${idx}`}>
                         {item.text}
                         <span className="ai-briefing-meta">
-                          可信度 {(item.confidence * 100).toFixed(0)}%
+                          {t("alerts.detail.confidence", { value: (item.confidence * 100).toFixed(0) })}
                           {item.priority ? ` · ${item.priority}` : ""}
                         </span>
                       </li>
@@ -262,18 +280,20 @@ export function AlertDetailPanel({
               </div>
             ))}
             <p className="detail-caption">
-              模型：{briefing.model} · 提示词版本：{briefing.promptVersion}
-              {briefing.degraded ? " · 已降级（模拟输出）" : ""}
+              {t("alerts.detail.briefingMeta", {
+                model: briefing.model,
+                version: briefing.promptVersion,
+              })}
+              {briefing.degraded ? t("alerts.detail.briefingDegradedTag") : ""}
             </p>
           </div>
         )}
       </div>
 
       <div className="detail-section">
-        <h3 className="detail-section-title">合并四段键</h3>
+        <h3 className="detail-section-title">{t("alerts.detail.mergeTitle")}</h3>
         <p className="detail-caption">
-          同 source/type/resourceId/eventCode 的告警会被合并为一条（mergeRule：
-          {detail.mergeRule}）
+          {t("alerts.detail.mergeRule", { rule: detail.mergeRule })}
         </p>
         <div className="detail-grid">
           <div className="detail-field">
@@ -296,25 +316,25 @@ export function AlertDetailPanel({
       </div>
 
       <div className="detail-section">
-        <h3 className="detail-section-title">最新上报载荷</h3>
+        <h3 className="detail-section-title">{t("alerts.detail.payloadTitle")}</h3>
         <pre className="detail-payload">{formatPayload(detail.latestPayload)}</pre>
       </div>
 
       {detail.events && detail.events.length > 0 && (
         <div className="detail-section">
           <h3 className="detail-section-title">
-            事件证据链（最近 {detail.events.length} 条）
+            {t("alerts.detail.eventsTitle", { count: detail.events.length })}
           </h3>
-          <div className="table-scroll" tabIndex={0} aria-label="告警事件列表">
+          <div className="table-scroll" tabIndex={0} aria-label={t("alerts.detail.eventsScrollAria")}>
             <table className="alert-table">
-              <caption className="sr-only">告警事件证据链</caption>
+              <caption className="sr-only">{t("alerts.detail.eventsCaption")}</caption>
               <thead>
                 <tr>
-                  <th scope="col">发生时间</th>
-                  <th scope="col">级别</th>
-                  <th scope="col">入口</th>
-                  <th scope="col">事件内容</th>
-                  <th scope="col">事件 ID</th>
+                  <th scope="col">{t("alerts.detail.eventTime")}</th>
+                  <th scope="col">{t("alerts.detail.eventSeverity")}</th>
+                  <th scope="col">{t("alerts.detail.eventIngress")}</th>
+                  <th scope="col">{t("alerts.detail.eventMessage")}</th>
+                  <th scope="col">{t("alerts.detail.eventId")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -339,22 +359,22 @@ export function AlertDetailPanel({
 
       {detail.cleared && (
         <div className="detail-section">
-          <h3 className="detail-section-title">清除信息</h3>
+          <h3 className="detail-section-title">{t("alerts.detail.clearedTitle")}</h3>
           <div className="detail-grid">
             <div className="detail-field">
-              <dt>清除时间</dt>
+              <dt>{t("alerts.detail.clearedAt")}</dt>
               <dd className="cell-mono">{formatLocalDateTime(detail.cleared.clearedAt)}</dd>
             </div>
             <div className="detail-field">
-              <dt>清除人</dt>
+              <dt>{t("alerts.detail.clearedBy")}</dt>
               <dd>{detail.cleared.clearedBy}</dd>
             </div>
             <div className="detail-field">
-              <dt>清除模式</dt>
+              <dt>{t("alerts.detail.clearMode")}</dt>
               <dd>{detail.cleared.clearMode}</dd>
             </div>
             <div className="detail-field">
-              <dt>清除原因</dt>
+              <dt>{t("alerts.detail.clearedReason")}</dt>
               <dd>{detail.cleared.clearedReason ?? "—"}</dd>
             </div>
           </div>

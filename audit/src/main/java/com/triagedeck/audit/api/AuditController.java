@@ -5,6 +5,7 @@ import com.triagedeck.audit.service.AuditMaskingService;
 import com.triagedeck.audit.service.AuditQueryService;
 import com.triagedeck.audit.service.CollectorState;
 import com.triagedeck.platform.error.ApiError;
+import com.triagedeck.platform.i18n.Messages;
 import com.triagedeck.platform.security.RequirePermission;
 import com.triagedeck.platform.trace.TraceIds;
 import com.triagedeck.security.auth.CurrentActor;
@@ -67,7 +68,7 @@ public class AuditController {
             fromInstant = parseInstantTolerant(from);
             to = (toStr != null && !toStr.isBlank()) ? parseInstantTolerant(toStr) : null;
         } catch (DateTimeParseException e) {
-            return validationError("时间格式不合法，应为 ISO-8601（如 2026-11-21T05:54:00Z）");
+            return validationError(Messages.get("error.timeInvalid", "2026-11-21T05:54:00Z"));
         }
 
         Set<String> roles = actor != null ? Set.copyOf(actor.roles()) : Set.of();
@@ -119,7 +120,7 @@ public class AuditController {
             to = (toStr != null && !toStr.isBlank()) ? parseInstantTolerant(toStr) : null;
         } catch (DateTimeParseException e) {
             writeJsonError(response, HttpStatus.BAD_REQUEST, "VALIDATION_FAILED",
-                    "时间格式不合法，应为 ISO-8601（如 2026-11-21T05:54:00Z）", traceId);
+                    Messages.get("error.timeInvalid", "2026-11-21T05:54:00Z"), traceId);
             return;
         }
 
@@ -128,7 +129,7 @@ public class AuditController {
             items = auditQueryService.exportRows(fromInstant, to, actor, actions, outcomes);
         } catch (AuditQueryService.ExportTooLargeException e) {
             writeJsonError(response, HttpStatus.UNPROCESSABLE_ENTITY, "EXPORT_TOO_LARGE",
-                    "导出行数超过 " + e.limit() + " 限制", traceId);
+                    Messages.get("error.auditExportTooLarge", e.limit()), traceId);
             return;
         }
 
@@ -143,7 +144,17 @@ public class AuditController {
         response.getOutputStream().write(new byte[]{(byte) 0xEF, (byte) 0xBB, (byte) 0xBF});
 
         PrintWriter writer = new PrintWriter(response.getOutputStream(), true, StandardCharsets.UTF_8);
-        writer.println("发生时间,操作人,操作人类型,动作,对象类型,对象,结果,来源,客户端网段,详情摘要");
+        writer.println(String.join(",",
+                Messages.get("audit.csv.header.occurredAt"),
+                Messages.get("audit.csv.header.actor"),
+                Messages.get("audit.csv.header.actorType"),
+                Messages.get("audit.csv.header.action"),
+                Messages.get("audit.csv.header.targetType"),
+                Messages.get("audit.csv.header.target"),
+                Messages.get("audit.csv.header.outcome"),
+                Messages.get("audit.csv.header.source"),
+                Messages.get("audit.csv.header.clientNet"),
+                Messages.get("audit.csv.header.detail")));
 
         for (AuditEventRow e : items) {
             writer.println(escapeCsv(e.occurredAt().toString()) + ","

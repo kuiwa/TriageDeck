@@ -1,6 +1,7 @@
 package com.triagedeck.alert.api;
 
 import com.triagedeck.platform.error.ApiError;
+import com.triagedeck.platform.i18n.Messages;
 
 import com.triagedeck.alert.api.port.AlertReadPort;
 import com.triagedeck.alert.domain.Severity;
@@ -19,9 +20,6 @@ import java.time.format.DateTimeParseException;
  */
 @RestController
 public class AlertActiveListController {
-
-    private static final String BAD_TIME_MESSAGE =
-            "时间格式不合法，应为 ISO-8601（如 2026-11-26T14:45:00Z）";
 
     private final AlertReadPort alertReadPort;
     private final TraceIds traceIds;
@@ -52,11 +50,11 @@ public class AlertActiveListController {
                     IsoInput.toInstantOrNull(to));
         } catch (DateTimeParseException e) {
             return ResponseEntity.badRequest()
-                    .body(new ApiError("VALIDATION_FAILED", BAD_TIME_MESSAGE, traceIds.current()));
+                    .body(new ApiError("VALIDATION_FAILED", Messages.get("error.timeInvalid", "2026-11-26T14:45:00Z"), traceIds.current()));
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest()
                     .body(new ApiError("VALIDATION_FAILED",
-                            "severity 不合法，取值 CRITICAL/HIGH/MEDIUM/LOW/INFO", traceIds.current()));
+                            Messages.get("error.severityInvalid"), traceIds.current()));
         }
 
         return ResponseEntity.ok(alertReadPort.findAll(filter, page, size));

@@ -1,6 +1,7 @@
 import React from "react";
 import { WeatherRulesPanel } from "./WeatherRulesPanel";
 import { WeatherCollectPanel } from "./WeatherCollectPanel";
+import { useI18n } from "../../../shared/i18n";
 
 export function WeatherPage({
   accessToken,
@@ -11,14 +12,16 @@ export function WeatherPage({
   canConfigure: boolean;
   permissionsLoading: boolean;
 }) {
+  const { t } = useI18n();
+
   return (
     <>
       <section className="dashboard-heading" aria-labelledby="weather-title">
         <div>
-          <p className="eyebrow">Weather management</p>
-          <h2 className="page-title" id="weather-title">天气管理</h2>
+          <p className="eyebrow">{t("console.eyebrow.weather")}</p>
+          <h2 className="page-title" id="weather-title">{t("weather.title")}</h2>
           <p className="page-description">
-            配置天气告警门限并手动触发采集。门限保存后立即生效，无需重启后端。
+            {t("weather.description")}
           </p>
         </div>
       </section>

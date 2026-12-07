@@ -3,18 +3,24 @@
  * 表格徽标、顶部计数看板共用，避免各写一份映射。
  */
 
+import type { MessageKey, Translate } from "./i18n";
+
 export const SEVERITY_ORDER = ["CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO"] as const;
 
 export type Severity = (typeof SEVERITY_ORDER)[number];
 
-/** 中文短标签，与契约 §1.1「中文」列一致。 */
-export const SEVERITY_LABELS: Record<Severity, string> = {
-  CRITICAL: "严重",
-  HIGH: "高",
-  MEDIUM: "中",
-  LOW: "低",
-  INFO: "提示",
+/** 级别 → 文案 key，避免组件里拼字符串后做类型断言。 */
+export const SEVERITY_MESSAGE_KEYS: Record<Severity, MessageKey> = {
+  CRITICAL: "severity.CRITICAL",
+  HIGH: "severity.HIGH",
+  MEDIUM: "severity.MEDIUM",
+  LOW: "severity.LOW",
+  INFO: "severity.INFO",
 };
+
+export function severityLabel(t: Translate, severity: Severity): string {
+  return t(SEVERITY_MESSAGE_KEYS[severity]);
+}
 
 /** 表格徽标样式类；未知值退化为默认样式。 */
 export function severityClass(severity: string): string {

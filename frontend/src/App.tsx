@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { userManager } from "./auth/userManager";
+import { signinWithLocale, userManager } from "./auth/userManager";
 import {
   KEYCLOAK_ACCOUNT_PASSWORD_URL,
   KEYCLOAK_ACCOUNT_PROFILE_URL,
@@ -28,6 +28,8 @@ import {
 } from "./features/alerts/hooks/useAlerts";
 import { useSeveritySummary } from "./features/alerts/hooks/useSeveritySummary";
 import { useMockAlerts, useMockHistoryAlerts } from "./features/alerts/hooks/useMockAlerts";
+import { useI18n } from "./shared/i18n";
+import { describeApiError } from "./shared/i18n/errors";
 
 let authenticationInitialization: Promise<User | null> | undefined;
 
@@ -42,7 +44,7 @@ let loginRedirectStarted = false;
 function redirectToLogin(): Promise<void> {
   if (loginRedirectStarted) return Promise.resolve();
   loginRedirectStarted = true;
-  return userManager.signinRedirect().catch((error: unknown) => {
+  return signinWithLocale().catch((error: unknown) => {
     loginRedirectStarted = false;
     throw error;
   });
@@ -67,7 +69,12 @@ function initializeAuthentication(): Promise<User | null> {
 const PAGE_SIZE = 20;
 
 export function App() {
+  const { t } = useI18n();
   const isMockMode = import.meta.env.VITE_MOCK_MODE === "true";
+
+  useEffect(() => {
+    document.title = t("console.meta.title");
+  }, [t]);
 
   if (isMockMode) {
     return <MockApp />;
@@ -81,7 +88,7 @@ export function App() {
   const [historyPage, setHistoryPage] = useState(0);
   const [activeFilters, setActiveFilters] = useState<AlertsQueryParams>({ size: PAGE_SIZE });
   const [historyFilters, setHistoryFilters] = useState<AlertsQueryParams>({ size: PAGE_SIZE });
-  const [clearMessage, setClearMessage] = useState<string | null>(null);
+  const [clearMessage, setClearMessage] = useState<"cleared" | "already" | null>(null);
   const [detailId, setDetailId] = useState<string | null>(null);
   const [activeView, setActiveView] = useState<"alerts" | "audit" | "ai" | "ingest" | "weather">("alerts");
   useEffect(() => {
@@ -229,12 +236,12 @@ export function App() {
     setClearMessage(null);
     const result = await clearAlert(token, alertId, reason ?? null);
     if (result.alreadyCleared) {
-      setClearMessage("该告警已被其他用户清除");
+      setClearMessage("already");
       await alerts.refetch();
       await historyAlerts.refetch();
       await severitySummary.refetch();
     } else if (result.success) {
-      setClearMessage("告警已清除");
+      setClearMessage("cleared");
       await alerts.refetch();
       await historyAlerts.refetch();
       await severitySummary.refetch();
@@ -246,15 +253,15 @@ export function App() {
       <main className="auth-state">
         <section className="state-card" aria-labelledby="auth-error-title">
           <div className="brand-mark" aria-hidden="true">TD</div>
-          <h1 className="state-title" id="auth-error-title">登录失败</h1>
-          <p className="state-description">无法完成身份验证，请重新登录。</p>
+          <h1 className="state-title" id="auth-error-title">{t("console.auth.failedTitle")}</h1>
+          <p className="state-description">{t("console.auth.failedDescription")}</p>
           <button
             className="button button-primary"
             onClick={() =>
               void redirectToLogin().catch(() => setAuthError(true))
             }
           >
-            重新登录
+            {t("console.auth.retry")}
           </button>
         </section>
       </main>
@@ -266,8 +273,8 @@ export function App() {
       <main className="auth-state" aria-live="polite">
         <section className="state-card">
           <div className="brand-mark" aria-hidden="true">TD</div>
-          <p className="state-title">正在连接 TriageDeck</p>
-          <p className="state-description">正在验证身份并加载告警工作台…</p>
+          <p className="state-title">{t("console.auth.connectingTitle")}</p>
+          <p className="state-description">{t("console.auth.connectingDescription")}</p>
         </section>
       </main>
     );
@@ -277,8 +284,8 @@ export function App() {
     return (
       <main className="auth-state" role="alert">
         <section className="state-card">
-          <h1 className="state-title">身份校验失败</h1>
-          <p className="state-description">请刷新页面或重新登录后重试。</p>
+          <h1 className="state-title">{t("console.auth.whoamiFailedTitle")}</h1>
+          <p className="state-description">{t("console.auth.whoamiFailedDescription")}</p>
         </section>
       </main>
     );
@@ -295,11 +302,11 @@ export function App() {
 
       <section className="dashboard-heading" aria-labelledby="dashboard-title">
         <div>
-          <p className="eyebrow">Alert operations</p>
-          <h2 className="page-title" id="dashboard-title">告警总览</h2>
-          <p className="page-description">集中查看并跟进当前处于活动状态的告警。</p>
+          <p className="eyebrow">{t("console.eyebrow.alerts")}</p>
+          <h2 className="page-title" id="dashboard-title">{t("console.overview.title")}</h2>
+          <p className="page-description">{t("console.overview.description")}</p>
         </div>
-        <div className="tab-group" role="tablist" aria-label="告警标签页">
+        <div className="tab-group" role="tablist" aria-label={t("console.tabs.aria")}>
           <button
             role="tab"
             aria-selected={activeView === "alerts" && activeTab === "active"}
@@ -312,7 +319,7 @@ export function App() {
               setDetailId(null);
             }}
           >
-            活动告警
+            {t("console.tabs.active")}
             {alerts.data && <span className="tab-count">{alerts.data.total}</span>}
           </button>
           <button
@@ -327,7 +334,7 @@ export function App() {
               setDetailId(null);
             }}
           >
-            历史告警
+            {t("console.tabs.history")}
             {historyAlerts.data && (
               <span className="tab-count">{historyAlerts.data.total}</span>
             )}
@@ -341,7 +348,7 @@ export function App() {
               setDetailId(null);
             }}
           >
-            审计时间线
+            {t("console.tabs.audit")}
           </button>
           <button
             role="tab"
@@ -352,7 +359,7 @@ export function App() {
               setDetailId(null);
             }}
           >
-            AI 查询
+            {t("console.tabs.ai")}
           </button>
           <button
             role="tab"
@@ -363,7 +370,7 @@ export function App() {
               setDetailId(null);
             }}
           >
-            告警上报
+            {t("console.tabs.ingest")}
           </button>
           <button
             role="tab"
@@ -374,13 +381,17 @@ export function App() {
               setDetailId(null);
             }}
           >
-            天气管理
+            {t("console.tabs.weather")}
           </button>
         </div>
       </section>
 
       {clearMessage && (
-        <div className="clear-message">{clearMessage}</div>
+        <div className="clear-message">
+          {clearMessage === "already"
+            ? t("console.clear.alreadyCleared")
+            : t("console.clear.cleared")}
+        </div>
       )}
 
       {activeView === "audit" ? (
@@ -399,13 +410,15 @@ export function App() {
         <section className="detail-view">
           {detailQuery.isError && (
             <div className="error-toast">
-              加载详情失败：{detailQuery.error.message}
+              {t("console.detail.loadFailed", {
+                message: describeApiError(detailQuery.error, t, "errors.fetchDetail"),
+              })}
               <button
                 type="button"
                 className="button button-quiet button-small"
                 onClick={() => setDetailId(null)}
               >
-                返回
+                {t("common.action.back")}
               </button>
             </div>
           )}
@@ -449,21 +462,21 @@ export function App() {
         <section className="profile-card" aria-labelledby="profile-title">
           <div className="profile-heading">
             <div>
-              <h2 className="section-title" id="profile-title">当前会话</h2>
-              <p className="profile-caption">已验证的身份与授权信息</p>
+              <h2 className="section-title" id="profile-title">{t("console.session.title")}</h2>
+              <p className="profile-caption">{t("console.session.caption")}</p>
             </div>
           </div>
           <dl className="profile-grid">
             <div className="profile-item">
-              <dt>用户名</dt>
+              <dt>{t("console.session.username")}</dt>
               <dd>{whoami.data.username}</dd>
             </div>
             <div className="profile-item">
-              <dt>角色</dt>
-              <dd>{whoami.data.roles.join(", ") || "无"}</dd>
+              <dt>{t("console.session.roles")}</dt>
+              <dd>{whoami.data.roles.join(", ") || t("common.value.none")}</dd>
             </div>
             <div className="profile-item profile-item-wide">
-              <dt>权限</dt>
+              <dt>{t("console.session.permissions")}</dt>
               <dd>
                 {whoami.data.permissions.map(({ obj, act }) => `${obj}:${act}`).join(", ")}
               </dd>
@@ -481,11 +494,12 @@ export function App() {
  * 适合 Cloudflare Pages 等纯静态托管场景下的离线展示。
  */
 function MockApp() {
+  const { t } = useI18n();
   const PAGE_SIZE = 20;
   const [activeTab, setActiveTab] = useState<"active" | "history">("active");
   const [activePage, setActivePage] = useState(0);
   const [historyPage, setHistoryPage] = useState(0);
-  const [clearMessage, setClearMessage] = useState<string | null>(null);
+  const [clearMessage, setClearMessage] = useState<"mock-disabled" | null>(null);
 
   const activeData = useMockAlerts(activePage, PAGE_SIZE);
   const historyData = useMockHistoryAlerts(historyPage, PAGE_SIZE);
@@ -502,7 +516,7 @@ function MockApp() {
   const canClear = false;
 
   const handleClear = async () => {
-    setClearMessage("模拟模式下不可执行清除操作");
+    setClearMessage("mock-disabled");
     setTimeout(() => setClearMessage(null), 3000);
   };
 
@@ -529,20 +543,20 @@ function MockApp() {
 
       <section className="dashboard-heading" aria-labelledby="dashboard-title">
         <div>
-          <p className="eyebrow">Alert operations</p>
-          <h2 className="page-title" id="dashboard-title">告警总览（模拟数据）</h2>
+          <p className="eyebrow">{t("console.eyebrow.alerts")}</p>
+          <h2 className="page-title" id="dashboard-title">{t("console.overview.mockTitle")}</h2>
           <p className="page-description">
-            本数据为静态模拟数据，用于演示与静态展示，不接任何后端服务。
+            {t("console.overview.mockDescription")}
           </p>
         </div>
-        <div className="tab-group" role="tablist" aria-label="告警标签页">
+        <div className="tab-group" role="tablist" aria-label={t("console.tabs.aria")}>
           <button
             role="tab"
             aria-selected={activeTab === "active"}
             className={`tab-button ${activeTab === "active" ? "tab-active" : ""}`}
             onClick={() => setActiveTab("active")}
           >
-            活动告警
+            {t("console.tabs.active")}
             <span className="tab-count">{activeData.total}</span>
           </button>
           <button
@@ -551,13 +565,15 @@ function MockApp() {
             className={`tab-button ${activeTab === "history" ? "tab-active" : ""}`}
             onClick={() => setActiveTab("history")}
           >
-            历史告警
+            {t("console.tabs.history")}
             <span className="tab-count">{historyData.total}</span>
           </button>
         </div>
       </section>
 
-      {clearMessage && <div className="clear-message">{clearMessage}</div>}
+      {clearMessage && (
+        <div className="clear-message">{t("console.clear.mockDisabled")}</div>
+      )}
 
       {activeTab === "active" ? (
         <AlertTable
@@ -582,21 +598,21 @@ function MockApp() {
       <section className="profile-card" aria-labelledby="profile-title">
         <div className="profile-heading">
           <div>
-            <h2 className="section-title" id="profile-title">当前会话</h2>
-            <p className="profile-caption">模拟演示身份（未接 Keycloak）</p>
+            <h2 className="section-title" id="profile-title">{t("console.session.title")}</h2>
+            <p className="profile-caption">{t("console.session.mockCaption")}</p>
           </div>
         </div>
         <dl className="profile-grid">
           <div className="profile-item">
-            <dt>用户名</dt>
+            <dt>{t("console.session.username")}</dt>
             <dd>{MOCK_WHOAMI.username}</dd>
           </div>
           <div className="profile-item">
-            <dt>角色</dt>
-            <dd>{MOCK_WHOAMI.roles.join(", ") || "无"}</dd>
+            <dt>{t("console.session.roles")}</dt>
+            <dd>{MOCK_WHOAMI.roles.join(", ") || t("common.value.none")}</dd>
           </div>
           <div className="profile-item profile-item-wide">
-            <dt>权限</dt>
+            <dt>{t("console.session.permissions")}</dt>
             <dd>
               {MOCK_WHOAMI.permissions.map(({ obj, act }) => `${obj}:${act}`).join(", ")}
             </dd>

@@ -8,10 +8,12 @@ import {
 } from "./locales";
 import { MESSAGES, type MessageKey } from "./messages";
 
+export type Translate = (key: MessageKey, params?: TranslateParams) => string;
+
 interface I18nContextValue {
   locale: Locale;
   setLocale: (next: Locale) => void;
-  t: (key: MessageKey, params?: TranslateParams) => string;
+  t: Translate;
 }
 
 const I18nContext = createContext<I18nContextValue | null>(null);

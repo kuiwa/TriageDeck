@@ -20,9 +20,9 @@ function resolveAppOrigin(): string {
 /**
  * 控制台入口（未登录时 app 会自动发起 OIDC 登录）。
  *
- * 控制台目前只有中文，中文即默认语言，?lang=zh 不改变任何行为；而带查询参数的入口在
+ * 中文是默认语言，?lang=zh 不改变任何行为；而带查询参数的入口在
  * 部分网络下不可达（2026-12-07 线上复现：裸地址 200，带 ?lang= 无法访问）。
- * 因此默认语言直接使用裸地址，只有非默认语言才附加参数（英文入口暂未实现）。
+ * 因此默认语言直接使用裸地址，只有非默认语言才附加参数。
  */
 export function buildAppLoginUrl(locale: Locale): string {
   const url = new URL(resolveAppOrigin());

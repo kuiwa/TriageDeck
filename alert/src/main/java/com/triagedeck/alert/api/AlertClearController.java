@@ -1,6 +1,7 @@
 package com.triagedeck.alert.api;
 
 import com.triagedeck.platform.error.ApiError;
+import com.triagedeck.platform.i18n.Messages;
 
 import com.triagedeck.alert.service.AlertClearService;
 import com.triagedeck.platform.security.RequirePermission;
@@ -33,10 +34,10 @@ public class AlertClearController {
             return ResponseEntity.ok(new AlertClearResponse(true));
         } catch (AlertClearService.AlertAlreadyClearedException e) {
             return ResponseEntity.status(HttpStatus.CONFLICT)
-                    .body(new ApiError("ALREADY_CLEARED", "告警已被清除", traceIds.current()));
+                    .body(new ApiError("ALREADY_CLEARED", Messages.get("error.alreadyCleared"), traceIds.current()));
         } catch (AlertClearService.AlertNotFoundException e) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND)
-                    .body(new ApiError("ALERT_NOT_FOUND", "告警不存在", traceIds.current()));
+                    .body(new ApiError("ALERT_NOT_FOUND", Messages.get("error.alertNotFound"), traceIds.current()));
         }
     }
 }

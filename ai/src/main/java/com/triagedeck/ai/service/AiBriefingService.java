@@ -6,12 +6,15 @@ import com.triagedeck.ai.domain.Briefing;
 import com.triagedeck.ai.domain.BriefingItem;
 import com.triagedeck.alert.api.AlertView;
 import com.triagedeck.alert.api.port.AlertReadPort;
+import com.triagedeck.platform.i18n.Messages;
+import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -39,6 +42,7 @@ public class AiBriefingService {
      */
     @Transactional(readOnly = true)
     public SseEmitter briefingSse(UUID alertId) {
+        Locale locale = LocaleContextHolder.getLocale();
         SseEmitter emitter = new SseEmitter(TIMEOUT_MS);
 
         AlertView alert = alertReadPort.findById(alertId);
@@ -48,7 +52,7 @@ public class AiBriefingService {
         }
 
         try {
-            Optional<String> modelJson = aiGateway.toBriefingJson(alert);
+            Optional<String> modelJson = aiGateway.toBriefingJson(alert, locale);
             Briefing briefing = null;
             boolean degraded = true;
             if (modelJson.isPresent()) {
@@ -60,7 +64,7 @@ public class AiBriefingService {
                 }
             }
             if (briefing == null) {
-                briefing = buildBriefing(alert);
+                briefing = buildBriefing(alert, locale);
                 degraded = true;
             }
 
@@ -94,21 +98,18 @@ public class AiBriefingService {
         return sb.toString().trim();
     }
 
-    private Briefing buildBriefing(AlertView alert) {
-        String impactText = String.format(
-                "级别 %s，来源 %s，资源 %s，最近发生 %s，累计 %d 次。",
+    private Briefing buildBriefing(AlertView alert, Locale locale) {
+        String impactText = Messages.get(locale, "ai.briefing.impact",
                 alert.severity(), alert.source(), alert.resourceId(),
                 alert.lastSeenAt(), alert.occurrenceCount());
-        String hypothesisText = String.format(
-                "可能原因：%s。需结合日志与指标进一步确认。", alert.message());
-        String actionText = String.format(
-                "检查 %s/%s 的监控与日志；按 SOP 处置，确认恢复后可清除告警。",
+        String hypothesisText = Messages.get(locale, "ai.briefing.hypothesis", alert.message());
+        String actionText = Messages.get(locale, "ai.briefing.action",
                 alert.source(), alert.resourceId());
 
         BriefingItem impact = new BriefingItem(impactText, 0.6, "HIGH", List.of());
         BriefingItem hypothesis = new BriefingItem(hypothesisText, 0.4, "MEDIUM", List.of());
         BriefingItem action = new BriefingItem(actionText, 0.5, "MEDIUM", List.of());
-        String summary = impactText + " 建议：" + actionText;
+        String summary = impactText + " " + Messages.get(locale, "ai.briefing.summary", actionText);
         return new Briefing(List.of(impact), List.of(hypothesis), List.of(action), summary);
     }
 

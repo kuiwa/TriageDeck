@@ -2,8 +2,10 @@ import React, { useCallback, useMemo, useState } from "react";
 import type { AlertView } from "../../../shared/api/types";
 import type { AlertsQueryParams } from "../../../features/alerts/hooks/useAlerts";
 import { Pagination } from "../../../shared/components/Pagination";
-import { SEVERITY_LABELS, SEVERITY_ORDER, severityClass } from "../../../shared/severity";
+import { SEVERITY_ORDER, severityClass, severityLabel } from "../../../shared/severity";
 import { formatLocalDateTime } from "../../../shared/datetime";
+import { useI18n } from "../../../shared/i18n";
+import { describeApiError } from "../../../shared/i18n/errors";
 
 interface AlertsProps {
   items: AlertView[];
@@ -29,6 +31,7 @@ interface ClearDialogProps {
 }
 
 function ClearDialog({ open, onClose, onConfirm, alertId }: ClearDialogProps) {
+  const { t } = useI18n();
   const [reason, setReason] = React.useState("");
   const [loading, setLoading] = React.useState(false);
 
@@ -37,18 +40,18 @@ function ClearDialog({ open, onClose, onConfirm, alertId }: ClearDialogProps) {
   return (
     <div className="dialog-overlay" onClick={onClose}>
       <div className="dialog" onClick={(e) => e.stopPropagation()}>
-        <h3 className="dialog-title">清除告警</h3>
-        <p className="dialog-caption">告警 ID：{alertId}</p>
-        <label className="dialog-label">清除原因（可选）</label>
+        <h3 className="dialog-title">{t("alerts.clear.dialogTitle")}</h3>
+        <p className="dialog-caption">{t("alerts.clear.alertId", { id: alertId })}</p>
+        <label className="dialog-label">{t("alerts.clear.reasonLabel")}</label>
         <textarea
           className="dialog-textarea"
           value={reason}
           onChange={(e) => setReason(e.target.value)}
-          placeholder="输入清除原因…"
+          placeholder={t("alerts.clear.reasonPlaceholder")}
         />
         <div className="dialog-actions">
           <button className="button button-quiet" onClick={onClose} disabled={loading}>
-            取消
+            {t("alerts.clear.cancel")}
           </button>
           <button
             className="button button-danger"
@@ -58,7 +61,7 @@ function ClearDialog({ open, onClose, onConfirm, alertId }: ClearDialogProps) {
             }}
             disabled={loading}
           >
-            {loading ? "清除中…" : "确认清除"}
+            {loading ? t("alerts.clear.confirming") : t("alerts.clear.confirm")}
           </button>
         </div>
       </div>
@@ -78,11 +81,12 @@ export function AlertTable({
   filter,
   onFilterChange,
 }: AlertsProps) {
+  const { t } = useI18n();
   const [clearDialog, setClearDialog] = React.useState<{
     open: boolean;
     alertId: string;
   } | null>(null);
-  const [clearError, setClearError] = React.useState<string | null>(null);
+  const [clearError, setClearError] = React.useState<unknown>(null);
 
   // 受控组件：过滤值直接从父组件传入的 filter 读取，组件内部不再另存一份状态，
   // 避免「父状态 + 子状态」双份存储导致的切换标签错乱。
@@ -133,7 +137,7 @@ export function AlertTable({
     try {
       await onClear(alertId, null);
     } catch (error) {
-      setClearError(error instanceof Error ? error.message : "清除失败");
+      setClearError(error);
     }
   };
 
@@ -144,7 +148,7 @@ export function AlertTable({
       await onClear(clearDialog.alertId, reason);
       setClearDialog(null);
     } catch (error) {
-      setClearError(error instanceof Error ? error.message : "清除失败");
+      setClearError(error);
     }
   };
 
@@ -152,9 +156,9 @@ export function AlertTable({
     <section className="alert-card" aria-labelledby="alerts-title">
       <div className="alert-card-header">
         <div>
-          <h2 className="section-title" id="alerts-title">活动告警</h2>
+          <h2 className="section-title" id="alerts-title">{t("alerts.active.title")}</h2>
           <p className="section-caption">
-            共 {total} 条 <span aria-hidden="true">·</span> 第 {page + 1} 页 <span aria-hidden="true">·</span> 每页 {size} 条
+            {t("alerts.active.summary", { total, page: page + 1, size })}
           </p>
         </div>
       </div>
@@ -162,35 +166,35 @@ export function AlertTable({
       {onFilterChange && (
         <div className="audit-filter">
           <div className="filter-row">
-            <span className="filter-label">级别</span>
+            <span className="filter-label">{t("alerts.filter.severity")}</span>
             <select
               className="filter-input"
               value={filterSeverity ?? ""}
               onChange={handleSeverityChange}
             >
-              <option value="">全部</option>
+              <option value="">{t("common.value.all")}</option>
               {SEVERITY_ORDER.map((s) => (
                 <option key={s} value={s}>
-                  {SEVERITY_LABELS[s]} ({s})
+                  {severityLabel(t, s)} ({s})
                 </option>
               ))}
             </select>
-            <span className="filter-label">来源</span>
+            <span className="filter-label">{t("alerts.filter.source")}</span>
             <input
               className="filter-input"
               type="text"
               value={filterSource ?? ""}
               onChange={handleSourceChange}
-              placeholder="来源系统（精确匹配）"
+              placeholder={t("alerts.filter.sourcePlaceholder")}
             />
-            <span className="filter-label">起（本地）</span>
+            <span className="filter-label">{t("alerts.filter.from")}</span>
             <input
               className="filter-input"
               type="datetime-local"
               value={filterFrom ?? ""}
               onChange={handleFromChange}
             />
-            <span className="filter-label">止（本地）</span>
+            <span className="filter-label">{t("alerts.filter.to")}</span>
             <input
               className="filter-input"
               type="datetime-local"
@@ -203,34 +207,34 @@ export function AlertTable({
                 className="button button-quiet button-small"
                 onClick={handleReset}
               >
-                重置筛选
+                {t("alerts.filter.reset")}
               </button>
             )}
           </div>
         </div>
       )}
 
-      <div className="table-scroll" tabIndex={0} aria-label="告警列表，可横向滚动">
+      <div className="table-scroll" tabIndex={0} aria-label={t("alerts.active.scrollAria")}>
         <table className="alert-table">
-          <caption className="sr-only">活动告警列表</caption>
+          <caption className="sr-only">{t("alerts.active.caption")}</caption>
           <thead>
             <tr>
-              <th scope="col">告警 ID</th>
-              <th scope="col">级别</th>
-              <th scope="col">来源</th>
-              <th scope="col">类型</th>
-              <th scope="col">资源</th>
-              <th scope="col">告警内容</th>
-              <th scope="col">最近发生（本地）</th>
-              <th scope="col">发生次数</th>
-              {canClear && <th scope="col">操作</th>}
+              <th scope="col">{t("alerts.column.id")}</th>
+              <th scope="col">{t("alerts.column.severity")}</th>
+              <th scope="col">{t("alerts.column.source")}</th>
+              <th scope="col">{t("alerts.column.type")}</th>
+              <th scope="col">{t("alerts.column.resource")}</th>
+              <th scope="col">{t("alerts.column.message")}</th>
+              <th scope="col">{t("alerts.column.lastSeen")}</th>
+              <th scope="col">{t("alerts.column.occurrenceCount")}</th>
+              {canClear && <th scope="col">{t("alerts.column.action")}</th>}
             </tr>
           </thead>
           <tbody>
             {items.length === 0 ? (
               <tr>
                 <td colSpan={canClear ? 9 : 8} className="empty-state">
-                  当前没有活动告警，状态良好。
+                  {t("alerts.active.empty")}
                 </td>
               </tr>
             ) : (
@@ -264,7 +268,7 @@ export function AlertTable({
                         }}
                         disabled={!!clearDialog}
                       >
-                        清除
+                        {t("alerts.clear.action")}
                       </button>
                     </td>
                   )}
@@ -280,7 +284,7 @@ export function AlertTable({
           size={size}
           total={total}
           onPageChange={onPageChange}
-          ariaLabel="活动告警分页"
+          ariaLabel={t("alerts.active.paginationAria")}
         />
       </div>
       {clearDialog && (
@@ -291,8 +295,8 @@ export function AlertTable({
           onConfirm={handleConfirmClear}
         />
       )}
-      {clearError && (
-        <div className="error-toast">{clearError}</div>
+      {clearError !== null && (
+        <div className="error-toast">{describeApiError(clearError, t, "errors.clearAlert")}</div>
       )}
     </section>
   );

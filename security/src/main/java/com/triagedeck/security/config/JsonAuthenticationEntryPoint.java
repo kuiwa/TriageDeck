@@ -6,6 +6,7 @@ import java.util.UUID;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import com.triagedeck.platform.error.ApiError;
+import com.triagedeck.platform.i18n.Messages;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
@@ -30,6 +31,6 @@ public final class JsonAuthenticationEntryPoint implements AuthenticationEntryPo
         response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
         objectMapper.writeValue(response.getOutputStream(),
-                new ApiError("UNAUTHORIZED", "未认证或凭证已失效", traceId));
+                new ApiError("UNAUTHORIZED", Messages.get(request.getLocale(), "error.unauthorized"), traceId));
     }
 }

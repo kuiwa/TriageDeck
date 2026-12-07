@@ -1,6 +1,8 @@
 import React, { useCallback, useState } from "react";
 import type { WeatherRulesView } from "../../../shared/api/types";
-import { SEVERITY_ORDER, SEVERITY_LABELS } from "../../../shared/severity";
+import { SEVERITY_ORDER, severityLabel } from "../../../shared/severity";
+import { useI18n } from "../../../shared/i18n";
+import { describeApiError } from "../../../shared/i18n/errors";
 import { useWeatherRules } from "../hooks/useWeatherRules";
 
 const DEFAULT_RULES: WeatherRulesView = {
@@ -28,8 +30,9 @@ export function WeatherRulesEditForm({
   isUpdating,
   updateError,
 }: WeatherRulesEditFormProps) {
+  const { t } = useI18n();
   const [form, setForm] = useState<WeatherRulesView>(initialRules);
-  const [formError, setFormError] = useState<string | null>(null);
+  const [formError, setFormError] = useState<unknown>(null);
 
   const handleChange = useCallback(
     (metric: keyof WeatherRulesView, severity: (typeof SEVERITY_ORDER)[number], e: React.ChangeEvent<HTMLInputElement>) => {
@@ -49,7 +52,7 @@ export function WeatherRulesEditForm({
     try {
       await onSave(form);
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : "保存失败");
+      setFormError(err);
     }
   };
 
@@ -57,10 +60,10 @@ export function WeatherRulesEditForm({
     <form className="ingest-form" onSubmit={handleSave}>
       <div className="ingest-grid">
         <div style={{ gridColumn: "1 / -1" }}>
-          <h3 style={{ margin: "0 0 12px 0", fontSize: "14px" }}>气温门限（°C）</h3>
+          <h3 style={{ margin: "0 0 12px 0", fontSize: "14px" }}>{t("weather.rules.temperatureHeading")}</h3>
           {SEVERITY_ORDER.map((s) => (
             <label className="ingest-field" key={s}>
-              <span className="filter-label">{SEVERITY_LABELS[s]} ({s})</span>
+              <span className="filter-label">{severityLabel(t, s)} ({s})</span>
               <input
                 className="filter-input"
                 type="number"
@@ -68,16 +71,16 @@ export function WeatherRulesEditForm({
                 min="0"
                 value={form.temperatureC[s] ?? ""}
                 onChange={(e) => handleChange("temperatureC", s, e)}
-                placeholder="门限值"
+                placeholder={t("weather.rules.thresholdPlaceholder")}
               />
             </label>
           ))}
         </div>
         <div style={{ gridColumn: "1 / -1" }}>
-          <h3 style={{ margin: "0 0 12px 0", fontSize: "14px" }}>降水门限（mm）</h3>
+          <h3 style={{ margin: "0 0 12px 0", fontSize: "14px" }}>{t("weather.rules.precipitationHeading")}</h3>
           {SEVERITY_ORDER.map((s) => (
             <label className="ingest-field" key={s}>
-              <span className="filter-label">{SEVERITY_LABELS[s]} ({s})</span>
+              <span className="filter-label">{severityLabel(t, s)} ({s})</span>
               <input
                 className="filter-input"
                 type="number"
@@ -85,25 +88,25 @@ export function WeatherRulesEditForm({
                 min="0"
                 value={form.precipitationMm[s] ?? ""}
                 onChange={(e) => handleChange("precipitationMm", s, e)}
-                placeholder="门限值"
+                placeholder={t("weather.rules.thresholdPlaceholder")}
               />
             </label>
           ))}
         </div>
       </div>
-      {formError && <span className="error-inline" role="alert">{formError}</span>}
+      {formError !== null && <span className="error-inline" role="alert">{describeApiError(formError, t, "errors.weatherSave")}</span>}
       <div className="ingest-actions">
         <button type="button" className="button button-quiet" onClick={handleResetDefault}>
-          重置为默认
+          {t("weather.rules.resetDefault")}
         </button>
         <button type="submit" className="button button-primary" disabled={isUpdating}>
-          {isUpdating ? "保存中…" : "保存门限"}
+          {isUpdating ? t("weather.rules.saving") : t("weather.rules.save")}
         </button>
         <button type="button" className="button button-quiet" onClick={onCancel}>
-          取消
+          {t("weather.rules.cancel")}
         </button>
       </div>
-      {updateError && <div className="error-inline" role="alert">{updateError.message}</div>}
+      {updateError && <div className="error-inline" role="alert">{describeApiError(updateError, t, "errors.weatherSave")}</div>}
     </form>
   );
 }

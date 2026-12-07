@@ -2,6 +2,7 @@ package com.triagedeck.app.config;
 
 import com.triagedeck.platform.trace.TraceIds;
 import com.triagedeck.platform.error.ApiError;
+import com.triagedeck.platform.i18n.Messages;
 
 import org.springframework.boot.web.servlet.error.ErrorController;
 import org.springframework.http.HttpStatus;
@@ -33,7 +34,10 @@ public class ApiErrorController implements ErrorController {
                 : null;
         HttpStatus resolved = status != null ? status : HttpStatus.INTERNAL_SERVER_ERROR;
         return ResponseEntity.status(resolved)
-                .body(new ApiError(codeFor(resolved), messageFor(resolved), traceIds.current()));
+                .body(new ApiError(
+                        codeFor(resolved),
+                        messageFor(resolved, request.getLocale()),
+                        traceIds.current()));
     }
 
     private static String codeFor(HttpStatus status) {
@@ -50,17 +54,11 @@ public class ApiErrorController implements ErrorController {
         };
     }
 
-    private static String messageFor(HttpStatus status) {
-        return switch (status.value()) {
-            case 400 -> "请求参数不合法";
-            case 401 -> "未认证或凭证已失效";
-            case 403 -> "无权访问该资源";
-            case 404 -> "资源不存在";
-            case 405 -> "请求方法不被支持";
-            case 409 -> "告警已被清除";
-            case 422 -> "请求无法处理";
-            case 503 -> "AI 服务暂不可用，请稍后重试";
-            default -> "服务内部错误";
+    private static String messageFor(HttpStatus status, java.util.Locale locale) {
+        String key = switch (status.value()) {
+            case 400, 401, 403, 404, 405, 409, 422, 503 -> "error.http." + status.value();
+            default -> "error.http.500";
         };
+        return Messages.get(locale, key);
     }
 }

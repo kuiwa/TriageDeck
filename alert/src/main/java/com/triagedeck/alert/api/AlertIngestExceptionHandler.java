@@ -1,6 +1,7 @@
 package com.triagedeck.alert.api;
 
 import com.triagedeck.platform.error.ApiError;
+import com.triagedeck.platform.i18n.Messages;
 
 import java.util.UUID;
 
@@ -29,7 +30,7 @@ public class AlertIngestExceptionHandler {
         return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                 .body(new ApiError(
                         "VALIDATION_FAILED",
-                        "告警请求不符合字段约束",
+                        Messages.get("error.ingestInvalid"),
                         traceId(request)));
     }
 

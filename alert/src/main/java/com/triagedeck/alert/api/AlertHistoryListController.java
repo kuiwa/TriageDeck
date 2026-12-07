@@ -1,6 +1,7 @@
 package com.triagedeck.alert.api;
 
 import com.triagedeck.platform.error.ApiError;
+import com.triagedeck.platform.i18n.Messages;
 
 import com.triagedeck.alert.domain.AlertHistoryQuery;
 import com.triagedeck.alert.domain.AlertHistorySlice;
@@ -70,12 +71,12 @@ public class AlertHistoryListController {
         } catch (DateTimeParseException e) {
             return ResponseEntity.badRequest().body(new ApiError(
                     "VALIDATION_FAILED",
-                    "时间格式不合法，应为 ISO-8601（如 2026-11-26T14:45:00Z）",
+                    Messages.get("error.timeInvalid", "2026-11-26T14:45:00Z"),
                     traceIds.current()));
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(new ApiError(
                     "VALIDATION_FAILED",
-                    "severity 不合法，取值 CRITICAL/HIGH/MEDIUM/LOW/INFO",
+                    Messages.get("error.severityInvalid"),
                     traceIds.current()));
         }
 

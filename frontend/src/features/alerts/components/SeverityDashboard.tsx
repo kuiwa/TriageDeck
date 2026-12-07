@@ -1,4 +1,5 @@
-import { SEVERITY_LABELS, SEVERITY_ORDER } from "../../../shared/severity";
+import { SEVERITY_ORDER, severityLabel } from "../../../shared/severity";
+import { useI18n } from "../../../shared/i18n";
 import type { SeveritySummary } from "../hooks/useSeveritySummary";
 
 interface SeverityDashboardProps {
@@ -12,27 +13,28 @@ interface SeverityDashboardProps {
  * 数字每 10 秒自动刷新，来源见 useSeveritySummary。
  */
 export function SeverityDashboard({ summary, unavailable = false }: SeverityDashboardProps) {
+  const { t } = useI18n();
   const caption = summary
-    ? `共 ${summary.total} 条活动告警 · 每 10 秒自动刷新`
+    ? t("console.severity.caption.total", { total: summary.total })
     : unavailable
-      ? "计数暂不可用，稍后自动重试"
-      : "正在加载活动告警数量…";
+      ? t("console.severity.caption.unavailable")
+      : t("console.severity.caption.loading");
 
   return (
     <section className="severity-dashboard" aria-labelledby="severity-dashboard-title">
       <div className="severity-dashboard-head">
         <div>
-          <p className="eyebrow">Live overview</p>
-          <h2 className="section-title" id="severity-dashboard-title">活动告警实时分布</h2>
+          <p className="eyebrow">{t("console.eyebrow.live")}</p>
+          <h2 className="section-title" id="severity-dashboard-title">{t("console.severity.title")}</h2>
           <p className="section-caption">{caption}</p>
         </div>
-        <span className="live-indicator">实时</span>
+        <span className="live-indicator">{t("console.severity.live")}</span>
       </div>
       <dl className="severity-grid">
         {SEVERITY_ORDER.map((severity) => (
           <div className="severity-card" data-severity={severity} key={severity}>
             <dt className="severity-card-label">
-              {SEVERITY_LABELS[severity]}
+              {severityLabel(t, severity)}
               <span className="severity-card-enum">{severity}</span>
             </dt>
             <dd className="severity-card-count">
