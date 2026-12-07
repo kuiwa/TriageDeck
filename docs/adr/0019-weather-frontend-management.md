@@ -48,4 +48,4 @@
 
 - 正面：运维可通过前端直接修改天气门限并立即生效，无需重启应用；前端有完整的天气管理入口。
 - 负面：classpath 内资源不可写，热更新仅作用于内存，重启后恢复；生产环境需确保 `weather-alert-rules.json` 挂载为 `file:` 路径以持久化修改。
-- 提交记录：待执行 `git commit` 后在此追加 commit-id。
+- 提交记录：`df7ecc2` T19(alert+frontend): 天气前端管理与热更新门限
