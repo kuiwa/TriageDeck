@@ -11,15 +11,16 @@
 | 项 | 值 |
 |---|---|
 | 控制台入口 | `https://app.kevivian.com`（Let's Encrypt 证书，nginx 终结 TLS） |
-| 官网首页 | `https://kevivian.com`（同一 app 镜像的 `/landing/index.html`，`www` 301 到根域） |
+| 官网首页 | 目标地址 `https://kevivian.com`（同一 app 镜像的 `/landing/index.html`，`www` 301 到根域）。**备案未完成前不可用**：apex 不在备案网站域名内，会被 302 到 dnspod webblock；临时预览用 `http://1.15.146.245:8080/landing/`，见 [`reverse-proxy.md`](./reverse-proxy.md) §6.1 |
 | Keycloak issuer | `https://app.kevivian.com/realms/triagedeck`（同源 `/realms/` 反代） |
 | `.env` 必备 | `KEYCLOAK_PUBLIC_URL=https://app.kevivian.com` |
 | nginx 配置 | 仓库 [`deploy/nginx/triagedeck.conf`](../../deploy/nginx/triagedeck.conf) + [`triagedeck-landing.conf`](../../deploy/nginx/triagedeck-landing.conf)，安装脚本 [`scripts/install-reverse-proxy.sh`](../../scripts/install-reverse-proxy.sh) |
 | 文档 | [`reverse-proxy.md`](./reverse-proxy.md) |
 
-> 早期文档里的「域名被云厂商 SNI 拦截、只能 IP 明文」已不成立：2026-12-03 23:40
-> 从服务器实测 `https://app.kevivian.com/` 返回 200。IP 明文（`http://1.15.146.245:8080`）
-> 现在只作应急兜底，见 §6。
+> 早期文档里的「域名被云厂商 SNI 拦截、只能 IP 明文」只对**未备案域名**成立：备案覆盖的是
+> `app.kevivian.com`，它从 2026-12-03 23:40 起实测 200；apex `kevivian.com` 尚未在备案内，
+> 仍被 302 到 webblock（2026-12-07 复测），见 [`reverse-proxy.md`](./reverse-proxy.md) §6.1。
+> IP 明文（`http://1.15.146.245:8080`）仍是备案完成前的应急入口，见 §6。
 
 ## 0. 只有两个 Compose 文件，用哪个一目了然
 
