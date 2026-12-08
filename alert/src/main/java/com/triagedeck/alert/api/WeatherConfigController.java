@@ -1,7 +1,9 @@
 package com.triagedeck.alert.api;
 
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -15,7 +17,7 @@ import com.triagedeck.platform.security.RequirePermission;
 import com.triagedeck.platform.trace.TraceIds;
 
 /**
- * 天气动态配置与手动拉取管理端点（ADR-0017 §2）：
+ * 天气动态配置与手动拉取管理端点（ADR-0017 §2、ADR-0021）：
  * 全部通过 Casbin {@link RequirePermission} 授权，不在代码中判断角色；首期仅 admin 拥有 {@code weather:configure}。
  */
 @RestController
@@ -35,7 +37,7 @@ public class WeatherConfigController {
         this.traceIds = traceIds;
     }
 
-    /** 注册一个城市，可显式提供坐标；添加后立即生效。天气门限统一从 JSON 规则文件读取。 */
+    /** 注册一个城市，可显式提供坐标；添加后立即生效并持久化注册表。 */
     @PostMapping("/locations")
     @RequirePermission(obj = "weather", act = "configure")
     public ResponseEntity<Object> upsertLocation(@RequestBody UpsertLocationRequest request) {
@@ -45,6 +47,28 @@ public class WeatherConfigController {
             configService.upsert(request.location(), request.latitude(), request.longitude());
         }
         return ResponseEntity.ok(Map.of("location", request.location(), "status", "registered"));
+    }
+
+    /** 已注册城市列表；注册表为空时回退静态配置的城市（坐标为 null，表示用配置默认值）。 */
+    @GetMapping("/locations")
+    @RequirePermission(obj = "weather", act = "configure")
+    public ResponseEntity<Object> listLocations() {
+        List<WeatherConfigService.LocationRegistration> registered = configService.registrations();
+        if (!registered.isEmpty()) {
+            return ResponseEntity.ok(Map.of("locations", registered, "persisted", true));
+        }
+        List<WeatherConfigService.LocationRegistration> fallback = configuredFallback();
+        return ResponseEntity.ok(Map.of("locations", fallback, "persisted", false));
+    }
+
+    /** 删除城市：停止后续采集，保留已有告警直至每日过期任务清理。 */
+    @DeleteMapping("/locations/{location}")
+    @RequirePermission(obj = "weather", act = "configure")
+    public ResponseEntity<Object> removeLocation(@PathVariable String location) {
+        if (!configService.remove(location)) {
+            return ResponseEntity.notFound().build();
+        }
+        return ResponseEntity.ok(Map.of("location", location, "status", "removed"));
     }
 
     /** 立即对所有已注册城市各执行一次 Open-Meteo 采集并发布 weather.observation。 */
@@ -67,19 +91,34 @@ public class WeatherConfigController {
                 "failures", outcome.failures()));
     }
 
-    /** 查询当前天气门限配置。 */
+    /** 查询当前天气门限文档（默认值 + 城市覆盖 + 每个城市的生效门限）。 */
     @GetMapping("/rules")
     @RequirePermission(obj = "weather", act = "configure")
     public ResponseEntity<Object> getRules() {
-        return ResponseEntity.ok(ruleService.thresholdsJson());
+        ObjectNode document = ruleService.documentJson();
+        document.set("effective", ruleService.effectiveJson(locationsForEffective()));
+        return ResponseEntity.ok(document);
     }
 
-    /** 更新天气门限配置，热更新立即生效，无需重启。 */
+    /** 更新天气门限配置（v2 或旧扁平格式），热更新立即生效，无需重启。 */
     @PutMapping("/rules")
     @RequirePermission(obj = "weather", act = "configure")
     public ResponseEntity<Object> updateRules(@RequestBody JsonNode newRules) {
         ObjectNode result = ruleService.updateThresholds(newRules);
+        result.set("effective", ruleService.effectiveJson(locationsForEffective()));
         return ResponseEntity.ok(result);
+    }
+
+    private Set<String> locationsForEffective() {
+        Set<String> cities = new LinkedHashSet<>(configService.locations());
+        if (cities.isEmpty()) {
+            configuredFallback().forEach(entry -> cities.add(entry.location()));
+        }
+        return cities;
+    }
+
+    private List<WeatherConfigService.LocationRegistration> configuredFallback() {
+        return configService.fallbackRegistrations();
     }
 
     public record UpsertLocationRequest(String location, Double latitude, Double longitude) {

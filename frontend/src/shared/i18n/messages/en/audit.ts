@@ -58,6 +58,7 @@ export const audit: { [K in AuditKey]: string } = {
   "audit.column.clientNet": "Client network",
   "audit.column.detail": "Detail summary",
   "audit.empty": "No audit records in this time range.",
+  "audit.actorClientHint": "(actor keyword filters the {matched} loaded rows locally; no backend request)",
   "audit.paginationAria": "Audit event pagination",
   "audit.action.LOGIN": "Sign in",
   "audit.action.LOGOUT": "Sign out",

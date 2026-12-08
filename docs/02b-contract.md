@@ -90,6 +90,7 @@
 | `app.weather.locations` | — | 地点列表，如 `chengdu,beijing`；各地点相互隔离，单地点失败不阻断其他 |
 | `app.weather.coordinates` | `chengdu=30.5728,104.0668`；`beijing=39.9042,116.4074` | 城市 → `"纬度,经度"`；注册城市未显式提供坐标时使用，内置城市可用 `WEATHER_COORDINATES_CHENGDU` / `WEATHER_COORDINATES_BEIJING` 覆盖。格式非法或超出范围时启动失败 |
 | `app.weather.rules-file` | `classpath:weather-alert-rules.json` | 天气分级 JSON 规则文件；可由 env `WEATHER_RULES_FILE` 覆盖。缺失/为空/不可读时回退内置默认值并尽力落盘，内容非法时启动失败（ADR-0020） |
+| `app.weather.registry-file` | `file:./weather/weather-registry.json` | 城市注册表 JSON；可由 env `WEATHER_REGISTRY_FILE` 覆盖。不可写时退化为仅内存（ADR-0021） |
 | `app.weather.poll-interval` | `300s` | 采集周期 |
 | `app.weather.request-timeout` | `10s` | 供应商 HTTP 请求超时 |
 | `app.weather.max-retries` | `2` | 有限重试次数 |
@@ -339,6 +340,18 @@
 | `idx_weather_observation_location` | `(location_key, observed_at DESC)` | 按地点查询近期观测 |
 
 保留策略：每 `app.weather.collection-retention-days`（默认 7 天）按 `collected_at` 裁剪，二期可细化；幂等台账保留时间至少覆盖 Kafka topic 保留期与回放窗口。
+
+### 2.9 城市注册表（本地 JSON，非数据库表）
+
+`app.weather.registry-file` 保存运行时添加的城市，格式：
+
+```json
+{ "locations": { "chengdu": { "latitude": 30.5728, "longitude": 104.0668 }, "shanghai": {} } }
+```
+
+- 注册表为空时，采集回退 `app.weather.locations`（静态配置）。
+- 删除城市只移除注册项：后续采集不再包含该城市，**不删除**已有告警；当日告警仍由零点过期任务清理。
+- 文件不可写或路径只读时仅更新内存并记录告警日志，重启后丢失（ADR-0021）。
 
 ## 3. 路径契约
 
@@ -616,8 +629,8 @@
 - `location` 必填，城市 key，例如 `shanghai`（大小写不敏感，入库统一小写）；
 - `latitude` / `longitude` 可选，必须同时提供；缺省时使用 `app.weather.coordinates` 中该城市的坐标；
 - 城市既无显式坐标、也不在 `app.weather.coordinates` 中时仍可注册，但采集会失败并在 `POST /api/weather/collect` 的 `failures` 中报告；
-- 天气门限统一从 `app.weather.rules-file` 读取，不接受城市级门限；
-- 添加后立即生效，定时任务下一轮即采用新城市。
+- 城市可按方向覆盖门限（`app.weather.rules-file` 的 `cities`），未覆盖时使用 `defaults`；
+- 添加后立即生效并写入 `app.weather.registry-file`，定时任务下一轮即采用新城市。
 
 返回 `200`：`{ "location": "shanghai", "status": "registered" }`。
 错误：`400 VALIDATION_FAILED`（location 为空、只给一个坐标、坐标超出范围）、`403 ACCESS_DENIED`（无 `weather:configure` 权限）。
@@ -631,22 +644,75 @@
 返回 `200`：`{ "count": 2, "succeeded": 1, "failed": 1, "failures": [{ "location": "beijing", "reason": "..." }] }`；无城市可采集时返回 `{ "message": "no locations registered", "count": 0, "succeeded": 0, "failed": 0, "failures": [] }`。
 错误：`403 ACCESS_DENIED`（无 `weather:configure` 权限）。
 
-### 天气分级规则与日报告警
+### #17 `GET /api/weather/locations`
 
-`app.weather.rules-file` JSON 结构：
+权限 `weather:configure`。返回已注册城市：
 
 ```json
 {
-  "temperatureC": {},
-  "precipitationMm": {}
+  "locations": [ { "location": "chengdu", "latitude": 30.5728, "longitude": 104.0668 } ],
+  "persisted": true
 }
 ```
 
-数值由部署方配置，两组均可为空对象。比较为 `观测值 >= 门限`，门限按 LOW → CRITICAL 单调递增；未命中任一门限的级别为 `INFO`。温度使用摄氏度；降水使用 Open-Meteo `current.precipitation`，单位毫米，不作小时/日累计。一次观测采用气温与降水命中等级中的较高者。
+注册表为空时回退 `app.weather.locations` 并返回 `persisted: false`（坐标为配置值或 `null`）。错误：401、403。
+
+### #18 `DELETE /api/weather/locations/{location}`
+
+权限 `weather:configure`。删除注册城市并持久化。
+
+- 后续采集不再包含该城市；
+- **不删除**已有活动告警；当日 `WEATHER_DAILY_*` 仍由零点任务 SYSTEM 清除；
+- 重新添加后，同一天的告警沿用同一指纹（`eventCode`）继续更新级别与 `occurrenceCount`；
+- 注册表非空且不含该城市时，消费者跳过其迟到观测，不再生成新告警。
+
+返回 `200`：`{ "location": "chengdu", "status": "removed" }`；未注册返回 `404 NOT_FOUND`。错误：401、403、404。
+
+### #19 `GET /api/weather/observations`
+
+权限 `alert:read`（告警详情页展示曲线）。参数：`locationKey` 必填；`date` 可选（`YYYY-MM-DD`，按 `app.business-zone` 解释，缺省今天）。
+
+返回 `200`：
+
+```json
+{
+  "locationKey": "chengdu",
+  "date": "2026-12-08",
+  "points": [ { "observedAt": "2026-12-08T02:00:00Z", "temperatureC": 9.0, "precipitationMm": 0.0, "severity": "MEDIUM" } ]
+}
+```
+
+按 `observed_at` 升序，最多 500 点；`severity` 按该城市生效门限实时计算，不返回原始供应商 payload。错误：400（缺 locationKey/日期非法）、401、403。
+
+### 天气分级规则与日报告警
+
+`app.weather.rules-file` JSON 结构（v2）：
+
+```json
+{
+  "version": 2,
+  "defaults": {
+    "temperature": {
+      "high": { "LOW": 30, "MEDIUM": 35, "HIGH": 38, "CRITICAL": 40 },
+      "low":  { "LOW": 10, "MEDIUM": 5, "HIGH": 0, "CRITICAL": -5 }
+    },
+    "precipitation": { "high": { "LOW": 5, "MEDIUM": 10, "HIGH": 20, "CRITICAL": 50 } }
+  },
+  "cities": {
+    "chengdu": { "temperature": { "low": { "CRITICAL": 5 } } }
+  }
+}
+```
+
+- **高温**取 `观测值 >= 门限`，门限按 LOW → CRITICAL 单调递增；**低温**取 `观测值 <= 门限`，门限按 LOW → CRITICAL 单调不增（级别越高门限越低）。温度允许负值。
+- **降水**只有高温方向，`>= 门限`，且门限不得为负；单位毫米，取 Open-Meteo `current.precipitation`，不作小时/日累计。
+- 一次观测分别计算气温（高温/低温取较严重者）与降水等级，再取两者较高者；未命中任何门限为 `INFO`。
+- `cities` 按方向浅合并到 `defaults`；未覆盖的城市使用默认值。`GET/PUT /api/weather/rules` 额外返回 `effective`（每个已注册城市的生效门限）。
+- 兼容旧的扁平格式 `{ "temperatureC": {...}, "precipitationMm": {...} }`：视为默认高温/降水序列；保存时升级为 v2。
 
 规则文件遵循 ADR-0020：仓库内 `classpath:weather-alert-rules.json` 是随镜像发布的默认配置；服务器使用 `/opt/triagedeck/weather/weather-alert-rules.json`（容器内 `/etc/triagedeck/weather/weather-alert-rules.json`）。该文件缺失、为空、是目录或不可读时，应用使用内置默认值并尽力写回一份；文件存在但内容非法（顶层非对象、未知指标、级别非法、门限不单调）时启动失败。
 
-天气日报告警每个城市、每个 `Asia/Shanghai` 自然日一条，`eventCode=WEATHER_DAILY_<yyyyMMdd>`。每次有效观测更新其级别和最新 payload，级别跟随最新观测可升可降；payload 至少含 `weatherDate`、`observedAt`、`collectedAt`、`temperatureC`、`precipitation`、`precipitationUnit`、`severityThresholds`。其中 `observedAt` 是供应商声明的观测时间，`collectedAt` 是本系统实际采集时间；告警事件时间（`occurredAt`、`first_seen_at`、`last_seen_at`）使用 `collectedAt`。每日零点经 SYSTEM 清除前一日仍活动的天气日报告警。
+天气日报告警每个城市、每个 `Asia/Shanghai` 自然日一条，`eventCode=WEATHER_DAILY_<yyyyMMdd>`。每次有效观测更新其级别和最新 payload，级别跟随最新观测可升可降；payload 至少含 `weatherDate`、`observedAt`、`collectedAt`、`temperatureC`、`precipitation`、`precipitationUnit`、`severityThresholds`（兼容字段：默认高温/降水序列）、`effectiveThresholds`（该城市三方向生效门限）以及 `matchedTemperatureThreshold` / `matchedTemperatureDirection` / `matchedPrecipitationThreshold`。告警 message 形如 `天气日报：chengdu（2026-12-08），气温 9.0°C，当前降水 0.0mm，级别 MEDIUM（气温≤10.0°C / 降水≥10.0mm）`。其中 `observedAt` 是供应商声明的观测时间，`collectedAt` 是本系统实际采集时间；告警事件时间（`occurredAt`、`first_seen_at`、`last_seen_at`）使用 `collectedAt`。每日零点经 SYSTEM 清除前一日仍活动的天气日报告警。
 
 ## 4. 错误码
 

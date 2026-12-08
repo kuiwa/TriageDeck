@@ -19,6 +19,10 @@ export const alerts: { [K in AlertsKey]: string } = {
   "alerts.filter.clearedByPlaceholder": "Cleared by (exact match)",
   "alerts.filter.keyword": "Keyword",
   "alerts.filter.keywordPlaceholder": "Alert message (fuzzy match)",
+  "alerts.filter.search": "Search",
+  "alerts.filter.searchPlaceholder": "Search any field (case-insensitive, filters as you type)",
+  "alerts.filter.matchCount": "Matched {matched} / {loaded} loaded",
+  "alerts.filter.truncated": "Dataset exceeds the limit; only loaded rows are sorted and filtered",
   "alerts.filter.reset": "Reset filters",
 
   "alerts.column.id": "Alert ID",

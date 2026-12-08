@@ -1,7 +1,9 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useI18n, type MessageKey } from "../shared/i18n";
 import { LanguageSwitcher } from "../shared/components/LanguageSwitcher";
 import { buildAppLoginUrl } from "./appLink";
+import { StackDetailDialog } from "./StackDetailDialog";
+import { stackDetailOf } from "./stackDetails";
 
 const FEATURES: ReadonlyArray<{ title: MessageKey; body: MessageKey }> = [
   { title: "landing.feature.triage.title", body: "landing.feature.triage.body" },
@@ -27,6 +29,7 @@ const STACK: ReadonlyArray<{ label: MessageKey; items: readonly string[] }> = [
 export function LandingApp() {
   const { locale, t } = useI18n();
   const loginUrl = buildAppLoginUrl(locale);
+  const [activeStack, setActiveStack] = useState<string | null>(null);
 
   useEffect(() => {
     document.title = t("landing.meta.title");
@@ -97,7 +100,17 @@ export function LandingApp() {
                 <dd>
                   <ul>
                     {group.items.map((item) => (
-                      <li key={item}>{item}</li>
+                      <li key={item}>
+                        <button
+                          type="button"
+                          className="landing-stack-chip"
+                          aria-haspopup="dialog"
+                          aria-expanded={activeStack === item}
+                          onClick={() => setActiveStack(item)}
+                        >
+                          {item}
+                        </button>
+                      </li>
                     ))}
                   </ul>
                 </dd>
@@ -106,6 +119,14 @@ export function LandingApp() {
           </dl>
         </section>
       </main>
+
+      {activeStack !== null && (
+        <StackDetailDialog
+          name={activeStack}
+          detail={stackDetailOf(activeStack)}
+          onClose={() => setActiveStack(null)}
+        />
+      )}
 
       <footer className="landing-footer">
         <p>{t("landing.footer.note")}</p>

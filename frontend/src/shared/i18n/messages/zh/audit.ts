@@ -49,6 +49,7 @@ export const audit = {
   "audit.column.clientNet": "客户端网段",
   "audit.column.detail": "详情摘要",
   "audit.empty": "该时间范围内暂无审计记录。",
+  "audit.actorClientHint": "（用户关键字仅过滤本页已加载的 {matched} 条，不重新请求后端）",
   "audit.paginationAria": "审计事件分页",
   "audit.action.LOGIN": "登录",
   "audit.action.LOGOUT": "登出",

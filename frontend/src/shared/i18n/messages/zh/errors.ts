@@ -23,4 +23,6 @@ export const errors = {
   "errors.weatherRules": "加载天气门限失败。",
   "errors.weatherSave": "保存天气门限失败。",
   "errors.weatherCollect": "触发天气采集失败。",
+  "errors.weatherLocations": "加载或修改城市失败。",
+  "errors.weatherObservations": "加载天气观测曲线失败。",
 } as const;

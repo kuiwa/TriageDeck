@@ -232,7 +232,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** 已注册城市列表（#17，权限 weather:configure） */
+        get: operations["listWeatherLocations"];
         put?: never;
         /** 注册天气采集城市（#14，权限 weather:configure） */
         post: operations["registerWeatherLocation"];
@@ -270,6 +271,40 @@ export interface paths {
         get: operations["getWeatherRules"];
         /** 更新天气门限配置，热更新立即生效（权限 weather:configure） */
         put: operations["updateWeatherRules"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/weather/locations/{location}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** 删除天气采集城市（#18，权限 weather:configure；停止采集但保留已有告警） */
+        delete: operations["removeWeatherLocation"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/weather/observations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 当天天气观测曲线（#19，权限 alert:read） */
+        get: operations["listWeatherObservations"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -370,21 +405,68 @@ export interface components {
             /** @description 采集失败原因（已裁剪长度） */
             reason: string;
         };
-        WeatherRules: {
-            temperatureC: {
-                [key: string]: number;
+        /** @description 级别 → 门限值；温度允许负值 */
+        WeatherThresholdSeries: {
+            [key: string]: number;
+        };
+        WeatherThresholdPolicy: {
+            temperature: {
+                high: components["schemas"]["WeatherThresholdSeries"];
+                low: components["schemas"]["WeatherThresholdSeries"];
             };
-            precipitationMm: {
-                [key: string]: number;
+            precipitation: {
+                high: components["schemas"]["WeatherThresholdSeries"];
             };
         };
+        WeatherRules: {
+            /** @enum {integer} */
+            version: 2;
+            defaults: components["schemas"]["WeatherThresholdPolicy"];
+            cities: {
+                [key: string]: components["schemas"]["WeatherThresholdPolicy"];
+            };
+            /** @description 每个已注册城市的生效门限（默认值 + 覆盖） */
+            effective: {
+                [key: string]: components["schemas"]["WeatherThresholdPolicy"];
+            };
+        };
+        /** @description 接受 v2 文档；也兼容旧扁平格式 {temperatureC, precipitationMm} */
         WeatherRulesUpdate: {
-            temperatureC: {
-                [key: string]: number;
+            /** @enum {integer} */
+            version?: 2;
+            defaults?: components["schemas"]["WeatherThresholdPolicy"];
+            cities?: {
+                [key: string]: components["schemas"]["WeatherThresholdPolicy"];
             };
-            precipitationMm: {
-                [key: string]: number;
-            };
+            temperatureC?: components["schemas"]["WeatherThresholdSeries"];
+            precipitationMm?: components["schemas"]["WeatherThresholdSeries"];
+        };
+        WeatherLocationMutationResponse: {
+            location: string;
+            /** @enum {string} */
+            status: "registered" | "removed";
+        };
+        WeatherLocationList: {
+            locations: {
+                location: string;
+                latitude?: number | null;
+                longitude?: number | null;
+            }[];
+            /** @description false 表示当前回退到静态配置城市 */
+            persisted: boolean;
+        };
+        WeatherObservationPoint: {
+            /** Format: date-time */
+            observedAt: string;
+            temperatureC?: number | null;
+            precipitationMm?: number | null;
+            severity: components["schemas"]["Severity"];
+        };
+        WeatherObservationSeries: {
+            locationKey: string;
+            /** Format: date */
+            date: string;
+            points: components["schemas"]["WeatherObservationPoint"][];
         };
         AlertHistoryPage: components["schemas"]["PageMeta"] & {
             items: components["schemas"]["AlertHistoryView"][];
@@ -594,6 +676,15 @@ export interface components {
         };
         /** @description ALERT_NOT_FOUND */
         AlertNotFound: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ApiError"];
+            };
+        };
+        /** @description NOT_FOUND */
+        NotFound: {
             headers: {
                 [name: string]: unknown;
             };
@@ -1018,6 +1109,28 @@ export interface operations {
             403: components["responses"]["Forbidden"];
         };
     };
+    listWeatherLocations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 注册表为空时回退静态配置城市（persisted=false） */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WeatherLocationList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
     registerWeatherLocation: {
         parameters: {
             query?: never;
@@ -1109,6 +1222,58 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WeatherRules"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    removeWeatherLocation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                location: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 城市已删除 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WeatherLocationMutationResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listWeatherObservations: {
+        parameters: {
+            query: {
+                locationKey: string;
+                /** @description 业务日期（Asia/Shanghai），缺省为今天 */
+                date?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 观测点按时间升序，最多 500 条 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WeatherObservationSeries"];
                 };
             };
             400: components["responses"]["ValidationFailed"];

@@ -320,6 +320,18 @@ paths:
         '400': { $ref: '#/components/responses/ValidationFailed' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+    get:
+      tags: [weather]
+      operationId: listWeatherLocations
+      summary: 已注册城市列表（#17，权限 weather:configure）
+      responses:
+        '200':
+          description: 注册表为空时回退静态配置城市（persisted=false）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WeatherLocationList' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
 
   /api/weather/collect:
     post:
@@ -367,6 +379,41 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
 
+  /api/weather/locations/{location}:
+    delete:
+      tags: [weather]
+      operationId: removeWeatherLocation
+      summary: 删除天气采集城市（#18，权限 weather:configure；停止采集但保留已有告警）
+      parameters:
+        - { name: location, in: path, required: true, schema: { type: string, minLength: 1, maxLength: 128 } }
+      responses:
+        '200':
+          description: 城市已删除
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WeatherLocationMutationResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/weather/observations:
+    get:
+      tags: [weather]
+      operationId: listWeatherObservations
+      summary: 当天天气观测曲线（#19，权限 alert:read）
+      parameters:
+        - { name: locationKey, in: query, required: true, schema: { type: string, minLength: 1, maxLength: 128 } }
+        - { name: date, in: query, required: false, schema: { type: string, format: date }, description: 业务日期（Asia/Shanghai），缺省为今天 }
+      responses:
+        '200':
+          description: 观测点按时间升序，最多 500 条
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WeatherObservationSeries' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
 components:
   securitySchemes:
     bearerAuth:
@@ -392,6 +439,11 @@ components:
           schema: { $ref: '#/components/schemas/ApiError' }
     AlertNotFound:
       description: ALERT_NOT_FOUND
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    NotFound:
+      description: NOT_FOUND
       content:
         application/json:
           schema: { $ref: '#/components/schemas/ApiError' }
@@ -552,27 +604,93 @@ components:
         location: { type: string }
         reason: { type: string, description: 采集失败原因（已裁剪长度） }
 
+    WeatherThresholdSeries:
+      type: object
+      additionalProperties: { type: number }
+      description: 级别 → 门限值；温度允许负值
+
+    WeatherThresholdPolicy:
+      type: object
+      required: [temperature, precipitation]
+      properties:
+        temperature:
+          type: object
+          required: [high, low]
+          properties:
+            high: { $ref: '#/components/schemas/WeatherThresholdSeries' }
+            low: { $ref: '#/components/schemas/WeatherThresholdSeries' }
+        precipitation:
+          type: object
+          required: [high]
+          properties:
+            high: { $ref: '#/components/schemas/WeatherThresholdSeries' }
+
     WeatherRules:
       type: object
-      required: [temperatureC, precipitationMm]
+      required: [version, defaults, cities, effective]
       properties:
-        temperatureC:
+        version: { type: integer, enum: [2] }
+        defaults: { $ref: '#/components/schemas/WeatherThresholdPolicy' }
+        cities:
           type: object
-          additionalProperties: { type: number }
-        precipitationMm:
+          additionalProperties: { $ref: '#/components/schemas/WeatherThresholdPolicy' }
+        effective:
           type: object
-          additionalProperties: { type: number }
+          additionalProperties: { $ref: '#/components/schemas/WeatherThresholdPolicy' }
+          description: 每个已注册城市的生效门限（默认值 + 覆盖）
 
     WeatherRulesUpdate:
       type: object
-      required: [temperatureC, precipitationMm]
+      description: 接受 v2 文档；也兼容旧扁平格式 {temperatureC, precipitationMm}
       properties:
-        temperatureC:
+        version: { type: integer, enum: [2] }
+        defaults: { $ref: '#/components/schemas/WeatherThresholdPolicy' }
+        cities:
           type: object
-          additionalProperties: { type: number }
-        precipitationMm:
-          type: object
-          additionalProperties: { type: number }
+          additionalProperties: { $ref: '#/components/schemas/WeatherThresholdPolicy' }
+        temperatureC: { $ref: '#/components/schemas/WeatherThresholdSeries' }
+        precipitationMm: { $ref: '#/components/schemas/WeatherThresholdSeries' }
+
+    WeatherLocationMutationResponse:
+      type: object
+      required: [location, status]
+      properties:
+        location: { type: string }
+        status: { type: string, enum: [registered, removed] }
+
+    WeatherLocationList:
+      type: object
+      required: [locations, persisted]
+      properties:
+        locations:
+          type: array
+          items:
+            type: object
+            required: [location]
+            properties:
+              location: { type: string }
+              latitude: { type: [number, 'null'] }
+              longitude: { type: [number, 'null'] }
+        persisted: { type: boolean, description: false 表示当前回退到静态配置城市 }
+
+    WeatherObservationPoint:
+      type: object
+      required: [observedAt, severity]
+      properties:
+        observedAt: { type: string, format: date-time }
+        temperatureC: { type: [number, 'null'] }
+        precipitationMm: { type: [number, 'null'] }
+        severity: { $ref: '#/components/schemas/Severity' }
+
+    WeatherObservationSeries:
+      type: object
+      required: [locationKey, date, points]
+      properties:
+        locationKey: { type: string }
+        date: { type: string, format: date }
+        points:
+          type: array
+          items: { $ref: '#/components/schemas/WeatherObservationPoint' }
 
     AlertHistoryPage:
       allOf:

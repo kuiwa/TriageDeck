@@ -55,6 +55,10 @@ final class WeatherErrorMessages {
         if (value != null) {
             return Messages.get(locale, "error.weather.ruleThresholdInvalid", value);
         }
+        value = suffixAfter(message, "天气规则门限必须按严重级别单调递减: ");
+        if (value != null) {
+            return Messages.get(locale, "error.weather.ruleMonotonicLow", value);
+        }
         value = suffixAfter(message, "天气规则门限必须按严重级别单调递增: ");
         if (value != null) {
             return Messages.get(locale, "error.weather.ruleMonotonic", value);

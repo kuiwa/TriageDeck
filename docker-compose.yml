@@ -172,6 +172,7 @@ services:
       SPRING_DATA_REDIS_PORT: ${SPRING_DATA_REDIS_PORT:-6379}
       WEATHER_ENABLED: ${WEATHER_ENABLED:-false}
       WEATHER_RULES_FILE: file:/etc/triagedeck/weather/weather-alert-rules.json
+      WEATHER_REGISTRY_FILE: file:/etc/triagedeck/weather/weather-registry.json
     ports:
       - "0.0.0.0:8080:8080"
     volumes:

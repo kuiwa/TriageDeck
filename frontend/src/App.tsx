@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { signinWithLocale, userManager } from "./auth/userManager";
+import { onAccessTokenChanged, onSilentRenewError } from "./auth/accessToken";
 import {
   KEYCLOAK_ACCOUNT_PASSWORD_URL,
   KEYCLOAK_ACCOUNT_PROFILE_URL,
@@ -20,12 +21,14 @@ import { AiQueryPanel } from "./features/ai/components/AiQueryPanel";
 import { IngestForm } from "./features/alerts/components/IngestForm";
 import { SeverityDashboard } from "./features/alerts/components/SeverityDashboard";
 import {
-  useAlerts,
   clearAlert,
-  useHistoryAlerts,
   usePageClamp,
   useAlertDetail,
 } from "./features/alerts/hooks/useAlerts";
+import {
+  useActiveAlertDataset,
+  useHistoryAlertDataset,
+} from "./features/alerts/hooks/useAlertDataset";
 import { useSeveritySummary } from "./features/alerts/hooks/useSeveritySummary";
 import { useMockAlerts, useMockHistoryAlerts } from "./features/alerts/hooks/useMockAlerts";
 import { useI18n } from "./shared/i18n";
@@ -106,6 +109,21 @@ export function App() {
     return () => { active = false; };
   }, []);
 
+  // 静默续期成功后把新 user 同步到 state：后续请求与 UI 权限判断都基于最新 token。
+  useEffect(() => {
+    const offChanged = onAccessTokenChanged((next) => {
+      if (next) setUser(next);
+    });
+    const offRenewError = onSilentRenewError(() => {
+      // SSO 会话失效时仅提示重新登录，不打断当前页面；下一次请求会拿到 401。
+      setAuthError(true);
+    });
+    return () => {
+      offChanged();
+      offRenewError();
+    };
+  }, []);
+
   const onActiveFilterChange = useCallback(
     (next: Partial<AlertsQueryParams>) => {
       setActiveFilters((p) => ({ ...p, ...next }));
@@ -114,31 +132,18 @@ export function App() {
     [],
   );
 
-  const alerts = useAlerts(
+  const activeDataset = useActiveAlertDataset(
     user?.access_token ?? null,
-    { page: activePage, size: PAGE_SIZE, ...activeFilters },
-    async () => {
-      try {
-        const renewedUser = await userManager.signinSilent();
-        if (renewedUser && !renewedUser.expired) {
-          setUser(renewedUser);
-          return renewedUser.access_token;
-        }
-      } catch {
-        // 静默续签失败（如无 SSO 会话），由下方 useEffect 处理跳转
-      }
-      return null;
-    },
     Boolean(user?.access_token),
     activeView === "alerts" && activeTab === "active", // 仅活动告警视图激活时轮询
   );
 
   // token 失效且无法静默续签时，重定向到 Keycloak 重新登录
   useEffect(() => {
-    if (alerts.isError && alerts.error?.message === "UNAUTHORIZED") {
+    if (activeDataset.isError && activeDataset.error?.message === "UNAUTHORIZED") {
       void redirectToLogin().catch(() => setAuthError(true));
     }
-  }, [alerts.isError, alerts.error]);
+  }, [activeDataset.isError, activeDataset.error]);
 
   const onHistoryFilterChange = useCallback(
     (next: Partial<AlertsQueryParams>) => {
@@ -148,21 +153,8 @@ export function App() {
     [],
   );
 
-  const historyAlerts = useHistoryAlerts(
+  const historyDataset = useHistoryAlertDataset(
     user?.access_token ?? null,
-    { page: historyPage, size: PAGE_SIZE, ...historyFilters },
-    async () => {
-      try {
-        const renewedUser = await userManager.signinSilent();
-        if (renewedUser && !renewedUser.expired) {
-          setUser(renewedUser);
-          return renewedUser.access_token;
-        }
-      } catch {
-        // 静默续签失败，由下方 useEffect 处理跳转
-      }
-      return null;
-    },
     Boolean(user?.access_token),
     activeView === "alerts" && activeTab === "history", // 仅历史告警视图激活时轮询
   );
@@ -178,17 +170,14 @@ export function App() {
     Boolean(user?.access_token),
   );
 
-  usePageClamp(activePage, setActivePage, alerts.data);
-  usePageClamp(historyPage, setHistoryPage, historyAlerts.data);
-
   // 切换tab时刷新对应的数据
   const previousTabRef = useRef<"active" | "history">(activeTab);
   useEffect(() => {
     if (previousTabRef.current !== activeTab && user?.access_token) {
       if (activeTab === "active") {
-        void alerts.refetch();
+        void activeDataset.refetch();
       } else if (activeTab === "history") {
-        void historyAlerts.refetch();
+        void historyDataset.refetch();
       }
     }
     previousTabRef.current = activeTab;
@@ -237,13 +226,13 @@ export function App() {
     const result = await clearAlert(token, alertId, reason ?? null);
     if (result.alreadyCleared) {
       setClearMessage("already");
-      await alerts.refetch();
-      await historyAlerts.refetch();
+      await activeDataset.refetch();
+      await historyDataset.refetch();
       await severitySummary.refetch();
     } else if (result.success) {
       setClearMessage("cleared");
-      await alerts.refetch();
-      await historyAlerts.refetch();
+      await activeDataset.refetch();
+      await historyDataset.refetch();
       await severitySummary.refetch();
     }
   };
@@ -320,7 +309,7 @@ export function App() {
             }}
           >
             {t("console.tabs.active")}
-            {alerts.data && <span className="tab-count">{alerts.data.total}</span>}
+            {activeDataset.data && <span className="tab-count">{activeDataset.data.total}</span>}
           </button>
           <button
             role="tab"
@@ -335,8 +324,8 @@ export function App() {
             }}
           >
             {t("console.tabs.history")}
-            {historyAlerts.data && (
-              <span className="tab-count">{historyAlerts.data.total}</span>
+            {historyDataset.data && (
+              <span className="tab-count">{historyDataset.data.total}</span>
             )}
           </button>
           <button
@@ -434,10 +423,10 @@ export function App() {
       ) : (
         activeTab === "active" ? (
           <AlertTable
-            items={alerts.data?.items ?? []}
-            total={alerts.data?.total ?? 0}
+            items={activeDataset.data?.items ?? []}
+            truncated={activeDataset.data?.truncated}
             page={activePage}
-            size={alerts.data?.size ?? PAGE_SIZE}
+            size={PAGE_SIZE}
             canClear={canClear}
             onClear={handleClear}
             onPageChange={setActivePage}
@@ -447,11 +436,12 @@ export function App() {
           />
         ) : (
           <HistoryTable
-            items={historyAlerts.data?.items ?? []}
-            total={historyAlerts.data?.total ?? 0}
+            items={historyDataset.data?.items ?? []}
+            truncated={historyDataset.data?.truncated}
             page={historyPage}
-            size={historyAlerts.data?.size ?? PAGE_SIZE}
+            size={PAGE_SIZE}
             onPageChange={setHistoryPage}
+            onRowClick={setDetailId}
             filter={historyFilters}
             onFilterChange={onHistoryFilterChange}
           />
@@ -500,6 +490,8 @@ function MockApp() {
   const [activePage, setActivePage] = useState(0);
   const [historyPage, setHistoryPage] = useState(0);
   const [clearMessage, setClearMessage] = useState<"mock-disabled" | null>(null);
+  const [activeFilters, setActiveFilters] = useState<AlertsQueryParams>({});
+  const [historyFilters, setHistoryFilters] = useState<AlertsQueryParams>({});
 
   const activeData = useMockAlerts(activePage, PAGE_SIZE);
   const historyData = useMockHistoryAlerts(historyPage, PAGE_SIZE);
@@ -578,20 +570,28 @@ function MockApp() {
       {activeTab === "active" ? (
         <AlertTable
           items={activeData.items}
-          total={activeData.total}
           page={activePage}
           size={activeData.size}
           canClear={canClear}
           onClear={handleClear}
           onPageChange={setActivePage}
+          filter={activeFilters}
+          onFilterChange={(next) => {
+            setActiveFilters((prev) => ({ ...prev, ...next }));
+            setActivePage(0);
+          }}
         />
       ) : (
         <HistoryTable
           items={historyData.items}
-          total={historyData.total}
           page={historyPage}
           size={historyData.size}
           onPageChange={setHistoryPage}
+          filter={historyFilters}
+          onFilterChange={(next) => {
+            setHistoryFilters((prev) => ({ ...prev, ...next }));
+            setHistoryPage(0);
+          }}
         />
       )}
 

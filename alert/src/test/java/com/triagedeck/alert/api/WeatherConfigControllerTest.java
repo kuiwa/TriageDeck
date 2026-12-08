@@ -1,6 +1,7 @@
 package com.triagedeck.alert.api;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -14,7 +15,6 @@ import org.springframework.http.ResponseEntity;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.triagedeck.alert.domain.Severity;
 import com.triagedeck.alert.weather.WeatherCollector;
 import com.triagedeck.alert.weather.WeatherConfigService;
 import com.triagedeck.alert.weather.WeatherRuleService;
@@ -88,20 +88,19 @@ class WeatherConfigControllerTest {
     }
 
     @Test
-    void should_get_weather_rules() throws Exception {
-        ObjectNode expected = objectMapper.createObjectNode();
-        expected.put("LOW", 30.0);
-        ObjectNode temp = objectMapper.createObjectNode();
-        temp.set("LOW", expected);
-        ObjectNode root = objectMapper.createObjectNode();
-        root.set("temperatureC", temp);
-        root.set("precipitationMm", objectMapper.createObjectNode());
-        when(ruleService.thresholdsJson()).thenReturn(root);
+    void should_get_weather_rules_with_effective_city_thresholds() {
+        ObjectNode document = objectMapper.createObjectNode();
+        document.put("version", 2);
+        document.set("defaults", objectMapper.createObjectNode());
+        document.set("cities", objectMapper.createObjectNode());
+        when(ruleService.documentJson()).thenReturn(document);
+        when(ruleService.effectiveJson(anyCollection())).thenReturn(objectMapper.createObjectNode());
 
         ResponseEntity<Object> result = controller.getRules();
 
         assertThat(result.getStatusCode().is2xxSuccessful()).isTrue();
-        assertThat(result.getBody()).isEqualTo(root);
+        assertThat(result.getBody()).isSameAs(document);
+        assertThat(((ObjectNode) result.getBody()).has("effective")).isTrue();
     }
 
     @Test
@@ -112,19 +111,43 @@ class WeatherConfigControllerTest {
         input.set("temperatureC", temp);
         input.set("precipitationMm", objectMapper.createObjectNode());
 
-        ObjectNode updated = objectMapper.createObjectNode();
-        updated.put("HIGH", 39.0);
-        ObjectNode temp2 = objectMapper.createObjectNode();
-        temp2.set("HIGH", updated);
         ObjectNode root = objectMapper.createObjectNode();
-        root.set("temperatureC", temp2);
-        root.set("precipitationMm", objectMapper.createObjectNode());
+        root.put("version", 2);
+        root.set("defaults", objectMapper.createObjectNode());
+        root.set("cities", objectMapper.createObjectNode());
         when(ruleService.updateThresholds(input)).thenReturn(root);
+        when(ruleService.effectiveJson(anyCollection())).thenReturn(objectMapper.createObjectNode());
 
         ResponseEntity<Object> result = controller.updateRules(input);
 
         assertThat(result.getStatusCode().is2xxSuccessful()).isTrue();
-        assertThat(result.getBody()).isEqualTo(root);
+        assertThat(result.getBody()).isSameAs(root);
         verify(ruleService).updateThresholds(input);
+    }
+
+    @Test
+    void should_list_locations_from_registry() {
+        when(configService.registrations()).thenReturn(List.of(
+                new WeatherConfigService.LocationRegistration("chengdu", 30.5, 104.0)));
+
+        ResponseEntity<Object> result = controller.listLocations();
+
+        assertThat(result.getStatusCode().is2xxSuccessful()).isTrue();
+        assertThat(result.getBody()).isEqualTo(Map.of(
+                "locations", List.of(new WeatherConfigService.LocationRegistration("chengdu", 30.5, 104.0)),
+                "persisted", true));
+    }
+
+    @Test
+    void should_remove_location_and_report_missing_city() {
+        when(configService.remove("chengdu")).thenReturn(true);
+        when(configService.remove("unknown")).thenReturn(false);
+
+        ResponseEntity<Object> removed = controller.removeLocation("chengdu");
+        ResponseEntity<Object> missing = controller.removeLocation("unknown");
+
+        assertThat(removed.getStatusCode().is2xxSuccessful()).isTrue();
+        assertThat(removed.getBody()).isEqualTo(Map.of("location", "chengdu", "status", "removed"));
+        assertThat(missing.getStatusCode().value()).isEqualTo(404);
     }
 }

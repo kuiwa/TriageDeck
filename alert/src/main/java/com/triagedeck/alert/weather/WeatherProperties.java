@@ -25,6 +25,8 @@ public class WeatherProperties {
     @NotEmpty
     private List<String> locations = List.of("chengdu", "beijing");
     private String rulesFile = "classpath:weather-alert-rules.json";
+    /** 城市注册表 JSON；文件不可写时退化为仅内存（ADR-0021）。 */
+    private String registryFile = "file:./weather/weather-registry.json";
     private Duration pollInterval = Duration.ofMinutes(5);
     private Duration requestTimeout = Duration.ofSeconds(10);
     private int maxRetries = 2;
@@ -55,6 +57,14 @@ public class WeatherProperties {
 
     public void setRulesFile(String rulesFile) {
         this.rulesFile = rulesFile;
+    }
+
+    public String getRegistryFile() {
+        return registryFile;
+    }
+
+    public void setRegistryFile(String registryFile) {
+        this.registryFile = registryFile;
     }
 
     public Duration getPollInterval() {

@@ -14,7 +14,9 @@ export const userManager = new UserManager({
   response_type: "code",
   scope: "openid profile email",
   userStore: new WebStorageStateStore({ store: new InMemoryWebStorage() }),
-  automaticSilentRenew: true
+  // 到期前 60 秒开始静默续期；请求层（apiFetch）在 401 时还会再强制续期一次。
+  automaticSilentRenew: true,
+  accessTokenExpiringNotificationTimeInSeconds: 60
 });
 
 /** 登录跳转把当前语言带给 Keycloak 登录页。 */
