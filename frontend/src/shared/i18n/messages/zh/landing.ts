@@ -33,6 +33,10 @@ export const landing = {
   "landing.feature.weather.body":
     "把气象观测接入同一套告警模型，按城市门限自动生成、到期自动清除。",
 
+  "landing.feature.sources.title": "告警源可扩展",
+  "landing.feature.sources.body":
+    "天气只是当前接入的一个来源；同一套门限、分诊与审计模型可接入定时或实时数据源（如股票行情），告警门限由配置文件与运行时管理页维护。",
+
   "landing.feature.ingress.title": "多路摄入",
   "landing.feature.ingress.body":
     "Kafka 与 Redis 双通道摄入，失败消息进死信队列，入口模式由环境变量切换。",
@@ -74,7 +78,7 @@ export const landing = {
     "用唯一索引加 ON CONFLICT 单语句合并告警，不做先查后插。",
   "landing.stack.preview.kafka": "分区与消费位点",
   "landing.stack.preview.kafka.caption":
-    "观测消息按分区消费，处理失败不提交位点并转入死信 topic。",
+    "当前每个 topic 单分区（partitions=1），按消息 key 保序消费；处理失败不提交位点并转入 *.dlt，需要并行时再调大分区数。",
   "landing.stack.preview.redis": "缓存命中与 TTL",
   "landing.stack.preview.redis.caption":
     "活动告警分页结果带 TTL 缓存，清除后按 generation 立即失效。",
@@ -98,7 +102,7 @@ export const landing = {
     "角色到接口动作逐条判定，拒绝的请求同样写入审计。",
   "landing.stack.preview.compose": "容器编排与健康",
   "landing.stack.preview.compose.caption":
-    "Compose 编排四个容器，healthcheck 决定启动顺序。",
+    "Compose 编排五个容器，healthcheck 决定启动顺序。",
   "landing.stack.preview.actions": "CI 阶段",
   "landing.stack.preview.actions.caption":
     "每次提交先跑后端测试与前端构建，再产出镜像。",

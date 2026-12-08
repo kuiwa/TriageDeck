@@ -177,11 +177,7 @@ function PostgresUpsertPreview() {
   );
 }
 
-const KAFKA_PARTITIONS = [
-  { id: "P0", offset: "12,841", width: "78%" },
-  { id: "P1", offset: "12,799", width: "64%" },
-  { id: "P2", offset: "12,860", width: "86%" },
-];
+const KAFKA_PARTITIONS = [{ id: "P0", offset: "12,841", width: "78%" }];
 
 function KafkaPartitionsPreview() {
   const { t } = useI18n();
@@ -192,7 +188,7 @@ function KafkaPartitionsPreview() {
     >
       <div className="kafka-head">
         <code>weather.observation</code>
-        <span>group · weather-ingest</span>
+        <span>group · triagedeck-weather-ingest</span>
       </div>
       <div className="kafka-parts">
         {KAFKA_PARTITIONS.map((partition) => (
@@ -441,6 +437,7 @@ const COMPOSE_SERVICES = [
   { name: "postgres", state: "healthy", tone: "ok" },
   { name: "keycloak", state: "healthy", tone: "ok" },
   { name: "kafka", state: "healthy", tone: "ok" },
+  { name: "redis", state: "healthy", tone: "ok" },
   { name: "app", state: "running", tone: "run" },
 ];
 

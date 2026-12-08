@@ -10,6 +10,7 @@ const FEATURES: ReadonlyArray<{ title: MessageKey; body: MessageKey }> = [
   { title: "landing.feature.audit.title", body: "landing.feature.audit.body" },
   { title: "landing.feature.ai.title", body: "landing.feature.ai.body" },
   { title: "landing.feature.weather.title", body: "landing.feature.weather.body" },
+  { title: "landing.feature.sources.title", body: "landing.feature.sources.body" },
   { title: "landing.feature.ingress.title", body: "landing.feature.ingress.body" },
   { title: "landing.feature.access.title", body: "landing.feature.access.body" },
 ];
