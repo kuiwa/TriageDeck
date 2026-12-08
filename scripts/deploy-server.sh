@@ -44,33 +44,92 @@ compose() {
   docker compose "${active_compose_files[@]}" "$@"
 }
 
-# 部署目录由运维预先创建（见 docs/ops/cd-deployment.md），权限不对时 install 会在
-# 已经替换过部分文件之后才以 "Permission denied" 中断。这里在任何写入之前先校验，
-# 并给出可复制的一行修复命令，避免留下半更新的目录。
-require_writable_target() {
-  local target="$1"
-  local dir
-  dir="$(dirname "$target")"
+# 部署目录由运维预先创建（见 docs/ops/cd-deployment.md）。
+# 判定标准只看**目录是否可写**：同目录内「写临时文件 + mv」即可原子替换任何已有文件，
+# 不需要对目标文件本身有写权限。这样别人 `git clone` 或历史部署留下的文件
+# （属主不是 deploy）不会再阻断 CD，也不必每次登录服务器手工 chown。
+require_writable_dir() {
+  local dir="$1"
   if [[ ! -d "$dir" || ! -w "$dir" ]]; then
     echo "Deployment aborted: directory $dir must exist and be writable by $(id -un)." >&2
     echo "Fix once on the server, then re-run the deployment:" >&2
     echo "  sudo mkdir -p '$dir' && sudo chown $(id -un):$(id -gn) '$dir' && sudo chmod 2775 '$dir'" >&2
     return 1
   fi
-  if [[ -e "$target" && ! -w "$target" ]]; then
-    echo "Deployment aborted: file $target is not writable by $(id -un)." >&2
+  return 0
+}
+
+require_readable_file() {
+  local file="$1"
+  if [[ ! -r "$file" ]]; then
+    echo "Deployment aborted: file $file must be readable by $(id -un)." >&2
     echo "Fix once on the server, then re-run the deployment:" >&2
-    echo "  sudo chown $(id -un):$(id -gn) '$target' && sudo chmod 2775 '$dir'" >&2
+    echo "  sudo chmod 644 '$file'" >&2
     return 1
   fi
   return 0
 }
 
+# 原子替换：先在同一目录写临时文件，再 mv 覆盖目标。
+# 仅在目标已存在且不属于部署用户时给出提示，但不阻断（mv 只依赖目录权限）。
+install_atomic() {
+  local mode="$1"
+  local src="$2"
+  local target="$3"
+  local dir temp_file
+  dir="$(dirname "$target")"
+  if [[ -e "$target" && ! -w "$target" ]]; then
+    echo "Replacing $target via atomic rename (owned by another user; directory is writable)."
+  fi
+  temp_file="$(mktemp "$dir/.deploy.XXXXXX")"
+  if ! install -m "$mode" -- "$src" "$temp_file"; then
+    rm -f -- "$temp_file"
+    return 1
+  fi
+  mv -f -- "$temp_file" "$target"
+}
+
+# 往 .env 追加一行；同样用临时文件 + mv，避免目标文件不可写时失败。
+append_line_atomic() {
+  local target="$1"
+  local line="$2"
+  local dir temp_file
+  dir="$(dirname "$target")"
+  temp_file="$(mktemp "$dir/.deploy.XXXXXX")"
+  if ! { cat -- "$target"; printf '%s\n' "$line"; } > "$temp_file"; then
+    rm -f -- "$temp_file"
+    return 1
+  fi
+  chmod 600 "$temp_file"
+  mv -f -- "$temp_file" "$target"
+}
+
+# 用 stdin 内容原子替换目标文件（保持 600，适合 .env）。
+rewrite_atomic() {
+  local target="$1"
+  local dir temp_file
+  dir="$(dirname "$target")"
+  temp_file="$(mktemp "$dir/.deploy.XXXXXX")"
+  if ! cat > "$temp_file"; then
+    rm -f -- "$temp_file"
+    return 1
+  fi
+  chmod 600 "$temp_file"
+  mv -f -- "$temp_file" "$target"
+}
+
+require_writable_dir "$deploy_dir" || exit 1
+require_readable_file "$env_file" || exit 1
+require_writable_dir "$deploy_dir/keycloak" || exit 1
 for managed_file in "${managed_files[@]}"; do
-  require_writable_target "$deploy_dir/$managed_file" || exit 1
+  # 已存在的 Compose 文件必须可读，否则 compose config 无法解析旧配置。
+  if [[ -e "$deploy_dir/$managed_file" ]]; then
+    require_readable_file "$deploy_dir/$managed_file" || exit 1
+  fi
 done
-require_writable_target "$env_file" || exit 1
-require_writable_target "$deploy_dir/$keycloak_patch_rel" || exit 1
+if [[ -f "$deploy_dir/$keycloak_patch_rel" ]]; then
+  require_readable_file "$deploy_dir/$keycloak_patch_rel" || exit 1
+fi
 
 tag_count="$(awk '/^TRIAGEDECK_IMAGE_TAG=/{count++} END{print count+0}' "$env_file")"
 if [[ "$tag_count" != "1" ]]; then
@@ -92,7 +151,7 @@ if [[ -f "$legacy_configured_rules_file" && ! -f "$weather_rules_file" ]]; then
   if [[ "$legacy_configured_rules_file" == "$deploy_dir"/* ]]; then
     mv -- "$legacy_configured_rules_file" "$weather_rules_file"
   else
-    install -m 644 -- "$legacy_configured_rules_file" "$weather_rules_file"
+    install_atomic 644 "$legacy_configured_rules_file" "$weather_rules_file"
   fi
 fi
 if [[ -f "$legacy_rules_file" && ! -f "$weather_rules_file" ]]; then
@@ -103,10 +162,11 @@ if [[ -f "$legacy_rules_file" && -f "$weather_rules_file" && "$legacy_rules_file
   rm -f -- "$legacy_rules_file"
 fi
 if ! grep -q '^WEATHER_RULES_HOST_DIR=' "$env_file"; then
-  printf 'WEATHER_RULES_HOST_DIR=%s\n' "$weather_rules_dir" >> "$env_file"
+  append_line_atomic "$env_file" "WEATHER_RULES_HOST_DIR=$weather_rules_dir"
 fi
 # 旧的单文件变量已废弃，注释掉避免与新目录变量混淆。
-sed -i 's|^WEATHER_RULES_HOST_FILE=|# WEATHER_RULES_HOST_FILE=|' "$env_file"
+awk '{ sub(/^WEATHER_RULES_HOST_FILE=/, "# WEATHER_RULES_HOST_FILE="); print }' \
+  "$env_file" | rewrite_atomic "$env_file"
 
 # 挂载目录必须是目录，规则文件（若存在）必须是普通文件；否则容器会读到空内容后启动即崩，
 # 这里提前给出可执行的错误，而不是等到 up --wait 判 unhealthy 再回滚。
@@ -165,11 +225,11 @@ for file in "${managed_files[@]}"; do
     echo "Missing staged deployment file: $file" >&2
     exit 1
   fi
-  install -m 644 "$stage_dir/$file" "$deploy_dir/$file"
+  install_atomic 644 "$stage_dir/$file" "$deploy_dir/$file"
 done
 # Keycloak 客户端配置副本：CD 会一并下发；缺失时沿用服务器已有文件（不阻断部署）。
 if [[ -f "$stage_dir/$keycloak_patch_rel" ]]; then
-  install -m 644 "$stage_dir/$keycloak_patch_rel" "$deploy_dir/$keycloak_patch_rel"
+  install_atomic 644 "$stage_dir/$keycloak_patch_rel" "$deploy_dir/$keycloak_patch_rel"
 fi
 
 set_image_tag() {
@@ -416,11 +476,11 @@ restore_previous_state() {
   local file
   for file in "${managed_files[@]}"; do
     if [[ -f "$backup_dir/$file" ]]; then
-      install -m 644 -- "$backup_dir/$file" "$deploy_dir/$file"
+      install_atomic 644 "$backup_dir/$file" "$deploy_dir/$file"
     fi
   done
   if [[ -f "$backup_dir/$keycloak_patch_rel" ]]; then
-    install -m 644 -- "$backup_dir/$keycloak_patch_rel" "$deploy_dir/$keycloak_patch_rel"
+    install_atomic 644 "$backup_dir/$keycloak_patch_rel" "$deploy_dir/$keycloak_patch_rel"
   fi
   if ! set_image_tag "$rollback_tag"; then
     return 1

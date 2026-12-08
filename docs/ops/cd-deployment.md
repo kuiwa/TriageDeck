@@ -117,17 +117,22 @@ curl -fsS http://127.0.0.1:8080/actuator/health
 - `/opt/triagedeck/keycloak/realm-export.json` 存在；
 - `/opt/triagedeck` 与 `/opt/triagedeck/keycloak/` 必须**对部署用户可写**（目录模式 `2775`，
   属组为部署用户所在组）。CD 每次都要覆盖 `docker-compose.yml`、`compose.server.yml`、
-  `keycloak/triagedeck-spa-client.patch.json` 与 `.env`。部署目录若是别人 `git clone`
-  出来的（属主 `ubuntu:ubuntu`、`755`），`install` 会在替换完部分文件之后才报
-  `Permission denied`。一次性修复：
+  `keycloak/triagedeck-spa-client.patch.json` 与 `.env`。
+
+  只有**目录**权限是硬要求：脚本用「同目录临时文件 + `mv`」原子替换，目标文件本身不可写
+  （早前由 `ubuntu` 等其他用户创建）也能正常覆盖，不再需要 `sudo chown` 单个文件。
+  脚本会在替换时打印 `Replacing … via atomic rename` 提示，说明该文件所有者不是部署用户。
+  `.env` 同样通过临时文件重写（保持 `600`），因此也不要求文件本身可写。
+
+  一次性设置目录（部署目录若是别人 `git clone` 出来的，属主 `ubuntu:ubuntu`、`755`）：
 
   ```bash
-  sudo chown ubuntu:deploy /opt/triagedeck/keycloak
-  sudo chmod 2775 /opt/triagedeck/keycloak   # setgid：新文件自动继承 deploy 组
+  sudo chown ubuntu:deploy /opt/triagedeck /opt/triagedeck/keycloak
+  sudo chmod 2775 /opt/triagedeck /opt/triagedeck/keycloak   # setgid：新文件自动继承 deploy 组
   ```
 
-  `deploy-server.sh` 现在会在**任何写入之前**做可写性预检，并在不满足时打印上面这行修复命令后退出，
-  不再等到替换完一半文件才中断；
+  `deploy-server.sh` 会在**任何写入之前**预检目录可写性；只有目录不可写时才打印修复命令并退出。
+  已存在的 Compose / Keycloak 文件必须可读，否则给出 `sudo chmod 644 <file>` 的修复提示；
 - `.env` 中 `POSTGRES_PASSWORD`、`KEYCLOAK_ADMIN_PASSWORD`、`KC_DEMO_*_PASSWORD`、
   `KC_COLLECTOR_SECRET` 均已填写。缺任何一个，Compose 会在解析阶段直接报缺少必填变量。
 - 天气规则：仓库只提供镜像内默认配置，**不由 CD 下发**。`deploy-server.sh` 会创建服务器配置目录
