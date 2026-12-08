@@ -35,15 +35,23 @@ export function WeatherRulesView({ rules }: WeatherRulesViewProps) {
                 <td>
                   <span className="severity-badge">{severityLabel(t, severity)}</span>
                 </td>
-                <td className="cell-mono">
-                  {formatThreshold(rules.defaults.temperature.high[severity])} °C
-                </td>
-                <td className="cell-mono">
-                  {formatThreshold(rules.defaults.temperature.low[severity])} °C
-                </td>
-                <td className="cell-mono">
-                  {formatThreshold(rules.defaults.precipitation.high[severity])} mm
-                </td>
+                {severity === "INFO" ? (
+                  <td className="detail-caption" colSpan={3}>
+                    {t("weather.rules.infoAuto")}
+                  </td>
+                ) : (
+                  <>
+                    <td className="cell-mono">
+                      {formatThreshold(rules.defaults.temperature.high[severity])} °C
+                    </td>
+                    <td className="cell-mono">
+                      {formatThreshold(rules.defaults.temperature.low[severity])} °C
+                    </td>
+                    <td className="cell-mono">
+                      {formatThreshold(rules.defaults.precipitation.high[severity])} mm
+                    </td>
+                  </>
+                )}
               </tr>
             ))}
           </tbody>

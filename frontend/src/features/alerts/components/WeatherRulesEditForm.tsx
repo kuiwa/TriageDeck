@@ -4,8 +4,9 @@ import type {
   WeatherRulesView,
   WeatherThresholdPolicy,
 } from "../../../shared/api/types";
-import { SEVERITY_ORDER, severityLabel } from "../../../shared/severity";
+import { severityLabel } from "../../../shared/severity";
 import {
+  CONFIGURABLE_SEVERITIES,
   isHighMonotonic,
   isLowMonotonic,
   isPrecipitationValid,
@@ -162,6 +163,7 @@ export function WeatherRulesEditForm({
     (section: Section, severity: string, value: number) => {
       const series = { ...seriesOf(currentPolicy, section.metric, section.direction) };
       series[severity] = value;
+      setFormError(null);
       applyPolicy(withSeries(currentPolicy, section.metric, section.direction, series));
     },
     [applyPolicy, currentPolicy],
@@ -188,12 +190,35 @@ export function WeatherRulesEditForm({
     });
   }, [selected]);
 
-  const validate = useCallback((): string | null => {
-    for (const policy of [defaults, ...Object.values(overrides)]) {
-      if (!isHighMonotonic(policy.temperature.high)) return t("weather.rules.validation.highMonotonic");
-      if (!isLowMonotonic(policy.temperature.low)) return t("weather.rules.validation.lowMonotonic");
+  const sectionIssue = (section: Section): string | null => {
+    if (section.metric === "precipitation") {
+      return isPrecipitationValid(currentPolicy.precipitation.high)
+        ? null
+        : t("weather.rules.validation.precipitationNegative");
+    }
+    const series = seriesOf(currentPolicy, "temperature", section.direction);
+    if (section.direction === "high") {
+      return isHighMonotonic(series) ? null : t("weather.rules.validation.highMonotonic");
+    }
+    return isLowMonotonic(series) ? null : t("weather.rules.validation.lowMonotonic");
+  };
+
+  const validate = useCallback((): { scope: string; message: string } | null => {
+    const scopes: Array<[string, WeatherThresholdPolicy]> = [
+      [DEFAULT_CITY, defaults],
+      ...Object.entries(overrides).map(
+        ([city, override]): [string, WeatherThresholdPolicy] => [city, mergePolicy(defaults, override)],
+      ),
+    ];
+    for (const [scope, policy] of scopes) {
+      if (!isHighMonotonic(policy.temperature.high)) {
+        return { scope, message: t("weather.rules.validation.highMonotonic") };
+      }
+      if (!isLowMonotonic(policy.temperature.low)) {
+        return { scope, message: t("weather.rules.validation.lowMonotonic") };
+      }
       if (!isPrecipitationValid(policy.precipitation.high)) {
-        return t("weather.rules.validation.precipitationNegative");
+        return { scope, message: t("weather.rules.validation.precipitationNegative") };
       }
     }
     return null;
@@ -202,8 +227,16 @@ export function WeatherRulesEditForm({
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     const issue = validate();
-    setFormError(issue);
-    if (issue) return;
+    if (issue) {
+      // 切到出问题的配置对象，让 section 下方的即时错误直接可见
+      setSelected(issue.scope);
+      const scopeLabel = issue.scope === DEFAULT_CITY ? t("weather.rules.cityDefault") : issue.scope;
+      setFormError(
+        t("weather.rules.validation.scoped", { scope: scopeLabel, message: issue.message }),
+      );
+      return;
+    }
+    setFormError(null);
     try {
       await onSave({ version: 2, defaults, cities: overrides });
     } catch {
@@ -220,7 +253,10 @@ export function WeatherRulesEditForm({
         <select
           className="filter-input"
           value={selected}
-          onChange={(e) => setSelected(e.target.value)}
+          onChange={(e) => {
+            setFormError(null);
+            setSelected(e.target.value);
+          }}
         >
           <option value={DEFAULT_CITY}>{t("weather.rules.cityDefault")}</option>
           {cityOptions.map((city) => (
@@ -239,43 +275,54 @@ export function WeatherRulesEditForm({
         )}
       </div>
 
-      {SECTIONS.map((section) => (
-        <div key={section.key} style={{ marginTop: 16 }}>
-          <h3 style={{ margin: "0 0 8px 0", fontSize: "14px" }}>{t(section.titleKey)}</h3>
-          {SEVERITY_ORDER.map((severity) => {
-            const series = seriesOf(currentPolicy, section.metric, section.direction);
-            const value = series[severity];
-            const numeric = typeof value === "number" && Number.isFinite(value) ? value : "";
-            return (
-              <div className="threshold-row" key={`${section.key}-${severity}`}>
-                <span className="severity-badge">{severityLabel(t, severity)}</span>
-                <input
-                  className="threshold-slider"
-                  type="range"
-                  min={section.min}
-                  max={section.max}
-                  step={section.step}
-                  value={numeric === "" ? section.min : numeric}
-                  onChange={(e) => handleValueChange(section, severity, Number(e.target.value))}
-                  aria-label={`${severityLabel(t, severity)} ${t(section.titleKey)}`}
-                />
-                <input
-                  className="filter-input threshold-number"
-                  type="number"
-                  step={section.step}
-                  value={numeric}
-                  onChange={(e) => {
-                    const next = Number(e.target.value);
-                    handleValueChange(section, severity, Number.isFinite(next) ? next : 0);
-                  }}
-                  aria-label={`${severityLabel(t, severity)} ${section.unit}`}
-                />
-                <span className="detail-caption">{section.unit}</span>
-              </div>
-            );
-          })}
-        </div>
-      ))}
+      {SECTIONS.map((section) => {
+        const issue = sectionIssue(section);
+        return (
+          <div key={section.key} style={{ marginTop: 16 }}>
+            <h3 style={{ margin: "0 0 8px 0", fontSize: "14px" }}>{t(section.titleKey)}</h3>
+            {CONFIGURABLE_SEVERITIES.map((severity) => {
+              const series = seriesOf(currentPolicy, section.metric, section.direction);
+              const value = series[severity];
+              const numeric = typeof value === "number" && Number.isFinite(value) ? value : "";
+              return (
+                <div className="threshold-row" key={`${section.key}-${severity}`}>
+                  <span className="severity-badge">{severityLabel(t, severity)}</span>
+                  <input
+                    className="threshold-slider"
+                    type="range"
+                    min={section.min}
+                    max={section.max}
+                    step={section.step}
+                    value={numeric === "" ? section.min : numeric}
+                    onChange={(e) => handleValueChange(section, severity, Number(e.target.value))}
+                    aria-label={`${severityLabel(t, severity)} ${t(section.titleKey)}`}
+                  />
+                  <input
+                    className="filter-input threshold-number"
+                    type="number"
+                    step={section.step}
+                    value={numeric}
+                    onChange={(e) => {
+                      const next = Number(e.target.value);
+                      handleValueChange(section, severity, Number.isFinite(next) ? next : 0);
+                    }}
+                    aria-label={`${severityLabel(t, severity)} ${section.unit}`}
+                  />
+                  <span className="detail-caption">{section.unit}</span>
+                </div>
+              );
+            })}
+            {issue !== null && (
+              <span className="error-inline" role="alert">{issue}</span>
+            )}
+          </div>
+        );
+      })}
+
+      <div className="threshold-row" style={{ marginTop: 16 }}>
+        <span className="severity-badge">{severityLabel(t, "INFO")}</span>
+        <span className="detail-caption">{t("weather.rules.infoAuto")}</span>
+      </div>
 
       <div style={{ marginTop: 16 }}>
         <h3 style={{ margin: "0 0 8px 0", fontSize: "14px" }}>{t("weather.rules.bandTitle")}</h3>

@@ -44,6 +44,8 @@ export const weather = {
   "weather.rules.validation.highMonotonic": "高温门限必须随级别升高而递增",
   "weather.rules.validation.lowMonotonic": "低温门限必须随级别升高而递减",
   "weather.rules.validation.precipitationNegative": "降水门限不能小于 0",
+  "weather.rules.validation.scoped": "{scope}：{message}",
+  "weather.rules.infoAuto": "自动：未命中任何门限时为 INFO",
 
   "weather.locations.title": "采集城市",
   "weather.locations.caption": "添加或删除参与采集的城市。删除后停止后续采集，已有告警保留至次日零点自动清除。",
@@ -61,6 +63,9 @@ export const weather = {
   "weather.locations.fallbackHint": "当前城市来自配置文件（尚未写入注册表）；添加任意城市后即以注册表为准。",
   "weather.locations.nameLabel": "城市",
   "weather.locations.namePlaceholder": "如 shanghai",
+  "weather.locations.presetLabel": "常用城市",
+  "weather.locations.presetPlaceholder": "选择后自动填充",
+  "weather.locations.presetHint": "选择常用城市会自动填入名称与经纬度，仍可手动修改。",
   "weather.locations.latitude": "纬度",
   "weather.locations.longitude": "经度",
   "weather.locations.add": "添加城市",
