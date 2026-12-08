@@ -1,10 +1,16 @@
 import React, { useState } from "react";
-import type { AlertDetailView, BriefingDonePayload } from "../../../shared/api/types";
+import type {
+  AlertDetailView,
+  BriefingDonePayload,
+  WeatherThresholdPolicy,
+} from "../../../shared/api/types";
 import { SEVERITY_ORDER, severityClass, severityLabel } from "../../../shared/severity";
 import { formatLocalDateTime } from "../../../shared/datetime";
 import { streamBriefing } from "../../../shared/api/apiClient";
 import { useI18n, type Translate } from "../../../shared/i18n";
 import { describeApiError } from "../../../shared/i18n/errors";
+import { useWeatherObservations } from "../hooks/useWeatherObservations";
+import { TemperatureChart } from "./TemperatureChart";
 
 interface AlertDetailPanelProps {
   detail: AlertDetailView;
@@ -59,12 +65,47 @@ function thresholdSummary(
     : t("alerts.detail.weather.noThresholds");
 }
 
+function numberMap(node: unknown): Record<string, number> {
+  const record = asRecord(node);
+  if (!record) return {};
+  const result: Record<string, number> = {};
+  for (const [key, value] of Object.entries(record)) {
+    if (typeof value === "number" && Number.isFinite(value)) {
+      result[key] = value;
+    }
+  }
+  return result;
+}
+
+/** 从告警 payload 还原生效门限，供曲线参考线使用（无需 weather:configure 权限）。 */
+function policyFromPayload(payload: Record<string, unknown>): WeatherThresholdPolicy {
+  const effective = asRecord(payload.effectiveThresholds);
+  const legacy = asRecord(payload.severityThresholds);
+  return {
+    temperature: {
+      high: numberMap(effective?.temperatureHigh ?? legacy?.temperatureC),
+      low: numberMap(effective?.temperatureLow ?? legacy?.temperatureLow),
+    },
+    precipitation: {
+      high: numberMap(effective?.precipitationHigh ?? legacy?.precipitationMm),
+    },
+  };
+}
+
 function WeatherDailySummary({ detail }: { detail: AlertDetailView }) {
   const { t } = useI18n();
-  if (detail.source !== "OPEN_METEO" || detail.type !== "WEATHER"
-      || !detail.eventCode.startsWith("WEATHER_DAILY_")) return null;
-
+  const isWeatherDaily = detail.source === "OPEN_METEO" && detail.type === "WEATHER"
+    && detail.eventCode.startsWith("WEATHER_DAILY_");
   const payload = asRecord(detail.latestPayload);
+  const weatherDateValue = typeof payload?.weatherDate === "string" ? payload.weatherDate : null;
+  // hook 必须无条件调用，因此把启用条件交给 enabled 参数，而不是提前 return。
+  const observations = useWeatherObservations(
+    isWeatherDaily ? detail.resourceId : null,
+    isWeatherDaily ? weatherDateValue : null,
+    isWeatherDaily && !!payload,
+  );
+
+  if (!isWeatherDaily) return null;
   if (!payload) {
     return (
       <section className="detail-section weather-daily" aria-labelledby="weather-daily-title">
@@ -74,7 +115,8 @@ function WeatherDailySummary({ detail }: { detail: AlertDetailView }) {
     );
   }
 
-  const weatherDate = typeof payload.weatherDate === "string" ? payload.weatherDate : "—";
+  const weatherDate = weatherDateValue ?? "—";
+  const policy = policyFromPayload(payload);
   return (
     <section className="detail-section weather-daily" aria-labelledby="weather-daily-title">
       <div className="weather-daily-heading">
@@ -119,6 +161,16 @@ function WeatherDailySummary({ detail }: { detail: AlertDetailView }) {
           <dd>{thresholdSummary(payload, "precipitationMm", "mm", t)}</dd>
         </div>
       </dl>
+      <h4 className="detail-section-title" style={{ marginTop: 16 }}>{t("weather.chart.title")}</h4>
+      {observations.isError ? (
+        <p className="detail-caption">{t("weather.chart.unavailable")}</p>
+      ) : (
+        <TemperatureChart
+          series={observations.data}
+          policy={policy}
+          isLoading={observations.isLoading}
+        />
+      )}
       <p className="detail-caption">{t("alerts.detail.weather.caption")}</p>
     </section>
   );

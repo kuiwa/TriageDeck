@@ -313,11 +313,58 @@ export async function updateWeatherRules(
   return response.json() as Promise<WeatherRulesView>;
 }
 
-export async function collectWeather(accessToken: string | null): Promise<WeatherCollectResult> {
-  const response = await fetch(`/api/weather/collect`, {
+export async function fetchWeatherLocations(): Promise<WeatherLocationList> {
+  const response = await apiFetch(`/api/weather/locations`);
+  if (response.status === 401) throw await toApiRequestError(response, "UNAUTHORIZED");
+  if (response.status === 403) throw await toApiRequestError(response, "ACCESS_DENIED");
+  if (!response.ok) throw await toApiRequestError(response, "FETCH_WEATHER_LOCATIONS_FAILED");
+  return response.json() as Promise<WeatherLocationList>;
+}
+
+export interface WeatherLocationRequest {
+  location: string;
+  latitude?: number;
+  longitude?: number;
+}
+
+export async function addWeatherLocation(
+  request: WeatherLocationRequest,
+): Promise<{ location: string; status: string }> {
+  const response = await apiFetch(`/api/weather/locations`, {
     method: "POST",
-    headers: apiHeaders(accessToken),
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(request),
   });
+  if (response.status === 401) throw await toApiRequestError(response, "UNAUTHORIZED");
+  if (response.status === 403) throw await toApiRequestError(response, "ACCESS_DENIED");
+  if (!response.ok) throw await toApiRequestError(response, "ADD_WEATHER_LOCATION_FAILED");
+  return response.json();
+}
+
+export async function removeWeatherLocation(location: string): Promise<void> {
+  const response = await apiFetch(`/api/weather/locations/${encodeURIComponent(location)}`, {
+    method: "DELETE",
+  });
+  if (response.status === 401) throw await toApiRequestError(response, "UNAUTHORIZED");
+  if (response.status === 403) throw await toApiRequestError(response, "ACCESS_DENIED");
+  if (response.status === 404) throw await toApiRequestError(response, "LOCATION_NOT_FOUND");
+  if (!response.ok) throw await toApiRequestError(response, "REMOVE_WEATHER_LOCATION_FAILED");
+}
+
+export async function fetchWeatherObservations(
+  locationKey: string,
+  date: string,
+): Promise<WeatherObservationSeries> {
+  const searchParams = new URLSearchParams({ locationKey, date });
+  const response = await apiFetch(`/api/weather/observations?${searchParams}`);
+  if (response.status === 401) throw await toApiRequestError(response, "UNAUTHORIZED");
+  if (response.status === 403) throw await toApiRequestError(response, "ACCESS_DENIED");
+  if (!response.ok) throw await toApiRequestError(response, "FETCH_WEATHER_OBSERVATIONS_FAILED");
+  return response.json() as Promise<WeatherObservationSeries>;
+}
+
+export async function collectWeather(accessToken: string | null): Promise<WeatherCollectResult> {
+  const response = await apiFetch(`/api/weather/collect`, { method: "POST" });
   if (response.status === 401) throw await toApiRequestError(response, "UNAUTHORIZED");
   if (response.status === 403) throw await toApiRequestError(response, "ACCESS_DENIED");
   if (!response.ok) throw await weatherRequestError(response, "COLLECT_WEATHER_FAILED");

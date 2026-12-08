@@ -182,14 +182,55 @@ export interface ClearedInfo {
   clearMode: string;
 }
 
+/** 级别 → 门限值；温度允许负值。 */
+export type WeatherThresholdSeries = Record<string, number>;
+
+export interface WeatherThresholdPolicy {
+  temperature: {
+    high: WeatherThresholdSeries;
+    low: WeatherThresholdSeries;
+  };
+  precipitation: {
+    high: WeatherThresholdSeries;
+  };
+}
+
+/** v2 门限文档：默认值 + 城市覆盖 + 每个已注册城市的生效门限。 */
 export interface WeatherRulesView {
-  temperatureC: Record<string, number>;
-  precipitationMm: Record<string, number>;
+  version: number;
+  defaults: WeatherThresholdPolicy;
+  cities: Record<string, WeatherThresholdPolicy>;
+  effective: Record<string, WeatherThresholdPolicy>;
 }
 
 export interface WeatherRulesUpdateRequest {
-  temperatureC: Record<string, number>;
-  precipitationMm: Record<string, number>;
+  version: number;
+  defaults: WeatherThresholdPolicy;
+  cities: Record<string, WeatherThresholdPolicy>;
+}
+
+export interface WeatherLocationView {
+  location: string;
+  latitude?: number | null;
+  longitude?: number | null;
+}
+
+export interface WeatherLocationList {
+  locations: WeatherLocationView[];
+  persisted: boolean;
+}
+
+export interface WeatherObservationPoint {
+  observedAt: string;
+  temperatureC?: number | null;
+  precipitationMm?: number | null;
+  severity: string;
+}
+
+export interface WeatherObservationSeries {
+  locationKey: string;
+  date: string;
+  points: WeatherObservationPoint[];
 }
 
 export interface AlertEventView {

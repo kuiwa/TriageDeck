@@ -1,103 +1,293 @@
-import React, { useCallback, useState } from "react";
-import type { WeatherRulesView } from "../../../shared/api/types";
+import React, { useCallback, useMemo, useState } from "react";
+import type {
+  WeatherRulesUpdateRequest,
+  WeatherRulesView,
+  WeatherThresholdPolicy,
+} from "../../../shared/api/types";
 import { SEVERITY_ORDER, severityLabel } from "../../../shared/severity";
+import {
+  isHighMonotonic,
+  isLowMonotonic,
+  isPrecipitationValid,
+  PRECIPITATION_MAX,
+  TEMPERATURE_MAX,
+  TEMPERATURE_MIN,
+} from "../../../shared/weatherThresholds";
 import { useI18n } from "../../../shared/i18n";
 import { describeApiError } from "../../../shared/i18n/errors";
-import { useWeatherRules } from "../hooks/useWeatherRules";
+import { ThresholdBandChart } from "./ThresholdBandChart";
 
-const DEFAULT_RULES: WeatherRulesView = {
-  temperatureC: { LOW: 30, MEDIUM: 35, HIGH: 38, CRITICAL: 40 },
-  precipitationMm: { LOW: 5, MEDIUM: 10, HIGH: 20, CRITICAL: 50 },
+const DEFAULT_CITY = "__default__";
+
+const DEFAULT_POLICY: WeatherThresholdPolicy = {
+  temperature: {
+    high: { LOW: 30, MEDIUM: 35, HIGH: 38, CRITICAL: 40 },
+    low: { LOW: 10, MEDIUM: 5, HIGH: 0, CRITICAL: -5 },
+  },
+  precipitation: { high: { LOW: 5, MEDIUM: 10, HIGH: 20, CRITICAL: 50 } },
 };
 
-function parseValue(text: string): number | null {
-  const n = Number(text);
-  return Number.isFinite(n) ? n : null;
+type Direction = "high" | "low";
+
+interface Section {
+  key: string;
+  titleKey: "weather.rules.temperatureHighHeading"
+    | "weather.rules.temperatureLowHeading"
+    | "weather.rules.precipitationHeading";
+  metric: "temperature" | "precipitation";
+  direction: Direction;
+  min: number;
+  max: number;
+  step: number;
+  unit: string;
+}
+
+const SECTIONS: readonly Section[] = [
+  {
+    key: "temperature-high",
+    titleKey: "weather.rules.temperatureHighHeading",
+    metric: "temperature",
+    direction: "high",
+    min: TEMPERATURE_MIN,
+    max: TEMPERATURE_MAX,
+    step: 0.5,
+    unit: "°C",
+  },
+  {
+    key: "temperature-low",
+    titleKey: "weather.rules.temperatureLowHeading",
+    metric: "temperature",
+    direction: "low",
+    min: TEMPERATURE_MIN,
+    max: TEMPERATURE_MAX,
+    step: 0.5,
+    unit: "°C",
+  },
+  {
+    key: "precipitation-high",
+    titleKey: "weather.rules.precipitationHeading",
+    metric: "precipitation",
+    direction: "high",
+    min: 0,
+    max: PRECIPITATION_MAX,
+    step: 0.5,
+    unit: "mm",
+  },
+];
+
+function seriesOf(
+  policy: WeatherThresholdPolicy,
+  metric: Section["metric"],
+  direction: Direction,
+): Record<string, number> {
+  return metric === "temperature"
+    ? policy.temperature[direction]
+    : policy.precipitation.high;
+}
+
+function withSeries(
+  policy: WeatherThresholdPolicy,
+  metric: Section["metric"],
+  direction: Direction,
+  series: Record<string, number>,
+): WeatherThresholdPolicy {
+  if (metric === "temperature") {
+    return {
+      ...policy,
+      temperature: { ...policy.temperature, [direction]: series },
+    };
+  }
+  return { ...policy, precipitation: { high: series } };
+}
+
+/** 城市未配置覆盖时，编辑器以默认值为起点（保存后才产生覆盖）。 */
+function mergePolicy(
+  defaults: WeatherThresholdPolicy,
+  override: WeatherThresholdPolicy | undefined,
+): WeatherThresholdPolicy {
+  if (!override) return defaults;
+  return {
+    temperature: {
+      high: { ...defaults.temperature.high, ...override.temperature.high },
+      low: { ...defaults.temperature.low, ...override.temperature.low },
+    },
+    precipitation: { high: { ...defaults.precipitation.high, ...override.precipitation.high } },
+  };
 }
 
 interface WeatherRulesEditFormProps {
-  onSave: (rules: WeatherRulesView) => Promise<void>;
-  onCancel: () => void;
   initialRules: WeatherRulesView;
+  /** 已注册城市（含静态配置回退），作为覆盖对象。 */
+  cities: string[];
+  onSave: (rules: WeatherRulesUpdateRequest) => Promise<void>;
+  onCancel: () => void;
   isUpdating: boolean;
   updateError: Error | null;
 }
 
 export function WeatherRulesEditForm({
+  initialRules,
+  cities,
   onSave,
   onCancel,
-  initialRules,
   isUpdating,
   updateError,
 }: WeatherRulesEditFormProps) {
   const { t } = useI18n();
-  const [form, setForm] = useState<WeatherRulesView>(initialRules);
-  const [formError, setFormError] = useState<unknown>(null);
+  const [defaults, setDefaults] = useState<WeatherThresholdPolicy>(initialRules.defaults);
+  const [overrides, setOverrides] = useState<Record<string, WeatherThresholdPolicy>>(
+    initialRules.cities ?? {},
+  );
+  const [selected, setSelected] = useState<string>(DEFAULT_CITY);
+  const [formError, setFormError] = useState<string | null>(null);
 
-  const handleChange = useCallback(
-    (metric: keyof WeatherRulesView, severity: (typeof SEVERITY_ORDER)[number], e: React.ChangeEvent<HTMLInputElement>) => {
-      setForm((prev) => ({ ...prev, [metric]: { ...prev[metric], [severity]: parseValue(e.target.value) ?? 0 } }));
+  const isDefault = selected === DEFAULT_CITY;
+  const currentPolicy = useMemo(
+    () => (isDefault ? defaults : mergePolicy(defaults, overrides[selected])),
+    [isDefault, defaults, overrides, selected],
+  );
+
+  const applyPolicy = useCallback(
+    (next: WeatherThresholdPolicy) => {
+      if (isDefault) {
+        setDefaults(next);
+      } else {
+        setOverrides((prev) => ({ ...prev, [selected]: next }));
+      }
     },
-    []
+    [isDefault, selected],
+  );
+
+  const handleValueChange = useCallback(
+    (section: Section, severity: string, value: number) => {
+      const series = { ...seriesOf(currentPolicy, section.metric, section.direction) };
+      series[severity] = value;
+      applyPolicy(withSeries(currentPolicy, section.metric, section.direction, series));
+    },
+    [applyPolicy, currentPolicy],
   );
 
   const handleResetDefault = useCallback(() => {
-    setForm(DEFAULT_RULES);
     setFormError(null);
-  }, []);
+    if (isDefault) {
+      setDefaults(DEFAULT_POLICY);
+    } else {
+      setOverrides((prev) => {
+        const next = { ...prev };
+        delete next[selected];
+        return next;
+      });
+    }
+  }, [isDefault, selected]);
+
+  const clearCityOverride = useCallback(() => {
+    setOverrides((prev) => {
+      const next = { ...prev };
+      delete next[selected];
+      return next;
+    });
+  }, [selected]);
+
+  const validate = useCallback((): string | null => {
+    for (const policy of [defaults, ...Object.values(overrides)]) {
+      if (!isHighMonotonic(policy.temperature.high)) return t("weather.rules.validation.highMonotonic");
+      if (!isLowMonotonic(policy.temperature.low)) return t("weather.rules.validation.lowMonotonic");
+      if (!isPrecipitationValid(policy.precipitation.high)) {
+        return t("weather.rules.validation.precipitationNegative");
+      }
+    }
+    return null;
+  }, [defaults, overrides, t]);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    setFormError(null);
+    const issue = validate();
+    setFormError(issue);
+    if (issue) return;
     try {
-      await onSave(form);
-    } catch (err) {
-      setFormError(err);
+      await onSave({ version: 2, defaults, cities: overrides });
+    } catch {
+      // 服务端错误由 updateError（hook）统一展示，这里不覆盖本地校验信息
     }
   };
 
+  const cityOptions = cities.includes(selected) || isDefault ? cities : [...cities, selected];
+
   return (
     <form className="ingest-form" onSubmit={handleSave}>
-      <div className="ingest-grid">
-        <div style={{ gridColumn: "1 / -1" }}>
-          <h3 style={{ margin: "0 0 12px 0", fontSize: "14px" }}>{t("weather.rules.temperatureHeading")}</h3>
-          {SEVERITY_ORDER.map((s) => (
-            <label className="ingest-field" key={s}>
-              <span className="filter-label">{severityLabel(t, s)} ({s})</span>
-              <input
-                className="filter-input"
-                type="number"
-                step="0.1"
-                min="0"
-                value={form.temperatureC[s] ?? ""}
-                onChange={(e) => handleChange("temperatureC", s, e)}
-                placeholder={t("weather.rules.thresholdPlaceholder")}
-              />
-            </label>
+      <div className="filter-row">
+        <span className="filter-label">{t("weather.rules.cityLabel")}</span>
+        <select
+          className="filter-input"
+          value={selected}
+          onChange={(e) => setSelected(e.target.value)}
+        >
+          <option value={DEFAULT_CITY}>{t("weather.rules.cityDefault")}</option>
+          {cityOptions.map((city) => (
+            <option key={city} value={city}>{city}</option>
           ))}
-        </div>
-        <div style={{ gridColumn: "1 / -1" }}>
-          <h3 style={{ margin: "0 0 12px 0", fontSize: "14px" }}>{t("weather.rules.precipitationHeading")}</h3>
-          {SEVERITY_ORDER.map((s) => (
-            <label className="ingest-field" key={s}>
-              <span className="filter-label">{severityLabel(t, s)} ({s})</span>
-              <input
-                className="filter-input"
-                type="number"
-                step="0.1"
-                min="0"
-                value={form.precipitationMm[s] ?? ""}
-                onChange={(e) => handleChange("precipitationMm", s, e)}
-                placeholder={t("weather.rules.thresholdPlaceholder")}
-              />
-            </label>
-          ))}
-        </div>
+        </select>
+        {!isDefault && (
+          <>
+            <span className="detail-caption">{t("weather.rules.cityOverrideHint")}</span>
+            {overrides[selected] && (
+              <button type="button" className="button button-quiet button-small" onClick={clearCityOverride}>
+                {t("weather.rules.clearCityOverride")}
+              </button>
+            )}
+          </>
+        )}
       </div>
-      {formError !== null && <span className="error-inline" role="alert">{describeApiError(formError, t, "errors.weatherSave")}</span>}
+
+      {SECTIONS.map((section) => (
+        <div key={section.key} style={{ marginTop: 16 }}>
+          <h3 style={{ margin: "0 0 8px 0", fontSize: "14px" }}>{t(section.titleKey)}</h3>
+          {SEVERITY_ORDER.map((severity) => {
+            const series = seriesOf(currentPolicy, section.metric, section.direction);
+            const value = series[severity];
+            const numeric = typeof value === "number" && Number.isFinite(value) ? value : "";
+            return (
+              <div className="threshold-row" key={`${section.key}-${severity}`}>
+                <span className="severity-badge">{severityLabel(t, severity)}</span>
+                <input
+                  className="threshold-slider"
+                  type="range"
+                  min={section.min}
+                  max={section.max}
+                  step={section.step}
+                  value={numeric === "" ? section.min : numeric}
+                  onChange={(e) => handleValueChange(section, severity, Number(e.target.value))}
+                  aria-label={`${severityLabel(t, severity)} ${t(section.titleKey)}`}
+                />
+                <input
+                  className="filter-input threshold-number"
+                  type="number"
+                  step={section.step}
+                  value={numeric}
+                  onChange={(e) => {
+                    const next = Number(e.target.value);
+                    handleValueChange(section, severity, Number.isFinite(next) ? next : 0);
+                  }}
+                  aria-label={`${severityLabel(t, severity)} ${section.unit}`}
+                />
+                <span className="detail-caption">{section.unit}</span>
+              </div>
+            );
+          })}
+        </div>
+      ))}
+
+      <div style={{ marginTop: 16 }}>
+        <h3 style={{ margin: "0 0 8px 0", fontSize: "14px" }}>{t("weather.rules.bandTitle")}</h3>
+        <ThresholdBandChart policy={currentPolicy} />
+      </div>
+
+      {formError !== null && (
+        <span className="error-inline" role="alert">{formError}</span>
+      )}
       <div className="ingest-actions">
         <button type="button" className="button button-quiet" onClick={handleResetDefault}>
-          {t("weather.rules.resetDefault")}
+          {isDefault ? t("weather.rules.resetDefault") : t("weather.rules.clearCityOverride")}
         </button>
         <button type="submit" className="button button-primary" disabled={isUpdating}>
           {isUpdating ? t("weather.rules.saving") : t("weather.rules.save")}
@@ -106,7 +296,11 @@ export function WeatherRulesEditForm({
           {t("weather.rules.cancel")}
         </button>
       </div>
-      {updateError && <div className="error-inline" role="alert">{describeApiError(updateError, t, "errors.weatherSave")}</div>}
+      {updateError && (
+        <div className="error-inline" role="alert">
+          {describeApiError(updateError, t, "errors.weatherSave")}
+        </div>
+      )}
     </form>
   );
 }

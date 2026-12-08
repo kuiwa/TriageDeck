@@ -27,4 +27,7 @@ export const errors: { [K in ErrorsKey]: string } = {
   "errors.weatherRules": "Failed to load weather thresholds.",
   "errors.weatherSave": "Failed to save weather thresholds.",
   "errors.weatherCollect": "Failed to trigger weather collection.",
+  "errors.weatherLocations": "Failed to load or modify cities.",
+  "errors.weatherObservations": "Failed to load the weather observation curve.",
 };
+
