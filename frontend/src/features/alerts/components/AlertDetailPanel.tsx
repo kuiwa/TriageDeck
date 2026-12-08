@@ -91,6 +91,18 @@ function WeatherDailySummary({ detail }: { detail: AlertDetailView }) {
           <dd>{weatherDate}</dd>
         </div>
         <div className="detail-field">
+          <dt>{t("alerts.detail.weather.observedAt")}</dt>
+          <dd className="cell-mono">
+            {formatLocalDateTime(typeof payload.observedAt === "string" ? payload.observedAt : null)}
+          </dd>
+        </div>
+        <div className="detail-field">
+          <dt>{t("alerts.detail.weather.collectedAt")}</dt>
+          <dd className="cell-mono">
+            {formatLocalDateTime(typeof payload.collectedAt === "string" ? payload.collectedAt : null)}
+          </dd>
+        </div>
+        <div className="detail-field">
           <dt>{t("alerts.detail.weather.temperature")}</dt>
           <dd>{metricValue(payload, "temperatureC", "°C", t)}</dd>
         </div>

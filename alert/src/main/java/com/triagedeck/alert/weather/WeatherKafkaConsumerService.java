@@ -66,7 +66,8 @@ public class WeatherKafkaConsumerService {
         }
 
         WeatherObservationMessage msg = parse(payload);
-        if (msg == null || msg.locationKey() == null || msg.observedAt() == null) {
+        if (msg == null || msg.locationKey() == null || msg.observedAt() == null
+                || msg.collectedAt() == null) {
             throw new WeatherIngestException("非法观测消息");
         }
 
@@ -106,20 +107,25 @@ public class WeatherKafkaConsumerService {
         }
         alertPayload.put("weatherDate", weatherDate.toString());
         alertPayload.put("severity", evaluation.severity().name());
+        alertPayload.put("observedAt", msg.observedAt().toString());
+        alertPayload.put("collectedAt", msg.collectedAt().toString());
         alertPayload.set("severityThresholds", ruleService.thresholdsJson());
         AlertIngestCommand cmd = new AlertIngestCommand(
                 SOURCE, TYPE, msg.locationKey(), eventCode,
                 evaluation.severity(),
                 alertMessage(msg.locationKey(), weatherDate, evaluation),
-                msg.observedAt(),
+                // 事件时间用实际采集时间；供应商 observedAt 只保留在 payload 中用于溯源
+                msg.collectedAt(),
                 alertPayload);
         AlertIngestResult result = ingestService.ingest(cmd, Ingress.KAFKA);
         int updated = activeRepo.updateWeatherDailySeverity(result.id(), evaluation.severity());
         if (updated != 1) {
             throw new WeatherIngestException("天气日报级别更新失败");
         }
-        log.info("action=weather_daily_alert_updated location={} weatherDate={} severity={} alertId={} created={}",
-                msg.locationKey(), weatherDate, evaluation.severity(), result.id(), result.created());
+        log.info("action=weather_daily_alert_updated location={} weatherDate={} severity={} alertId={} created={} "
+                        + "observedAt={} collectedAt={}",
+                msg.locationKey(), weatherDate, evaluation.severity(), result.id(), result.created(),
+                msg.observedAt(), msg.collectedAt());
     }
 
     private static String alertMessage(String location, LocalDate weatherDate,

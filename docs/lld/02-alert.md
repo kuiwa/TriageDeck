@@ -10,6 +10,7 @@
 - 摄入：HTTP `#5` 与 Kafka `alert.ingested` 走**同一个**入口 service；fingerprint 计算与 upsert 去重。
 - 活动列表 `#1`、详情 `#3`、历史 `#2`、清除 `#4`。
 - 每次上报落 `alert_event` 并裁剪（最近 50 条）；维护 `latest_payload`。
+- 天气日报的事件时间使用实际采集时间 `collectedAt`；供应商 `observedAt` 保留在 payload 中用于溯源（ADR-0018）。
 - 清除成功后发布 `alert.cleared`（提交后）。
 - 对外只读端口 `AlertReadPort`（供 `ai`）与审计快照 SPI `AuditTargetResolver`（供 `audit`）。
 

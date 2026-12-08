@@ -108,6 +108,28 @@ class WeatherKafkaConsumerServiceTest {
     }
 
     @Test
+    void should_use_collected_time_as_occurred_at_when_provider_time_lags() {
+        prepareObservation(12L);
+        UUID alertId = UUID.randomUUID();
+        Instant observedAt = todayAtNoon();
+        Instant collectedAt = observedAt.plusSeconds(240);
+        when(ingestService.ingest(any(AlertIngestCommand.class), any(Ingress.class)))
+                .thenReturn(new AlertIngestResult(alertId, false, 4, Severity.HIGH, collectedAt));
+        when(activeRepo.updateWeatherDailySeverity(alertId, Severity.HIGH)).thenReturn(1);
+
+        service.handle("weather.observation", 0, 12L, payload(observedAt, collectedAt, 39.0, 2.0));
+
+        ArgumentCaptor<AlertIngestCommand> command = ArgumentCaptor.forClass(AlertIngestCommand.class);
+        verify(ingestService).ingest(command.capture(), any(Ingress.class));
+        assertThat(command.getValue().occurredAt()).isEqualTo(collectedAt);
+        JsonNode alertPayload = command.getValue().payload();
+        assertThat(alertPayload.path("observedAt").asText()).isEqualTo(observedAt.toString());
+        assertThat(alertPayload.path("collectedAt").asText()).isEqualTo(collectedAt.toString());
+        assertThat(alertPayload.path("weatherDate").asText())
+                .isEqualTo(LocalDate.now(BUSINESS_ZONE).toString());
+    }
+
+    @Test
     void should_follow_latest_severity_for_same_city_and_day() {
         prepareObservation(7L);
         prepareObservation(8L);
@@ -189,9 +211,14 @@ class WeatherKafkaConsumerServiceTest {
     }
 
     private static String payload(Instant observedAt, double temperatureC, double precipitationMm) {
+        return payload(observedAt, observedAt, temperatureC, precipitationMm);
+    }
+
+    private static String payload(Instant observedAt, Instant collectedAt,
+            double temperatureC, double precipitationMm) {
         return "{\"version\":\"1.0\",\"source\":\"OPEN_METEO\",\"locationKey\":\"chengdu\","
-                + "\"collectionId\":\"obs:chengdu:" + observedAt + "\","
-                + "\"collectedAt\":\"" + observedAt + "\",\"observedAt\":\"" + observedAt + "\","
+                + "\"collectionId\":\"obs:chengdu:" + collectedAt + "\","
+                + "\"collectedAt\":\"" + collectedAt + "\",\"observedAt\":\"" + observedAt + "\","
                 + "\"payload\":{\"temperatureC\":" + temperatureC
                 + ",\"precipitation\":" + precipitationMm + "}}";
     }
