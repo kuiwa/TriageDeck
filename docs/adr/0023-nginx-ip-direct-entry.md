@@ -1,7 +1,12 @@
 # 0023: Nginx IP 直连入口（未备案期间应急）
 
 ## 状态
-已接受
+已被 [0024](./0024-domain-first-entry.md) 部分取代（2026-12-08）
+
+> `kevivian.com` 备案通过后，IP 入口不再终止 OIDC，只做 301 跳转到域名入口：
+> `deploy/nginx/triagedeck-ip.conf` 已改为纯跳转站点，前端 `runtimeConfig.ts` / `appLink.ts`
+> 里的「IP 直连」特判已删除，`compose.server.yml` 的 8080 / 8081 默认只绑定 `127.0.0.1`。
+> 本文保留作为应急回退方案（域名再次不可用时按本文恢复）。
 
 ## 背景
 用户通过服务器 IP 直连落地页 `http://1.15.146.245:8080/landing/index.html` 点击登录，前端把 OIDC authority 指向 `http://1.15.146.245:8080/realms/triagedeck`，但 app 的 8080 端口不代理 `/realms/`，只有 nginx 层才把 `/realms/`、`/resources/`、`/admin/` 转发给 Keycloak:8081。Spring Security 的 `anyRequest().authenticated()` 拦截了 app:8080 上的 `/realms/`，返回 401，导致登录失败。

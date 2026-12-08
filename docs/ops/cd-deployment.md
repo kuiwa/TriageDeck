@@ -139,7 +139,13 @@ docker compose -f docker-compose.yml -f compose.server.yml logs --tail=100 kafka
 判据补充：
 
 - `postgres`、`keycloak`、`kafka`、`redis`、`app` 应为 running/healthy；
-  `kafka-init` 成功退出（`exited 0`）是正常状态，它不是常驻服务。
+  `kafka-init` 与 `keycloak-init` 成功退出（`exited 0`）是正常状态，它们不是常驻服务。
+- `keycloak-init` 用 kcadm 把 `keycloak/triagedeck-spa-client.patch.json` 覆盖到 live realm 的
+  `triagedeck-spa`：`start-dev --import-realm` 只在 realm 不存在时导入，改了 `realm-export.json`
+  并不会更新已有 realm（客户端回调/属性会静默落后）。手工补跑：
+  `TD_COMPOSE=server ./scripts/sync-keycloak-client.sh`。
+- 8080 / 8081 默认只绑定 `127.0.0.1`（`TRIAGEDECK_APP_HOST_BIND` / `TRIAGEDECK_KEYCLOAK_HOST_BIND`，
+  见 ADR-0024），公网只经 nginx 的 80/443。需要临时公网直连排障再显式改回 `0.0.0.0`。
 - Keycloak discovery 的 `issuer` 必须等于 app 的 `KEYCLOAK_ISSUER_URI`；两者都由
   `.env` 的 `KEYCLOAK_PUBLIC_URL` 派生，不一致会导致登录后 401 循环。可在服务器核对：
 
@@ -149,6 +155,9 @@ endpoint="$(docker compose -f docker-compose.yml -f compose.server.yml port keyc
 curl -fsS "http://$endpoint/realms/triagedeck/.well-known/openid-configuration" \
   | python3 -c 'import json,sys; print(json.load(sys.stdin)["issuer"])'
 grep -E '^KEYCLOAK_PUBLIC_URL=' .env
+# 公网入口（域名，证书由 nginx 终结）
+curl -fsS https://app.kevivian.com/realms/triagedeck/.well-known/openid-configuration \
+  | python3 -c 'import json,sys; print(json.load(sys.stdin)["issuer"])'
 ```
 
 这一命令只启动 `.env` 中**当前**的镜像 tag，不会发布新版本，也没有 CD 的部署前快照与
@@ -330,7 +339,7 @@ PR（目标为 `main`）仍运行现有 Compose 校验和后端测试，但跳�
 | CD-9 | 回滚验证 | 已完成 | run 47074337756 拉取失败后自动回滚，镜像/端口/issuer/访问均恢复 |
 | CD-10 | 公网入口 | 已完成 | nginx 单域名 HTTPS 统一入口 `https://app.kevivian.com`；`KEYCLOAK_PUBLIC_URL` 同值；配置入库见 [`reverse-proxy.md`](./reverse-proxy.md) |
 | CD-11 | Actions 访问服务器 22 端口 | 已完成 | 2026-12-03 `ufw limit 22/tcp`，境外多点实测可达 |
-| CD-12 | 端口绑定 | 已完成 | `compose.server.yml`：app `${TRIAGEDECK_APP_HOST_BIND:-0.0.0.0}:8080:8080`、keycloak `${TRIAGEDECK_KEYCLOAK_HOST_BIND:-0.0.0.0}:8081:8080`；postgres/kafka/redis 不发布宿主端口。想只留 loopback 就在 `.env` 把两个 BIND 设成 `127.0.0.1` |
+| CD-12 | 端口绑定 | 已完成 | `compose.server.yml`：app `${TRIAGEDECK_APP_HOST_BIND:-127.0.0.1}:8080:8080`、keycloak `${TRIAGEDECK_KEYCLOAK_HOST_BIND:-127.0.0.1}:8081:8080`；postgres/kafka/redis 不发布宿主端口。默认只留 loopback 给 nginx（ADR-0024），排障时才在 `.env` 改回 `0.0.0.0` |
 | CD-14 | 镜像拉取加固 | 已完成 | 单次 `docker pull` 限时 180s、最多 4 次（挂死时逼出新连接），代理失败回退直连 `ghcr.io`。run 47127002381（merge `4c2372e5`）deploy 97s 全绿 |
 | CD-13 | Compose 文件收敛为两个 | 已完成 | 删除 `docker-compose.public.yml`、`compose.debug.yml`；`compose.server.yml` 用 `include:` 引用 `docker-compose.yml` 并只覆盖服务器差异；公网地址统一走 `KEYCLOAK_PUBLIC_URL`；两个文件都去掉 profiles（`up -d` = 全栈）。用法见 §0 |
 
@@ -658,4 +667,5 @@ sudo docker compose -f compose.server.yml up -d --wait --wait-timeout 300 keyclo
 | 2026-12-03 | 修复回滚：部署前备份 Compose 文件并记录运行时文件集合；失败时同时恢复镜像、文件与端口绑定，而非只改 `.env` tag |
 | 2026-12-03 | 镜像拉取加固：单次 180s × 4 次 + 回退 `ghcr.io`；merge `4c2372e5` 部署 97s 全绿，IP 明文登录链路实测通过（§2.4） |
 | 2026-12-03 | Compose 收敛为两个文件（删 `docker-compose.public.yml` / `compose.debug.yml`，`compose.server.yml` include 基础文件）；公网地址统一走 `KEYCLOAK_PUBLIC_URL`；域名被云厂商拦，改为 IP 明文可用 |
+| 2026-12-08 | 备案通过：官网 `https://kevivian.com` 与控制台 `https://app.kevivian.com` 都用域名；IP 入口改为 301 跳转；8080/8081 默认只绑 `127.0.0.1`；客户端配置由 `keycloak-init` 幂等同步（ADR-0024） |
 | 2026-12-03 | 公网入口切到 `https://app.kevivian.com`（nginx 反代 + Let's Encrypt）：`KEYCLOAK_PUBLIC_URL` 改为 https 域名，发现 issuer / runtime-config / 登录页 / 静态资源 / token 端点全部同源通过，用户浏览器登录确认；nginx 配置与安装脚本入库（`deploy/nginx/`、`scripts/install-reverse-proxy.sh`），新增 [`reverse-proxy.md`](./reverse-proxy.md)。见 §2.5、§6 |

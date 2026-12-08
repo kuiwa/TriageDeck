@@ -6,6 +6,7 @@
 #   sudo ./scripts/install-reverse-proxy.sh --landing-domain example.com
 #   sudo ./scripts/install-reverse-proxy.sh --no-landing           # 只装控制台
 #   sudo ./scripts/install-reverse-proxy.sh --prune-legacy         # 顺带删除历史遗留 site
+#   sudo ./scripts/install-reverse-proxy.sh --no-ip-entry           # 不装 IP 跳转站点
 #
 # 做的事：
 #   1. 把 deploy/nginx/triagedeck-proxy.conf 装到 /etc/nginx/snippets/
@@ -13,9 +14,11 @@
 #      /etc/nginx/sites-available/triagedeck 并启用
 #   3. 把 deploy/nginx/triagedeck-landing.conf 按 --landing-domain 替换后装到
 #      /etc/nginx/sites-available/triagedeck-landing 并启用（--no-landing 时移除）
-#   4. 证书不存在时（给了 --email）：临时放一个 80 端口配置 + certbot webroot 申请
+#   4. 把 deploy/nginx/triagedeck-ip.conf 装成 80 default_server 的 IP 跳转站点
+#      （301 到 https://<domain>；--no-ip-entry 时移除）
+#   5. 证书不存在时（给了 --email）：临时放一个 80 端口配置 + certbot webroot 申请
 #      （控制台一个 lineage；官网一个 lineage，SAN 含 www.<landing-domain>）
-#   5. nginx -t 通过后 reload
+#   6. nginx -t 通过后 reload
 #
 # 为什么必须由 nginx 统一入口：见 docs/ops/reverse-proxy.md。
 set -euo pipefail
@@ -24,10 +27,11 @@ DOMAIN="app.kevivian.com"
 LANDING_DOMAIN="kevivian.com"
 EMAIL=""
 PRUNE_LEGACY=0
+IP_ENTRY=1
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 usage() {
-  sed -n '2,19p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+  sed -n '2,20p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
   exit "${1:-0}"
 }
 
@@ -38,6 +42,8 @@ while [[ $# -gt 0 ]]; do
     --no-landing)       LANDING_DOMAIN=""; shift ;;
     --email)            EMAIL="${2:?--email needs a value}"; shift 2 ;;
     --prune-legacy)     PRUNE_LEGACY=1; shift ;;
+    --ip-entry)         IP_ENTRY=1; shift ;;
+    --no-ip-entry)      IP_ENTRY=0; shift ;;
     -h|--help)          usage 0 ;;
     *) echo "unknown argument: $1" >&2; usage 1 ;;
   esac
@@ -56,6 +62,7 @@ fi
 SRC_CONF="$REPO_ROOT/deploy/nginx/triagedeck.conf"
 SRC_LANDING_CONF="$REPO_ROOT/deploy/nginx/triagedeck-landing.conf"
 SRC_SNIPPET="$REPO_ROOT/deploy/nginx/triagedeck-proxy.conf"
+SRC_IP_CONF="$REPO_ROOT/deploy/nginx/triagedeck-ip.conf"
 [[ -f $SRC_CONF && -f $SRC_SNIPPET ]] || { echo "找不到 deploy/nginx/ 下的模板文件" >&2; exit 1; }
 [[ -z $LANDING_DOMAIN || -f $SRC_LANDING_CONF ]] || { echo "找不到 deploy/nginx/triagedeck-landing.conf" >&2; exit 1; }
 
@@ -77,6 +84,23 @@ install_site() {
   $SUDO mkdir -p /etc/nginx/sites-available /etc/nginx/sites-enabled
   render_conf | $SUDO tee /etc/nginx/sites-available/triagedeck >/dev/null
   $SUDO ln -sfn /etc/nginx/sites-available/triagedeck /etc/nginx/sites-enabled/triagedeck
+}
+
+render_ip_conf() {
+  sed "s/app\.kevivian\.com/${DOMAIN//./\\.}/g" "$SRC_IP_CONF"
+}
+
+install_ip_site() {
+  $SUDO mkdir -p /etc/nginx/sites-available /etc/nginx/sites-enabled
+  render_ip_conf | $SUDO tee /etc/nginx/sites-available/triagedeck-ip >/dev/null
+  $SUDO ln -sfn /etc/nginx/sites-available/triagedeck-ip /etc/nginx/sites-enabled/triagedeck-ip
+}
+
+remove_ip_site() {
+  if [[ -e /etc/nginx/sites-enabled/triagedeck-ip ]]; then
+    echo "[ip] 移除 IP 跳转站点（--no-ip-entry）"
+    $SUDO rm -f /etc/nginx/sites-enabled/triagedeck-ip /etc/nginx/sites-available/triagedeck-ip
+  fi
 }
 
 install_landing_site() {
@@ -184,6 +208,11 @@ if [[ -n $LANDING_DOMAIN ]]; then
   install_landing_site
 else
   remove_landing_site
+fi
+if [[ $IP_ENTRY -eq 1 ]]; then
+  install_ip_site
+else
+  remove_ip_site
 fi
 [[ $PRUNE_LEGACY -eq 1 ]] && prune_legacy
 

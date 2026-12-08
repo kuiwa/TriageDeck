@@ -47,7 +47,12 @@ let loginRedirectStarted = false;
 function redirectToLogin(force = false): Promise<void> {
   if (!force && loginRedirectStarted) return Promise.resolve();
   loginRedirectStarted = true;
-  return signinWithLocale().catch((error: unknown) => {
+  return (async () => {
+    // 上一次登录失败会残留 signin state（sessionStorage），不清掉时重试会直接抛错，
+    // 被调用方吞掉后表现为「点重新登录毫无反应」。
+    await userManager.clearStaleState();
+    await signinWithLocale();
+  })().catch((error: unknown) => {
     loginRedirectStarted = false;
     throw error;
   });

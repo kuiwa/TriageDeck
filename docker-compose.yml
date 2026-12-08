@@ -130,6 +130,56 @@ services:
     volumes:
       - ./keycloak/realm-export.json:/opt/keycloak/data/import/realm-export.json:ro
 
+  # 一次性：把 keycloak/triagedeck-spa-client.patch.json 幂等同步到运行中的 realm。
+  #
+  # 为什么需要：`start-dev --import-realm` 只在 realm 不存在时导入；改了 realm-export.json
+  # 不会更新已有 realm，客户端的回调地址与属性会静默落后（表现为 redirect_uri 400、
+  # 登出报 invalid redirect、PKCE 未强制）。
+  #
+  # 为什么不进默认 up：`up -d --wait` 会把「一次性容器退出(0)」判为启动失败，
+  # 所以用 profile 隔离，由 scripts/sync-keycloak-client.sh 或 deploy-server.sh 显式执行。
+  keycloak-init:
+    image: quay.io/keycloak/keycloak:26.0
+    profiles: ["init"]
+    depends_on:
+      keycloak:
+        condition: service_healthy
+    restart: "no"
+    environment:
+      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?KEYCLOAK_ADMIN_PASSWORD is required, see .env.example}
+      KEYCLOAK_INIT_SERVER: http://keycloak:8080
+      KEYCLOAK_INIT_REALM: triagedeck
+    volumes:
+      - ./keycloak/triagedeck-spa-client.patch.json:/opt/keycloak/data/import/triagedeck-spa-client.patch.json:ro
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        set -uo pipefail
+        kcadm=/opt/keycloak/bin/kcadm.sh
+        patch=/opt/keycloak/data/import/triagedeck-spa-client.patch.json
+        login=0
+        for attempt in $$(seq 1 30); do
+          if $$kcadm config credentials --server "$$KEYCLOAK_INIT_SERVER" \
+               --realm master --user admin --password "$$KEYCLOAK_ADMIN_PASSWORD" >/dev/null 2>&1; then
+            login=1
+            break
+          fi
+          echo "attempt $$attempt: keycloak admin not ready, retry in 5s"
+          sleep 5
+        done
+        if [ "$$login" -ne 1 ]; then
+          echo "cannot authenticate to keycloak admin" >&2
+          exit 1
+        fi
+        client_id=$$($$kcadm get clients -r "$$KEYCLOAK_INIT_REALM" -q clientId=triagedeck-spa \
+          --fields id --format csv --noquotes | tail -n 1)
+        if [ -z "$$client_id" ]; then
+          echo "client triagedeck-spa not found in realm $$KEYCLOAK_INIT_REALM" >&2
+          exit 1
+        fi
+        $$kcadm update "clients/$$client_id" -r "$$KEYCLOAK_INIT_REALM" -f "$$patch"
+        echo "triagedeck-spa client synced"
+
   redis:
     image: redis:7-alpine
     ports:
