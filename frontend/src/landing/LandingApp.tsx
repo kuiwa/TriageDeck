@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useI18n, type MessageKey } from "../shared/i18n";
 import { LanguageSwitcher } from "../shared/components/LanguageSwitcher";
-import { buildAppLoginUrl } from "./appLink";
+import { buildAppLoginUrl, buildGuestLoginUrl, guestLoginAvailable } from "./appLink";
 import { StackDetailDialog } from "./StackDetailDialog";
 import { stackDetailOf } from "./stackDetails";
 
@@ -30,6 +30,8 @@ const STACK: ReadonlyArray<{ label: MessageKey; items: readonly string[] }> = [
 export function LandingApp() {
   const { locale, t } = useI18n();
   const loginUrl = buildAppLoginUrl(locale);
+  const guestUrl = buildGuestLoginUrl(locale);
+  const guestAvailable = guestLoginAvailable();
   const [activeStack, setActiveStack] = useState<string | null>(null);
 
   useEffect(() => {
@@ -70,6 +72,15 @@ export function LandingApp() {
             <a className="landing-button landing-button-primary landing-button-large" href={loginUrl}>
               {t("landing.hero.cta")}
             </a>
+            {guestAvailable && (
+              <a
+                className="landing-button landing-button-large landing-button-guest"
+                href={guestUrl}
+                title={t("landing.hero.guestHint")}
+              >
+                {t("landing.hero.guestCta")}
+              </a>
+            )}
           </div>
           <p className="landing-hint">{t("landing.hero.ctaHint")}</p>
         </section>

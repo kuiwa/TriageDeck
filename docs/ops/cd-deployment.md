@@ -117,7 +117,8 @@ curl -fsS http://127.0.0.1:8080/actuator/health
 - `/opt/triagedeck/keycloak/realm-export.json` 存在；
 - `/opt/triagedeck` 与 `/opt/triagedeck/keycloak/` 必须**对部署用户可写**（目录模式 `2775`，
   属组为部署用户所在组）。CD 每次都要覆盖 `docker-compose.yml`、`compose.server.yml`、
-  `keycloak/triagedeck-spa-client.patch.json` 与 `.env`。
+  `keycloak/triagedeck-spa-client.patch.json`、`keycloak/triagedeck-guest-client.patch.json`
+  与 `.env`。
 
   只有**目录**权限是硬要求：脚本用「同目录临时文件 + `mv`」原子替换，目标文件本身不可写
   （早前由 `ubuntu` 等其他用户创建）也能正常覆盖，不再需要 `sudo chown` 单个文件。
@@ -135,6 +136,11 @@ curl -fsS http://127.0.0.1:8080/actuator/health
   已存在的 Compose / Keycloak 文件必须可读，否则给出 `sudo chmod 644 <file>` 的修复提示；
 - `.env` 中 `POSTGRES_PASSWORD`、`KEYCLOAK_ADMIN_PASSWORD`、`KC_DEMO_*_PASSWORD`、
   `KC_COLLECTOR_SECRET` 均已填写。缺任何一个，Compose 会在解析阶段直接报缺少必填变量。
+  `KC_DEMO_GUEST_PASSWORD` 缺省为 `change-me-guest`：它是**故意公开**的只读演示凭据，
+  经 `/runtime-config.js` 下发给官网「游客登录」；请确认 guest 账号只保留 viewer 角色
+  （`alert:read` / `audit:read` / `audit:read_masked` / `ai:*` / `whoami:read`），
+  不要给它 `alert:clear`、`weather:configure` 或 `audit:export`。需要关闭入口时在 `.env`
+  设 `GUEST_ENABLED=false`。
 - 天气规则：仓库只提供镜像内默认配置，**不由 CD 下发**。`deploy-server.sh` 会创建服务器配置目录
   `/opt/triagedeck/weather/` 并把 `.env` 的 `WEATHER_RULES_HOST_DIR` 指向它；目录里没有
   `weather-alert-rules.json` 时，应用启动会用默认配置生成一份。已有文件一律沿用，不覆盖。
@@ -159,7 +165,8 @@ docker compose -f docker-compose.yml -f compose.server.yml logs --tail=100 kafka
 - `postgres`、`keycloak`、`kafka`、`redis`、`app` 应为 running/healthy；
   `kafka-init` 与 `keycloak-init` 成功退出（`exited 0`）是正常状态，它们不是常驻服务。
 - `keycloak-init` 用 kcadm 把 `keycloak/triagedeck-spa-client.patch.json` 覆盖到 live realm 的
-  `triagedeck-spa`：`start-dev --import-realm` 只在 realm 不存在时导入，改了 `realm-export.json`
+  `triagedeck-spa`，并幂等创建/更新 `triagedeck-guest` 客户端与 `guest` 账号（只授 viewer）：
+  `start-dev --import-realm` 只在 realm 不存在时导入，改了 `realm-export.json`
   并不会更新已有 realm（客户端回调/属性会静默落后）。手工补跑：
   `TD_COMPOSE=server ./scripts/sync-keycloak-client.sh`。
 - 8080 / 8081 默认只绑定 `127.0.0.1`（`TRIAGEDECK_APP_HOST_BIND` / `TRIAGEDECK_KEYCLOAK_HOST_BIND`，

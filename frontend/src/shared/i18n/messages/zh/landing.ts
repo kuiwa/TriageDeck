@@ -13,6 +13,8 @@ export const landing = {
     "严重级别分诊、一键清除、全程审计、AI 辅助问答——一个控制台覆盖从告警涌入到处置留痕的完整链路。",
   "landing.hero.cta": "登录控制台",
   "landing.hero.ctaHint": "将跳转到 app.kevivian.com，使用 Keycloak 账号登录",
+  "landing.hero.guestCta": "游客登录",
+  "landing.hero.guestHint": "以只读访客身份进入控制台：可以查看告警、审计与 AI 问答，不能清除告警或修改任何配置。",
 
   "landing.features.title": "核心能力",
   "landing.features.description": "围绕「分诊 → 处置 → 追溯」设计，每个动作都会留下审计记录。",

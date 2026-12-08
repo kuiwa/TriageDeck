@@ -124,8 +124,10 @@ jobs:
             scripts/deploy-server.sh \
             "$DEPLOY_USER@$DEPLOY_HOST:$remote_dir/"
           # Keycloak 客户端配置由 keycloak-init 幂等同步，必须与 Compose 一起下发。
+          # guest 客户端与 guest 账号同样由 keycloak-init 幂等创建/更新。
           scp -P "$port" "${ssh_options[@]}" \
             keycloak/triagedeck-spa-client.patch.json \
+            keycloak/triagedeck-guest-client.patch.json \
             "$DEPLOY_USER@$DEPLOY_HOST:$remote_dir/keycloak/"
           ssh -p "$port" "${ssh_options[@]}" "$DEPLOY_USER@$DEPLOY_HOST" \
             "bash '$remote_dir/deploy-server.sh' '$IMAGE_TAG' '$remote_dir'"

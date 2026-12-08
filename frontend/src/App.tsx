@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { signinWithLocale, userManager } from "./auth/userManager";
+import { signInAsGuestIfRequested, clearGuestSession } from "./auth/guestLogin";
 import { onAccessTokenChanged, onSilentRenewError } from "./auth/accessToken";
 import {
   KEYCLOAK_ACCOUNT_PASSWORD_URL,
@@ -62,8 +63,13 @@ function initializeAuthentication(): Promise<User | null> {
   authenticationInitialization ??= (async () => {
     if (window.location.pathname === "/callback") {
       await userManager.signinRedirectCallback();
+      clearGuestSession();
       window.history.replaceState({}, "", "/");
     }
+    // 官网「游客登录」：?guest=1 或本会话已是游客时直接做只读登录；
+    // 失败（后端关闭/凭据失效）则退回正常 OIDC 登录，不阻塞入口。
+    const guestUser = await signInAsGuestIfRequested().catch(() => null);
+    if (guestUser) return guestUser;
     const storedUser = await userManager.getUser();
     if (!storedUser || storedUser.expired) {
       await redirectToLogin();

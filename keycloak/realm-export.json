@@ -74,6 +74,20 @@
       "directAccessGrantsEnabled": false,
       "serviceAccountsEnabled": true,
       "fullScopeAllowed": true
+    },
+    {
+      "clientId": "triagedeck-guest",
+      "name": "TriageDeck 游客只读入口",
+      "enabled": true,
+      "publicClient": true,
+      "protocol": "openid-connect",
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": true,
+      "fullScopeAllowed": true,
+      "attributes": {
+        "access.token.lifespan": "300"
+      }
     }
   ],
   "users": [
@@ -110,6 +124,16 @@
       "credentials": [{ "type": "password", "value": "${KC_DEMO_VIEWER_PASSWORD}", "temporary": false }],
       "realmRoles": ["viewer"],
       "clientRoles": { "account": ["view-profile", "manage-account"] }
+    },
+    {
+      "username": "guest",
+      "enabled": true,
+      "email": "guest@triagedeck.local",
+      "firstName": "Guest",
+      "lastName": "Demo",
+      "emailVerified": true,
+      "credentials": [{ "type": "password", "value": "${KC_DEMO_GUEST_PASSWORD}", "temporary": false }],
+      "realmRoles": ["viewer"]
     },
     {
       "username": "service-account-ingest-service",

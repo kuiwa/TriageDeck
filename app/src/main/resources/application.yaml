@@ -54,6 +54,13 @@ management:
 
 app:
   business-zone: Asia/Shanghai
+  # 官网「游客登录」：只读演示账号，凭据经 /runtime-config.js 公开下发。
+  # 关闭或清空密码即隐藏入口；账号只授 viewer 角色，不要给它加写权限。
+  guest:
+    enabled: ${GUEST_ENABLED:true}
+    client-id: ${GUEST_CLIENT_ID:triagedeck-guest}
+    username: ${GUEST_USERNAME:guest}
+    password: ${GUEST_PASSWORD:change-me-guest}
   kafka:
     dlt-suffix: .dlt
     topics:

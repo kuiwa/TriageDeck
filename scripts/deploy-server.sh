@@ -13,6 +13,8 @@ backup_dir="$deploy_dir/.deploy-backup"
 managed_files=(docker-compose.yml compose.server.yml)
 keycloak_client_patch="triagedeck-spa-client.patch.json"
 keycloak_patch_rel="keycloak/$keycloak_client_patch"
+guest_client_patch="triagedeck-guest-client.patch.json"
+guest_patch_rel="keycloak/$guest_client_patch"
 default_compose_files=(-f docker-compose.yml -f compose.server.yml)
 active_compose_files=("${default_compose_files[@]}")
 issuer_expectation=""
@@ -130,6 +132,9 @@ done
 if [[ -f "$deploy_dir/$keycloak_patch_rel" ]]; then
   require_readable_file "$deploy_dir/$keycloak_patch_rel" || exit 1
 fi
+if [[ -f "$deploy_dir/$guest_patch_rel" ]]; then
+  require_readable_file "$deploy_dir/$guest_patch_rel" || exit 1
+fi
 
 tag_count="$(awk '/^TRIAGEDECK_IMAGE_TAG=/{count++} END{print count+0}' "$env_file")"
 if [[ "$tag_count" != "1" ]]; then
@@ -201,6 +206,10 @@ if [[ -f "$keycloak_patch_rel" ]]; then
   mkdir -p -- "$backup_dir/keycloak"
   cp -p -- "$keycloak_patch_rel" "$backup_dir/$keycloak_patch_rel"
 fi
+if [[ -f "$guest_patch_rel" ]]; then
+  mkdir -p -- "$backup_dir/keycloak"
+  cp -p -- "$guest_patch_rel" "$backup_dir/$guest_patch_rel"
+fi
 container_id="$(compose ps -q app)"
 if [[ -z "$container_id" ]]; then
   echo "An existing app container is required so a failed deployment can be rolled back." >&2
@@ -230,6 +239,9 @@ done
 # Keycloak 客户端配置副本：CD 会一并下发；缺失时沿用服务器已有文件（不阻断部署）。
 if [[ -f "$stage_dir/$keycloak_patch_rel" ]]; then
   install_atomic 644 "$stage_dir/$keycloak_patch_rel" "$deploy_dir/$keycloak_patch_rel"
+fi
+if [[ -f "$stage_dir/$guest_patch_rel" ]]; then
+  install_atomic 644 "$stage_dir/$guest_patch_rel" "$deploy_dir/$guest_patch_rel"
 fi
 
 set_image_tag() {
@@ -444,7 +456,8 @@ cleanup_stage() {
     "$stage_dir/docker-compose.yml" \
     "$stage_dir/compose.server.yml" \
     "$stage_dir/deploy-server.sh" \
-    "$stage_dir/$keycloak_patch_rel"
+    "$stage_dir/$keycloak_patch_rel" \
+    "$stage_dir/$guest_patch_rel"
   rmdir -- "$stage_dir/keycloak" 2>/dev/null || true
   rmdir -- "$stage_dir"
 }
@@ -481,6 +494,9 @@ restore_previous_state() {
   done
   if [[ -f "$backup_dir/$keycloak_patch_rel" ]]; then
     install_atomic 644 "$backup_dir/$keycloak_patch_rel" "$deploy_dir/$keycloak_patch_rel"
+  fi
+  if [[ -f "$backup_dir/$guest_patch_rel" ]]; then
+    install_atomic 644 "$backup_dir/$guest_patch_rel" "$deploy_dir/$guest_patch_rel"
   fi
   if ! set_image_tag "$rollback_tag"; then
     return 1
@@ -548,11 +564,12 @@ ensure_app_image || exit 1
 compose up -d --wait --wait-timeout 420 postgres keycloak kafka redis app
 compose run --rm kafka-init
 # 客户端回调/属性以 keycloak/triagedeck-spa-client.patch.json 为准：
-# --import-realm 只在 realm 不存在时导入，已存在的 realm 必须显式同步。
-if [[ -f "$deploy_dir/$keycloak_patch_rel" ]]; then
+# --import-realm 只在 realm 不存在时导入，已存在的 realm 必须显式同步；
+# keycloak-init 同时幂等创建游客只读客户端与 guest 账号。
+if [[ -f "$deploy_dir/$keycloak_patch_rel" || -f "$deploy_dir/$guest_patch_rel" ]]; then
   compose --profile init run --rm --no-deps keycloak-init
 else
-  echo "[keycloak] $keycloak_patch_rel missing; skipping client config sync." >&2
+  echo "[keycloak] client patch files missing; skipping client config sync." >&2
 fi
 wait_for_health
 report_public_status || true

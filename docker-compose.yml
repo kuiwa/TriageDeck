@@ -115,6 +115,9 @@ services:
       KC_DEMO_ADMIN_PASSWORD: ${KC_DEMO_ADMIN_PASSWORD:?KC_DEMO_ADMIN_PASSWORD is required, see .env.example}
       KC_DEMO_OPERATOR_PASSWORD: ${KC_DEMO_OPERATOR_PASSWORD:?KC_DEMO_OPERATOR_PASSWORD is required, see .env.example}
       KC_DEMO_VIEWER_PASSWORD: ${KC_DEMO_VIEWER_PASSWORD:?KC_DEMO_VIEWER_PASSWORD is required, see .env.example}
+      # 游客只读账号（realm 角色 viewer）；密码会经 /runtime-config.js 公开下发给官网，
+      # 只用于隔离的 guest 账号，不要复用真人 viewer 的密码。
+      KC_DEMO_GUEST_PASSWORD: ${KC_DEMO_GUEST_PASSWORD:-change-me-guest}
       KC_COLLECTOR_SECRET: ${KC_COLLECTOR_SECRET:?KC_COLLECTOR_SECRET is required, see .env.example}
     command: ["start-dev", "--import-realm"]
     depends_on:
@@ -149,8 +152,10 @@ services:
       KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?KEYCLOAK_ADMIN_PASSWORD is required, see .env.example}
       KEYCLOAK_INIT_SERVER: http://keycloak:8080
       KEYCLOAK_INIT_REALM: triagedeck
+      KC_DEMO_GUEST_PASSWORD: ${KC_DEMO_GUEST_PASSWORD:-change-me-guest}
     volumes:
       - ./keycloak/triagedeck-spa-client.patch.json:/opt/keycloak/data/import/triagedeck-spa-client.patch.json:ro
+      - ./keycloak/triagedeck-guest-client.patch.json:/opt/keycloak/data/import/triagedeck-guest-client.patch.json:ro
     entrypoint: ["/bin/bash", "-c"]
     command:
       - |
@@ -179,6 +184,37 @@ services:
         fi
         $$kcadm update "clients/$$client_id" -r "$$KEYCLOAK_INIT_REALM" -f "$$patch"
         echo "triagedeck-spa client synced"
+        # 游客只读入口：公开客户端 + 密码模式，已存在的 realm 也要补齐。
+        guest_patch=/opt/keycloak/data/import/triagedeck-guest-client.patch.json
+        guest_id=$$($$kcadm get clients -r "$$KEYCLOAK_INIT_REALM" -q clientId=triagedeck-guest \
+          --fields id --format csv --noquotes | tail -n 1)
+        if [ -z "$$guest_id" ]; then
+          $$kcadm create clients -r "$$KEYCLOAK_INIT_REALM" -f "$$guest_patch"
+          echo "triagedeck-guest client created"
+        else
+          $$kcadm update "clients/$$guest_id" -r "$$KEYCLOAK_INIT_REALM" -f "$$guest_patch"
+          echo "triagedeck-guest client synced"
+        fi
+        # guest 用户：只授 viewer 角色；密码由部署环境决定，永远不要给它加写权限。
+        guest_uid=$$($$kcadm get users -r "$$KEYCLOAK_INIT_REALM" -q username=guest \
+          --fields id --format csv --noquotes | tail -n 1)
+        if [ -z "$$guest_uid" ]; then
+          $$kcadm create users -r "$$KEYCLOAK_INIT_REALM" \
+            -s username=guest -s enabled=true -s email=guest@triagedeck.local \
+            -s firstName=Guest -s lastName=Demo -s emailVerified=true
+          guest_uid=$$($$kcadm get users -r "$$KEYCLOAK_INIT_REALM" -q username=guest \
+            --fields id --format csv --noquotes | tail -n 1)
+          echo "guest user created"
+        fi
+        if [ -n "$$guest_uid" ] && [ -n "$${KC_DEMO_GUEST_PASSWORD:-}" ]; then
+          $$kcadm set-password -r "$$KEYCLOAK_INIT_REALM" --userid "$$guest_uid" \
+            --new-password "$$KC_DEMO_GUEST_PASSWORD" --temporary=false
+          $$kcadm add-roles -r "$$KEYCLOAK_INIT_REALM" --uusername guest --rolename viewer \
+            >/dev/null 2>&1 || true
+          echo "guest user password synced (role viewer)"
+        else
+          echo "guest user password not configured; guest login stays unavailable" >&2
+        fi
 
   redis:
     image: redis:7-alpine
@@ -223,6 +259,12 @@ services:
       WEATHER_ENABLED: ${WEATHER_ENABLED:-false}
       WEATHER_RULES_FILE: file:/etc/triagedeck/weather/weather-alert-rules.json
       WEATHER_REGISTRY_FILE: file:/etc/triagedeck/weather/weather-registry.json
+      # 官网「游客登录」：默认开启，账号 guest 只读（viewer 角色）。
+      # 密码会经 /runtime-config.js 公开下发，属于演示凭据，不是秘密。
+      GUEST_ENABLED: ${GUEST_ENABLED:-true}
+      GUEST_CLIENT_ID: ${GUEST_CLIENT_ID:-triagedeck-guest}
+      GUEST_USERNAME: ${GUEST_USERNAME:-guest}
+      GUEST_PASSWORD: ${KC_DEMO_GUEST_PASSWORD:-change-me-guest}
     ports:
       - "0.0.0.0:8080:8080"
     volumes:

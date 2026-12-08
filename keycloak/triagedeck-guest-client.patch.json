@@ -1,0 +1,14 @@
+{
+  "clientId": "triagedeck-guest",
+  "name": "TriageDeck 游客只读入口",
+  "enabled": true,
+  "publicClient": true,
+  "protocol": "openid-connect",
+  "standardFlowEnabled": false,
+  "implicitFlowEnabled": false,
+  "directAccessGrantsEnabled": true,
+  "fullScopeAllowed": true,
+  "attributes": {
+    "access.token.lifespan": "300"
+  }
+}
