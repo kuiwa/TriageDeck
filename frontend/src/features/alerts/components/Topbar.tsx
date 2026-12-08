@@ -6,6 +6,7 @@ import {
   KEYCLOAK_ACCOUNT_PROFILE_URL,
   KEYCLOAK_ADMIN_CONSOLE_URL,
 } from "../../../auth/keycloakUrls";
+import { buildHomeUrl } from "../../../shared/homeLink";
 import { useI18n } from "../../../shared/i18n";
 import { LanguageSwitcher } from "../../../shared/components/LanguageSwitcher";
 
@@ -26,6 +27,9 @@ export function Topbar({ whoami }: TopbarProps) {
         </div>
       </div>
       <div className="account-actions">
+        <a className="button button-secondary" href={buildHomeUrl()}>
+          {t("common.action.home")}
+        </a>
         <LanguageSwitcher />
         <span className="account-chip">
           <strong>{whoami?.username || t("console.account.fallbackUser")}</strong>

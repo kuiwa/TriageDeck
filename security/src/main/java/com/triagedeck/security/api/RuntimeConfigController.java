@@ -18,6 +18,10 @@ import org.springframework.web.bind.annotation.RestController;
  * <p>
  * 游客凭据（{@code guest}）同样经此公开下发：它是只读演示账号（realm 角色 {@code viewer}），
  * 与真人账号隔离，密码由部署环境决定。未启用或未配置密码时不下发该字段，官网按钮随之隐藏。
+ * <p>
+ * 官网地址（{@code homeUrl}）由 {@code APP_HOME_URL} 决定：控制台与官网不同源，
+ * 由部署环境下发才能让同一个镜像既在本地栈回落到同源 {@code /landing/index.html}，
+ * 又在线上指向根域。为空时不下发，前端自行回退。
  */
 @RestController
 public class RuntimeConfigController {
@@ -27,24 +31,30 @@ public class RuntimeConfigController {
     private final String guestClientId;
     private final String guestUsername;
     private final String guestPassword;
+    private final String homeUrl;
 
     public RuntimeConfigController(
             @Value("${spring.security.oauth2.resourceserver.jwt.issuer-uri}") String keycloakIssuerUri,
             @Value("${app.guest.enabled:true}") boolean guestEnabled,
             @Value("${app.guest.client-id:triagedeck-guest}") String guestClientId,
             @Value("${app.guest.username:guest}") String guestUsername,
-            @Value("${app.guest.password:}") String guestPassword) {
+            @Value("${app.guest.password:}") String guestPassword,
+            @Value("${app.home-url:}") String homeUrl) {
         this.keycloakIssuerUri = stripTrailingSlash(keycloakIssuerUri);
         this.guestEnabled = guestEnabled;
         this.guestClientId = guestClientId;
         this.guestUsername = guestUsername;
         this.guestPassword = guestPassword == null ? "" : guestPassword;
+        this.homeUrl = homeUrl == null ? "" : stripTrailingSlash(homeUrl.strip());
     }
 
     @GetMapping(value = "/runtime-config.js", produces = "application/javascript;charset=UTF-8")
     public ResponseEntity<String> runtimeConfig() {
         StringBuilder body = new StringBuilder("window.__TD_CONFIG__ = ")
                 .append("{\"keycloakUrl\":").append(quote(keycloakUrl()));
+        if (!homeUrl.isEmpty()) {
+            body.append(",\"homeUrl\":").append(quote(homeUrl));
+        }
         if (guestAvailable()) {
             body.append(",\"guest\":{")
                     .append("\"clientId\":").append(quote(guestClientId)).append(',')

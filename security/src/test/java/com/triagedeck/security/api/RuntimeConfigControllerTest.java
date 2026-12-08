@@ -12,8 +12,12 @@ class RuntimeConfigControllerTest {
     private static final String ISSUER = "https://app.kevivian.com/realms/triagedeck";
 
     private static String body(boolean enabled, String password) {
+        return body(enabled, password, "");
+    }
+
+    private static String body(boolean enabled, String password, String homeUrl) {
         return new RuntimeConfigController(ISSUER, enabled,
-                "triagedeck-guest", "guest", password)
+                "triagedeck-guest", "guest", password, homeUrl)
                 .runtimeConfig().getBody();
     }
 
@@ -42,5 +46,17 @@ class RuntimeConfigControllerTest {
     void should_escape_quotes_in_guest_password() {
         String body = body(true, "pa\"ss\\word");
         assertThat(body).contains("\"password\":\"pa\\\"ss\\\\word\"");
+    }
+
+    @Test
+    void should_expose_home_url_when_configured() {
+        String body = body(true, "change-me-guest", "https://kevivian.com/");
+        assertThat(body).contains("\"homeUrl\":\"https://kevivian.com\"");
+    }
+
+    @Test
+    void should_omit_home_url_when_blank() {
+        assertThat(body(true, "change-me-guest")).doesNotContain("\"homeUrl\"");
+        assertThat(body(true, "change-me-guest", "   ")).doesNotContain("\"homeUrl\"");
     }
 }
