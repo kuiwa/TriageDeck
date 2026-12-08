@@ -22,7 +22,7 @@ public class PermissionWebConfig implements WebMvcConfigurer {
         // /runtime-config.js：登录前浏览器必须能读到，且它只是公开的 Keycloak 地址，不含敏感信息。
         registry.addInterceptor(permissionInterceptor)
                 .excludePathPatterns(
-                        "/", "/index.html", "/assets/**", "/favicon.ico", "/callback", "/error",
+                        "/", "/index.html", "/assets/**", "/favicon.ico", "/favicon.svg", "/callback", "/error",
                         "/landing/**", "/runtime-config.js",
                         "/actuator/metrics", "/actuator/metrics/**");
     }

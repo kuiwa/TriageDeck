@@ -56,6 +56,11 @@ class StaticAssetsSecurityTest {
     }
 
     @Test
+    void should_serve_favicon_anonymously() throws Exception {
+        mockMvc.perform(get("/favicon.svg")).andExpect(status().isOk());
+    }
+
+    @Test
     void should_still_require_authentication_for_api() throws Exception {
         mockMvc.perform(get("/api/alerts")).andExpect(status().isUnauthorized());
     }
@@ -107,7 +112,7 @@ class StaticAssetsSecurityTest {
     @RestController
     static class StaticEndpoints {
 
-        @GetMapping({"/index.html", "/landing/index.html"})
+        @GetMapping({"/index.html", "/landing/index.html", "/favicon.svg"})
         String page() {
             return "<!doctype html>";
         }

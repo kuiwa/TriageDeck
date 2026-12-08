@@ -56,7 +56,8 @@ nginx（宿主机）
 nginx（宿主机）
   ├─ /                     → 127.0.0.1:8080/landing/index.html
   ├─ /assets/              → 127.0.0.1:8080（Vite 产物，与控制台共用）
-  ├─ /favicon.ico          → 127.0.0.1:8080
+  ├─ /runtime-config.js    → 127.0.0.1:8080（官网读游客凭据，缺了按钮就消失）
+  ├─ /favicon.svg          → 127.0.0.1:8080（/favicon.ico 301 到这里）
   └─ 其它路径               → 404（白名单，避免把 /api、/realms 暴露到根域）
 
 www.kevivian.com           → 301 https://kevivian.com
@@ -206,6 +207,8 @@ curl -sSk  --resolve $LANDING:443:127.0.0.1 https://$LANDING/ | grep -o 'assets/
 |---|---|
 | `https://kevivian.com/` | `200`，HTML 含 `<title>TriageDeck` 与 `/assets/landing-*.js` |
 | 首页引用的 `/assets/...` | `200`，`content-type: application/javascript` / `text/css` |
+| `https://kevivian.com/runtime-config.js` | `200`，`window.__TD_CONFIG__ = {"keycloakUrl":...`；**缺这条官网不显示游客按钮** |
+| `https://kevivian.com/favicon.svg` | `200`，`image/svg+xml` |
 | `https://www.kevivian.com/` | `301 https://kevivian.com/` |
 | `http://kevivian.com/` | `301 https://kevivian.com/` |
 | `https://kevivian.com/api/whoami` | `404`（根域白名单，不代理 API） |
@@ -227,6 +230,7 @@ curl -sSk  --resolve $LANDING:443:127.0.0.1 https://$LANDING/ | grep -o 'assets/
 | 证书申请失败 | 域名未解析到本机、安全组未放行 80、或 `/.well-known/acme-challenge/` 未指到 `/var/www/certbot` |
 | 根域 502 / 连接被重置 | 先确认 `dig +short kevivian.com` 有 A 记录，并且 Cloudflare 上是灰云（仅 DNS）；橙云会改写 TLS 终止位置 |
 | 官网白屏且 `/assets/*.js` 404 | 新镜像没上线：首页与资源都在 app jar 里，CD 必须重建 app（`docker compose -f compose.server.yml up -d app`） |
+| 官网没有「游客登录」按钮，控制台报 `/runtime-config.js` 404 | 根域 nginx 白名单漏了该路径（2026-12-08 线上故障）。仓库已补 `location = /runtime-config.js`，服务器执行 `cd /opt/triagedeck && sudo ./scripts/install-reverse-proxy.sh` 重装 site 即恢复；可用 `curl -s https://kevivian.com/runtime-config.js` 自检 |
 | 续期 | certbot 默认 systemd timer；`sudo certbot renew --dry-run` 自检，reload 由 `--deploy-hook` 或 timer 处理 |
 | `http://IP/` 不跳转 | `default_server` 站点没装：`sudo ./scripts/install-reverse-proxy.sh --ip-entry` |
 | `https://kevivian.com` 报 `ERR_CERT_COMMON_NAME_INVALID` | 官网 443 站点或证书缺失：脚本装 `triagedeck-landing` 并申请 `kevivian.com`+`www` 证书（见 §4） |
@@ -284,3 +288,4 @@ CD 的健康检查走 `127.0.0.1:8080`，收紧后仍然通过。
 |---|---|
 | 2026-12-03 | 新建。服务器已落地 nginx + Let's Encrypt，`KEYCLOAK_PUBLIC_URL` 切到 `https://app.kevivian.com`，登录链路实测通过 |
 | 2026-12-07 | 增加官网首页入口：根域 `kevivian.com` 反代到 app 的 `/landing/index.html` + `/assets/`（同一镜像，Vite 第二入口），`www` 301；新增 `triagedeck-landing.conf`，安装脚本支持 `--landing-domain` / `--no-landing` 与含 www SAN 的证书 |
+| 2026-12-08 | 修复官网游客按钮不显示：根域白名单补 `location = /runtime-config.js`（此前落到 404，`window.__TD_CONFIG__` 为空）；新增 `/favicon.svg`，`/favicon.ico` 301 到它 |
