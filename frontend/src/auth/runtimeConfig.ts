@@ -6,6 +6,8 @@ export interface GuestCredentials {
 
 interface RuntimeConfig {
   keycloakUrl?: string;
+  /** 官网首页地址（`APP_HOME_URL`）；为空时控制台回落到同源 `/landing/index.html`。 */
+  homeUrl?: string;
   guest?: GuestCredentials;
 }
 

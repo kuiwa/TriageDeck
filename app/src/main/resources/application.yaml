@@ -54,6 +54,10 @@ management:
 
 app:
   business-zone: Asia/Shanghai
+  # 官网首页地址，经 /runtime-config.js 下发给控制台的「返回首页」按钮。
+  # 留空时前端回退到同源 /landing/index.html（本地栈、IP 直连都可用）；
+  # 服务器默认由 compose.server.yml 注入 https://kevivian.com。
+  home-url: ${APP_HOME_URL:}
   # 官网「游客登录」：只读演示账号，凭据经 /runtime-config.js 公开下发。
   # 关闭或清空密码即隐藏入口；账号只授 viewer 角色，不要给它加写权限。
   guest:

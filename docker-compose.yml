@@ -265,6 +265,9 @@ services:
       GUEST_CLIENT_ID: ${GUEST_CLIENT_ID:-triagedeck-guest}
       GUEST_USERNAME: ${GUEST_USERNAME:-guest}
       GUEST_PASSWORD: ${KC_DEMO_GUEST_PASSWORD:-change-me-guest}
+      # 控制台「返回首页」目标。默认留空：本地栈与 IP 直连都回落到同源 /landing/index.html，
+      # 不会跳到线上；服务器由 compose.server.yml 注入根域。
+      APP_HOME_URL: ${APP_HOME_URL:-}
     ports:
       - "0.0.0.0:8080:8080"
     volumes:

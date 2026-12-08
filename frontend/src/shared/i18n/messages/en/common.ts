@@ -6,6 +6,7 @@ export const common: { [K in CommonKey]: string } = {
   "common.action.login": "Sign in",
   "common.action.enter": "Open console",
   "common.action.back": "Back",
+  "common.action.home": "Back to home",
   "common.action.cancel": "Cancel",
   "common.action.save": "Save",
   "common.action.saving": "Saving…",

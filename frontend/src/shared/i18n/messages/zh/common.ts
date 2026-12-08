@@ -3,6 +3,7 @@ export const common = {
   "common.action.login": "登录",
   "common.action.enter": "进入控制台",
   "common.action.back": "返回",
+  "common.action.home": "返回首页",
   "common.action.cancel": "取消",
   "common.action.save": "保存",
   "common.action.saving": "保存中…",
