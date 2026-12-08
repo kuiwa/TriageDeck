@@ -8,7 +8,9 @@
 >   `www.kevivian.com` 301 到根域，根域只暴露公开页面白名单。
 >
 > Compose 里的 `KEYCLOAK_PUBLIC_URL` 必须等于 `https://app.kevivian.com`。
-> 更新时间：2026-12-07。
+> `kevivian.com` 备案已通过（2026-12-08），官网与控制台都用域名访问；
+> 用 IP 访问会被 301 到 `https://app.kevivian.com`，见 §2.1 与 ADR-0024。
+> 更新时间：2026-12-08。
 
 ## 1. 为什么需要这一层
 
@@ -60,6 +62,21 @@ nginx（宿主机）
 www.kevivian.com           → 301 https://kevivian.com
 ```
 
+### 2.1 IP 入口只做跳转
+
+`deploy/nginx/triagedeck-ip.conf` 是 `listen 80 default_server` 的兜底站点：只服务「Host 不匹配任何
+已配置域名」的请求（即用 IP 访问，含旧书签），全部 301 到控制台域名：
+
+```text
+http://<服务器IP>/            → 301 https://app.kevivian.com/
+http://<服务器IP>/realms/...  → 301 https://app.kevivian.com/realms/...
+```
+
+IP 上不再终止 OIDC（口令明文过公网），也不再有「IP issuer 与域名 issuer 分叉」的问题。
+配合 `compose.server.yml` 的默认绑定 `TRIAGEDECK_APP_HOST_BIND=127.0.0.1` /
+`TRIAGEDECK_KEYCLOAK_HOST_BIND=127.0.0.1`，8080 / 8081 只允许本机 nginx 反代，不再暴露公网。
+决策与回退路径见 [ADR-0024](../adr/0024-domain-first-entry.md)。
+
 首页是构建期产出的纯静态页（React 第二入口），登录前的 `/landing/**` 与 `/assets/**`
 由 `SecurityConfig` 匿名放行；点击 Login 跳到 `https://app.kevivian.com/`（默认中文，
 不带查询参数；英文暂带 `?lang=en`），由控制台现有的 OIDC 流程接管，认证链路不变。
@@ -73,8 +90,9 @@ Keycloak 用 `KC_PROXY_HEADERS=xforwarded` 读取 `X-Forwarded-Proto/Host`，
 |---|---|
 | [`deploy/nginx/triagedeck.conf`](../deploy/nginx/triagedeck.conf) | `/etc/nginx/sites-available/triagedeck` → `sites-enabled/` |
 | [`deploy/nginx/triagedeck-landing.conf`](../deploy/nginx/triagedeck-landing.conf) | `/etc/nginx/sites-available/triagedeck-landing` → `sites-enabled/` |
+| [`deploy/nginx/triagedeck-ip.conf`](../deploy/nginx/triagedeck-ip.conf) | `/etc/nginx/sites-available/triagedeck-ip` → `sites-enabled/`（80 default_server，301 到控制台域名） |
 | [`deploy/nginx/triagedeck-proxy.conf`](../deploy/nginx/triagedeck-proxy.conf) | `/etc/nginx/snippets/triagedeck-proxy.conf` |
-| [`scripts/install-reverse-proxy.sh`](../scripts/install-reverse-proxy.sh) | 安装脚本（幂等）；`--landing-domain` / `--no-landing` 控制官网 site |
+| [`scripts/install-reverse-proxy.sh`](../scripts/install-reverse-proxy.sh) | 安装脚本（幂等）；`--landing-domain` / `--no-landing` 控制官网 site，`--ip-entry` / `--no-ip-entry` 控制 IP 跳转站点 |
 
 ## 4. 首次部署顺序
 
@@ -85,8 +103,8 @@ Keycloak 用 `KC_PROXY_HEADERS=xforwarded` 读取 `X-Forwarded-Proto/Host`，
 - 腾讯云安全组放行 **80/TCP、443/TCP**；
 - 仓库已 checkout 到 `/opt/triagedeck`。
 
-> 现状提醒：`kevivian.com`（裸域）目前**没有 A 记录**，`www` 与 `app` 已指向 `1.15.146.245`。
-> 裸域记录需要人工在 Cloudflare 添加，否则证书申请与访问都会失败。
+> 现状（2026-12-08）：`kevivian.com`、`www.kevivian.com`、`app.kevivian.com` 都已解析到
+> `1.15.146.245`，备案已通过；官网证书（SAN 含 www）由脚本自动申请。
 
 ```bash
 cd /opt/triagedeck
@@ -210,10 +228,14 @@ curl -sSk  --resolve $LANDING:443:127.0.0.1 https://$LANDING/ | grep -o 'assets/
 | 根域 502 / 连接被重置 | 先确认 `dig +short kevivian.com` 有 A 记录，并且 Cloudflare 上是灰云（仅 DNS）；橙云会改写 TLS 终止位置 |
 | 官网白屏且 `/assets/*.js` 404 | 新镜像没上线：首页与资源都在 app jar 里，CD 必须重建 app（`docker compose -f compose.server.yml up -d app`） |
 | 续期 | certbot 默认 systemd timer；`sudo certbot renew --dry-run` 自检，reload 由 `--deploy-hook` 或 timer 处理 |
-| 想临时回到 IP 直连 | 栈本身监听 `0.0.0.0:8080/8081`；浏览器用 `http://1.15.146.245:8080`（登录会跳 `http://1.15.146.245:8081`，需 `.env` 把 `KEYCLOAK_PUBLIC_URL` 改回 IP 并重建）。仅作应急，口令明文传输。 |
-| 打开根域看到「备案」提示页 / HTTPS 直接 reset | **未备案拦截**，见 §6.1；与 nginx 配置无关 |
+| `http://IP/` 不跳转 | `default_server` 站点没装：`sudo ./scripts/install-reverse-proxy.sh --ip-entry` |
+| `https://kevivian.com` 报 `ERR_CERT_COMMON_NAME_INVALID` | 官网 443 站点或证书缺失：脚本装 `triagedeck-landing` 并申请 `kevivian.com`+`www` 证书（见 §4） |
+| 想临时回到 IP 直连 | 需要同时改三处（仅应急，口令明文）：`.env` 把 `KEYCLOAK_PUBLIC_URL` 改回 IP origin、`TRIAGEDECK_APP_HOST_BIND`/`TRIAGEDECK_KEYCLOAK_HOST_BIND` 改回 `0.0.0.0`、重建 keycloak 与 app；ip 站点改为反代（参考 ADR-0023）。 |
+| 打开根域看到「备案」提示页 / HTTPS 直接 reset | 曾因未备案被拦截，见 §6.1；备案通过后应已解除，若仍复现按该节排查接入层 |
 
 ### 6.1 未备案拦截（`kevivian.com` 被 302 到 dnspod webblock）
+
+> 2026-12-08 更新：备案已通过，本节保留作历史排障参考与「域名再被拦」时的判定依据。
 
 症状（2026-12-07 实测）：
 

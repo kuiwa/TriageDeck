@@ -17,8 +17,8 @@
 #   KEYCLOAK_PUBLIC_URL          必填，浏览器地址栏里的 origin，例如 https://app.kevivian.com
 #                                （与 nginx server_name 一致，见 docs/ops/reverse-proxy.md）
 #   TRIAGEDECK_IMAGE_REPOSITORY  可选，默认 ghcr.dockerproxy.net/kuiwa/triagedeck
-#   TRIAGEDECK_APP_HOST_BIND     可选，默认 0.0.0.0
-#   TRIAGEDECK_KEYCLOAK_HOST_BIND 可选，默认 0.0.0.0
+#   TRIAGEDECK_APP_HOST_BIND     可选，默认 127.0.0.1（只给本机 nginx，见 ADR-0024）
+#   TRIAGEDECK_KEYCLOAK_HOST_BIND 可选，默认 127.0.0.1
 #   KEYCLOAK_HOST_PORT           可选，默认 8081
 #   CASBIN_POLICY_HOST_DIR       可选，策略目录；启用外置策略时需含 model.conf / policy.csv
 #   CASBIN_POLICY_DIR            可选，容器内策略目录；启用时设为 /etc/triagedeck/casbin
@@ -36,14 +36,14 @@ services:
     build: !reset null
     restart: unless-stopped
     ports: !override
-      - "${TRIAGEDECK_APP_HOST_BIND:-0.0.0.0}:8080:8080"
+      - "${TRIAGEDECK_APP_HOST_BIND:-127.0.0.1}:8080:8080"
     environment:
       KEYCLOAK_ISSUER_URI: ${KEYCLOAK_PUBLIC_URL:?set KEYCLOAK_PUBLIC_URL in /opt/triagedeck/.env}/realms/triagedeck
 
   keycloak:
     restart: unless-stopped
     ports: !override
-      - "${TRIAGEDECK_KEYCLOAK_HOST_BIND:-0.0.0.0}:${KEYCLOAK_HOST_PORT:-8081}:8080"
+      - "${TRIAGEDECK_KEYCLOAK_HOST_BIND:-127.0.0.1}:${KEYCLOAK_HOST_PORT:-8081}:8080"
     environment:
       KC_HOSTNAME: ${KEYCLOAK_PUBLIC_URL:?set KEYCLOAK_PUBLIC_URL in /opt/triagedeck/.env}
 

@@ -10,31 +10,11 @@ import { DEFAULT_LOCALE, LOCALE_QUERY_PARAM, type Locale } from "../shared/i18n"
 
 const PRODUCTION_APP_URL = "https://app.kevivian.com";
 
-/** 当前是否为通过服务器 IP 直连访问（非 localhost、非生产域名）。 */
-function isIpDirectOrigin(origin: string): boolean {
-  try {
-    const url = new URL(origin);
-    const host = url.hostname;
-    if (host === "localhost" || host === "127.0.0.1" || host === "::1") return false;
-    if (origin === PRODUCTION_APP_URL) return false;
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 function resolveAppOrigin(): string {
   const configured = import.meta.env.VITE_APP_URL;
   if (configured) return configured.replace(/\/+$/, "");
+  // 本地开发时落地页与 app 是同一个 Vite dev server，必须跳到同源根路径。
   if (import.meta.env.DEV) return window.location.origin;
-  // 用户通过服务器 IP 直连落地页时，登录入口使用当前 origin 的端口 80，
-  // 经由服务器 nginx 代理 /realms/ → keycloak:8081，避免直接打 app:8080
-  //（app 不代理 /realms/，会返回 401）以及避免跳转到未备案域名被 SNI 拦截。
-  if (isIpDirectOrigin(window.location.origin)) {
-    const url = new URL(window.location.origin);
-    url.port = "80";
-    return url.toString();
-  }
   return PRODUCTION_APP_URL;
 }
 

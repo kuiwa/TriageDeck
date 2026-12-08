@@ -153,6 +153,7 @@ docker compose up -d postgres keycloak            # 本地开发只起依赖（K
 ./scripts/create-kafka-topics.sh                  # 本机 Kafka 显式建 4 个 topic（幂等）
 docker compose up -d --build                      # 全栈（Kafka 对外监听 localhost:19092，与 brew 的 9092 并存）
 docker compose ps                                 # 看健康状态
+./scripts/git-push.sh                             # 推送（HTTPS 偶发超时，自动指数退避重试）
 docker compose exec postgres psql -U triagedeck   # 本机没装 psql 时用这个
 curl -s localhost:8080/actuator/health            # 应返回 {"status":"UP"}
 cd frontend && npm run dev                        # 前端（代理 /api → 8080）

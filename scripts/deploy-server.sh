@@ -11,6 +11,8 @@ rollback_tag="rollback"
 deployment_started=0
 backup_dir="$deploy_dir/.deploy-backup"
 managed_files=(docker-compose.yml compose.server.yml)
+keycloak_client_patch="triagedeck-spa-client.patch.json"
+keycloak_patch_rel="keycloak/$keycloak_client_patch"
 default_compose_files=(-f docker-compose.yml -f compose.server.yml)
 active_compose_files=("${default_compose_files[@]}")
 issuer_expectation=""
@@ -107,6 +109,10 @@ for file in "${managed_files[@]}"; do
     cp -p -- "$file" "$backup_dir/$file"
   fi
 done
+if [[ -f "$keycloak_patch_rel" ]]; then
+  mkdir -p -- "$backup_dir/keycloak"
+  cp -p -- "$keycloak_patch_rel" "$backup_dir/$keycloak_patch_rel"
+fi
 container_id="$(compose ps -q app)"
 if [[ -z "$container_id" ]]; then
   echo "An existing app container is required so a failed deployment can be rolled back." >&2
@@ -133,6 +139,11 @@ for file in "${managed_files[@]}"; do
   fi
   install -m 644 "$stage_dir/$file" "$deploy_dir/$file"
 done
+# Keycloak 客户端配置副本：CD 会一并下发；缺失时沿用服务器已有文件（不阻断部署）。
+if [[ -f "$stage_dir/$keycloak_patch_rel" ]]; then
+  mkdir -p -- "$deploy_dir/keycloak"
+  install -m 644 "$stage_dir/$keycloak_patch_rel" "$deploy_dir/$keycloak_patch_rel"
+fi
 
 set_image_tag() {
   local tag="$1"
@@ -322,10 +333,10 @@ report_public_status() {
     echo "[public] WARN: https://app.kevivian.com/actuator/health is unreachable from this host." >&2
   fi
   if body="$(curl -fsS --connect-timeout 5 --max-time 15 \
-      https://auth.kevivian.com/realms/triagedeck/.well-known/openid-configuration)"; then
+      https://app.kevivian.com/realms/triagedeck/.well-known/openid-configuration)"; then
     echo "[public] OIDC discovery reachable."
   else
-    echo "[public] WARN: https://auth.kevivian.com OIDC discovery is unreachable from this host." >&2
+    echo "[public] WARN: https://app.kevivian.com OIDC discovery is unreachable from this host." >&2
   fi
 }
 
@@ -345,7 +356,9 @@ cleanup_stage() {
   rm -f -- \
     "$stage_dir/docker-compose.yml" \
     "$stage_dir/compose.server.yml" \
-    "$stage_dir/deploy-server.sh"
+    "$stage_dir/deploy-server.sh" \
+    "$stage_dir/$keycloak_patch_rel"
+  rmdir -- "$stage_dir/keycloak" 2>/dev/null || true
   rmdir -- "$stage_dir"
 }
 
@@ -379,6 +392,9 @@ restore_previous_state() {
       install -m 644 -- "$backup_dir/$file" "$deploy_dir/$file"
     fi
   done
+  if [[ -f "$backup_dir/$keycloak_patch_rel" ]]; then
+    install -m 644 -- "$backup_dir/$keycloak_patch_rel" "$deploy_dir/$keycloak_patch_rel"
+  fi
   if ! set_image_tag "$rollback_tag"; then
     return 1
   fi
@@ -396,6 +412,9 @@ restore_previous_state() {
   if ! compose up -d --wait --wait-timeout 420 postgres keycloak kafka redis app; then
     echo "The previous containers could not be restored." >&2
     return 1
+  fi
+  if [[ -f "$deploy_dir/$keycloak_patch_rel" ]]; then
+    compose --profile init run --rm --no-deps keycloak-init || true
   fi
   if ! wait_for_health; then
     echo "The previous deployment was restored, but health checks still fail." >&2
@@ -441,6 +460,13 @@ fi
 ensure_app_image || exit 1
 compose up -d --wait --wait-timeout 420 postgres keycloak kafka redis app
 compose run --rm kafka-init
+# 客户端回调/属性以 keycloak/triagedeck-spa-client.patch.json 为准：
+# --import-realm 只在 realm 不存在时导入，已存在的 realm 必须显式同步。
+if [[ -f "$deploy_dir/$keycloak_patch_rel" ]]; then
+  compose --profile init run --rm --no-deps keycloak-init
+else
+  echo "[keycloak] $keycloak_patch_rel missing; skipping client config sync." >&2
+fi
 wait_for_health
 report_public_status || true
 
