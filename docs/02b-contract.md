@@ -646,7 +646,7 @@
 
 规则文件遵循 ADR-0020：仓库内 `classpath:weather-alert-rules.json` 是随镜像发布的默认配置；服务器使用 `/opt/triagedeck/weather/weather-alert-rules.json`（容器内 `/etc/triagedeck/weather/weather-alert-rules.json`）。该文件缺失、为空、是目录或不可读时，应用使用内置默认值并尽力写回一份；文件存在但内容非法（顶层非对象、未知指标、级别非法、门限不单调）时启动失败。
 
-天气日报告警每个城市、每个 `Asia/Shanghai` 自然日一条，`eventCode=WEATHER_DAILY_<yyyyMMdd>`。每次有效观测更新其级别和最新 payload，级别跟随最新观测可升可降；payload 至少含 `weatherDate`、`temperatureC`、`precipitation`、`precipitationUnit`、`severityThresholds`。每日零点经 SYSTEM 清除前一日仍活动的天气日报告警。
+天气日报告警每个城市、每个 `Asia/Shanghai` 自然日一条，`eventCode=WEATHER_DAILY_<yyyyMMdd>`。每次有效观测更新其级别和最新 payload，级别跟随最新观测可升可降；payload 至少含 `weatherDate`、`observedAt`、`collectedAt`、`temperatureC`、`precipitation`、`precipitationUnit`、`severityThresholds`。其中 `observedAt` 是供应商声明的观测时间，`collectedAt` 是本系统实际采集时间；告警事件时间（`occurredAt`、`first_seen_at`、`last_seen_at`）使用 `collectedAt`。每日零点经 SYSTEM 清除前一日仍活动的天气日报告警。
 
 ## 4. 错误码
 
@@ -811,6 +811,7 @@ p, admin,    weather, configure
 - `collectionId`：唯一采集轮次标识，用于逻辑幂等（同一 collectionId 重复发布不重复写入）；
 - `collectedAt`：采集/发布时间（UTC）；
 - `observedAt`：供应商声明的观测时间（UTC）；
+- 天气日报告警的事件时间（`occurredAt`）使用 `collectedAt`；`observedAt` 保留在告警 payload 中用于溯源，避免供应商时间粒度粗于采集周期时出现重复时间点；
 - `payload`：有界 JSON 对象，仅保留规则与排查需要的字段，序列化后 ≤ 64KB；
 - 非法消息进入 `weather.observation.dlt`。
 

@@ -34,8 +34,9 @@ ADR-0017 增加了天气城市注册与手动采集 API，但没有前端展示�
 
 - 以 `source=OPEN_METEO`、`type=WEATHER`、城市 `resourceId` 和 `eventCode=WEATHER_DAILY_<yyyyMMdd>` 构成每日稳定告警身份；日期从观测时间转换到 `Asia/Shanghai` 后得到。
 - 每个城市当天第一次成功观测即创建/更新一条告警；未触发更高等级时为 `INFO`。每次后续有效观测仍写入事件证据和最新 payload。
+- 天气日报的事件时间（`occurredAt`，以及 `alerts_active.first_seen_at` / `last_seen_at`）取本系统实际采集时间 `collectedAt`，不使用供应商观测时间 `observedAt`。Open-Meteo 的 `current.time` 为 15 分钟粒度，而采集周期可能更短，把 `observedAt` 当作事件时间会让多次采集在详情页出现完全相同的时间点。`observedAt` 保留在 payload 中用于溯源。
 - 活动告警等级跟随当天最新观测，可升级也可降级。为不改变其他来源“只升不降”的 upsert 语义，天气消费后使用限定在天气日报记录上的更新操作设置当前 severity。
-- payload 保存业务日期、温度、降水值、单位及用于本次判断的门限，供详情页解释级别。
+- payload 保存业务日期、供应商观测时间、实际采集时间、温度、降水值、单位及用于本次判断的门限，供详情页解释级别。
 
 ### 3. 次日零点系统清除
 

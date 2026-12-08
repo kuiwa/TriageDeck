@@ -99,6 +99,8 @@ export const alerts: { [K in AlertsKey]: string } = {
   "alerts.detail.weather.unavailable": "Latest weather observation is unavailable.",
   "alerts.detail.weather.city": "City",
   "alerts.detail.weather.businessDate": "Business date (Asia/Shanghai)",
+  "alerts.detail.weather.observedAt": "Provider observation time",
+  "alerts.detail.weather.collectedAt": "Actual collection time",
   "alerts.detail.weather.temperature": "Latest temperature",
   "alerts.detail.weather.precipitation": "Current precipitation",
   "alerts.detail.weather.temperatureThresholds": "Temperature thresholds",
@@ -106,7 +108,7 @@ export const alerts: { [K in AlertsKey]: string } = {
   "alerts.detail.weather.noData": "No data",
   "alerts.detail.weather.noThresholds": "No thresholds configured (defaults to INFO)",
   "alerts.detail.weather.caption":
-    "Severity follows the latest observation of the day; INFO when below every configured threshold.",
+    "Severity follows the latest observation of the day; INFO when below every configured threshold. Event times in the evidence chain are actual collection times.",
 
   "alerts.ingest.title": "Report alert",
   "alerts.ingest.caption":
