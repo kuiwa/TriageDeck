@@ -1,6 +1,23 @@
 /** 官网技术栈点击后的代码片段与界面预览（内容取自本仓库实现）。 */
 
-export type StackPreview = "alerts" | "weather" | "pipeline";
+export type StackPreview =
+  | "virtual-threads"
+  | "request-route"
+  | "jpa-mapping"
+  | "flyway"
+  | "postgres-upsert"
+  | "kafka-partitions"
+  | "redis-cache"
+  | "react-tree"
+  | "typescript-check"
+  | "vite-build"
+  | "query-cache"
+  | "oidc-pkce"
+  | "casbin-matrix"
+  | "compose-stack"
+  | "github-actions"
+  | "nginx-proxy"
+  | "generic";
 
 export interface StackDetail {
   language: string;
@@ -49,7 +66,7 @@ public void onObservation(String payload) {
 export const STACK_DETAILS: Record<string, StackDetail> = {
   "Java 21": {
     language: "java",
-    preview: "pipeline",
+    preview: "virtual-threads",
     snippet: `@Service
 public class AlertIngestService {
     @Transactional
@@ -60,7 +77,7 @@ public class AlertIngestService {
   },
   "Spring Boot 3.5": {
     language: "java",
-    preview: "alerts",
+    preview: "request-route",
     snippet: `@RestController
 public class AlertActiveListController {
     @GetMapping("/api/alerts/active")
@@ -72,7 +89,7 @@ public class AlertActiveListController {
   },
   "Spring Data JPA": {
     language: "java",
-    preview: "alerts",
+    preview: "jpa-mapping",
     snippet: `@Component
 @ConfigurationProperties(prefix = "app.weather")
 public class WeatherProperties {
@@ -82,7 +99,7 @@ public class WeatherProperties {
   },
   Flyway: {
     language: "sql",
-    preview: "pipeline",
+    preview: "flyway",
     snippet: `-- V2__weather_observation.sql
 create table if not exists weather_observation (
     id            uuid primary key,
@@ -96,7 +113,7 @@ create unique index uq_weather_observation_collection_id
   },
   "PostgreSQL 16": {
     language: "sql",
-    preview: "alerts",
+    preview: "postgres-upsert",
     snippet: `insert into alerts_active (id, fingerprint, severity, message, ...)
 values (:id, :fingerprint, :severity, :message, ...)
 on conflict (fingerprint) do update set
@@ -105,19 +122,19 @@ on conflict (fingerprint) do update set
   severity = case when excluded.severity_rank > alerts_active.severity_rank
                   then excluded.severity else alerts_active.severity end`,
   },
-  "Apache Kafka (KRaft)": { language: "java", preview: "pipeline", snippet: KAFKA_PIPELINE },
+  "Apache Kafka (KRaft)": { language: "java", preview: "kafka-partitions", snippet: KAFKA_PIPELINE },
   "Redis 7": {
     language: "java",
-    preview: "pipeline",
+    preview: "redis-cache",
     snippet: `String key = activePageKey(generation, query, page, size);
 String json = redis.opsForValue().get(key);
 if (json == null) return PageLookup.miss(generation);
 return PageLookup.hit(generation, objectMapper.readValue(json, AlertSlice.class));`,
   },
-  "React 19": { language: "tsx", preview: "alerts", snippet: ALERT_TABLE },
+  "React 19": { language: "tsx", preview: "react-tree", snippet: ALERT_TABLE },
   TypeScript: {
     language: "ts",
-    preview: "alerts",
+    preview: "typescript-check",
     snippet: `export function withinRange(iso: string | null | undefined,
     from: string | undefined, to: string | undefined): boolean {
   const value = isoToMillis(iso);
@@ -131,7 +148,7 @@ return PageLookup.hit(generation, objectMapper.readValue(json, AlertSlice.class)
   },
   Vite: {
     language: "ts",
-    preview: "pipeline",
+    preview: "vite-build",
     snippet: `export default defineConfig({
   build: {
     rollupOptions: {
@@ -142,7 +159,7 @@ return PageLookup.hit(generation, objectMapper.readValue(json, AlertSlice.class)
   },
   "TanStack Query": {
     language: "ts",
-    preview: "alerts",
+    preview: "query-cache",
     snippet: `export function useActiveAlertDataset(accessToken: string | null,
     enabled: boolean, pollWhileActive: boolean) {
   return useQuery({
@@ -155,7 +172,7 @@ return PageLookup.hit(generation, objectMapper.readValue(json, AlertSlice.class)
   },
   "Keycloak 26 · OIDC + PKCE": {
     language: "ts",
-    preview: "pipeline",
+    preview: "oidc-pkce",
     snippet: `export const userManager = new UserManager({
   authority: \`\${keycloakBaseUrl()}/realms/triagedeck\`,
   client_id: "triagedeck-spa",
@@ -167,7 +184,7 @@ return PageLookup.hit(generation, objectMapper.readValue(json, AlertSlice.class)
   },
   Casbin: {
     language: "java",
-    preview: "pipeline",
+    preview: "casbin-matrix",
     snippet: `@Override
 public boolean hasPermission(String subject, String obj, String act) {
     Enforcer enforcer = enforcer();
@@ -176,7 +193,7 @@ public boolean hasPermission(String subject, String obj, String act) {
   },
   "Docker Compose": {
     language: "yaml",
-    preview: "pipeline",
+    preview: "compose-stack",
     snippet: `services:
   app:
     build: .
@@ -190,7 +207,7 @@ public boolean hasPermission(String subject, String obj, String act) {
   },
   "GitHub Actions": {
     language: "yaml",
-    preview: "pipeline",
+    preview: "github-actions",
     snippet: `jobs:
   build:
     runs-on: ubuntu-latest
@@ -201,7 +218,7 @@ public boolean hasPermission(String subject, String obj, String act) {
   },
   "nginx + Let's Encrypt": {
     language: "conf",
-    preview: "pipeline",
+    preview: "nginx-proxy",
     snippet: `server {
     listen 443 ssl;
     server_name app.kevivian.com;
@@ -214,7 +231,7 @@ public boolean hasPermission(String subject, String obj, String act) {
 export function stackDetailOf(item: string): StackDetail {
   return STACK_DETAILS[item] ?? {
     language: "text",
-    preview: "pipeline",
+    preview: "generic",
     snippet: `${item} is wired into TriageDeck's build and runtime configuration.`,
   };
 }

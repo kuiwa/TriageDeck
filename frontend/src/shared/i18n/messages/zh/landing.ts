@@ -54,18 +54,60 @@ export const landing = {
   "landing.stack.detail.dialogAria": "{name} 的实现预览",
   "landing.stack.detail.close": "关闭",
   "landing.stack.detail.code": "代码片段",
-  "landing.stack.detail.preview": "界面预览",
-  "landing.stack.detail.note": "片段取自本仓库实现，预览为纯 CSS/SVG 示意。",
-  "landing.stack.detail.previewAlerts": "告警列表",
-  "landing.stack.detail.previewWeather": "门限色带与温度曲线",
-  "landing.stack.detail.previewFlow": "告警处理链路",
-  "landing.stack.detail.previewSeverity": "级别",
-  "landing.stack.detail.previewSource": "来源",
-  "landing.stack.detail.previewLastSeen": "最近发生",
-  "landing.stack.detail.previewIngest": "Kafka 摄入",
-  "landing.stack.detail.previewRule": "门限评估",
-  "landing.stack.detail.previewAlert": "告警合并",
-  "landing.stack.detail.previewAudit": "审计留痕",
+  "landing.stack.detail.preview": "实现示意",
+  "landing.stack.detail.note": "片段取自本仓库实现，示意为纯 CSS/SVG。",
+
+  "landing.stack.preview.virtualThreads": "虚拟线程调度",
+  "landing.stack.preview.virtualThreads.caption":
+    "每个请求跑在虚拟线程上，阻塞 I/O 时释放载体线程，吞吐不再受线程池大小限制。",
+  "landing.stack.preview.requestRoute": "请求路由与健康检查",
+  "landing.stack.preview.requestRoute.caption":
+    "注解声明权限、Controller 只做转发，Actuator 暴露健康状态供编排探活。",
+  "landing.stack.preview.jpaMapping": "实体与仓储映射",
+  "landing.stack.preview.jpaMapping.caption":
+    "实体只停留在 domain 层，查询通过 Repository 组合，不把表结构直接暴露给前端。",
+  "landing.stack.preview.flyway": "迁移版本时间线",
+  "landing.stack.preview.flyway.caption":
+    "启动时校验并顺序执行迁移，数据库版本随代码一起可追溯。",
+  "landing.stack.preview.postgres": "唯一索引与原子 UPSERT",
+  "landing.stack.preview.postgres.caption":
+    "用唯一索引加 ON CONFLICT 单语句合并告警，不做先查后插。",
+  "landing.stack.preview.kafka": "分区与消费位点",
+  "landing.stack.preview.kafka.caption":
+    "观测消息按分区消费，处理失败不提交位点并转入死信 topic。",
+  "landing.stack.preview.redis": "缓存命中与 TTL",
+  "landing.stack.preview.redis.caption":
+    "活动告警分页结果带 TTL 缓存，清除后按 generation 立即失效。",
+  "landing.stack.preview.react": "组件树",
+  "landing.stack.preview.react.caption":
+    "按 feature 拆分组件，告警表与筛选器在活动、历史页复用。",
+  "landing.stack.preview.typescript": "静态类型检查",
+  "landing.stack.preview.typescript.caption":
+    "开启 strict，接口类型由 OpenAPI 生成，禁止 any 与 @ts-ignore。",
+  "landing.stack.preview.vite": "双入口构建产物",
+  "landing.stack.preview.vite.caption":
+    "一次构建产出控制台与官网两个入口，静态资源随 jar 一起发布。",
+  "landing.stack.preview.query": "查询缓存生命周期",
+  "landing.stack.preview.query.caption":
+    "TanStack Query 管理缓存与轮询，搜索过滤直接在前端数据上完成。",
+  "landing.stack.preview.oidc": "OIDC + PKCE 时序",
+  "landing.stack.preview.oidc.caption":
+    "授权码加 PKCE 换取 token，access token 只放内存并自动静默续期。",
+  "landing.stack.preview.casbin": "策略矩阵",
+  "landing.stack.preview.casbin.caption":
+    "角色到接口动作逐条判定，拒绝的请求同样写入审计。",
+  "landing.stack.preview.compose": "容器编排与健康",
+  "landing.stack.preview.compose.caption":
+    "Compose 编排四个容器，healthcheck 决定启动顺序。",
+  "landing.stack.preview.actions": "CI 阶段",
+  "landing.stack.preview.actions.caption":
+    "每次提交先跑后端测试与前端构建，再产出镜像。",
+  "landing.stack.preview.nginx": "反向代理与 TLS",
+  "landing.stack.preview.nginx.caption":
+    "nginx 终止 TLS 并按路径分流，Let's Encrypt 自动续证。",
+  "landing.stack.preview.generic": "通用接入",
+  "landing.stack.preview.generic.caption":
+    "构建、运行与配置三段式接入，具体细节以代码片段为准。",
   "landing.footer.note": "TriageDeck 内部系统，仅授权账号可用。",
   "landing.footer.rights": "© {year} TriageDeck",
 } as const;

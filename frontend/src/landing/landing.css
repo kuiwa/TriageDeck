@@ -491,73 +491,912 @@ body {
   font-weight: 650;
 }
 
-.stack-preview-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 12px;
+.stack-preview-caption {
+  margin: 10px 0 0;
+  color: var(--color-muted);
+  font-size: 11px;
+  line-height: 1.5;
 }
 
-.stack-preview-table th {
-  padding: 6px 8px;
+.stack-preview code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.pv-ok {
+  color: #087f75;
+  font-weight: 700;
+}
+
+.pv-deny {
+  color: #a52e28;
+  font-weight: 700;
+}
+
+.pv-muted {
+  color: var(--color-muted);
+}
+
+.pv-foot {
+  margin-top: 8px;
   color: var(--color-muted);
   font-size: 10px;
-  text-align: left;
-  text-transform: uppercase;
 }
 
-.stack-preview-table td {
-  padding: 7px 8px;
-  border-top: 1px solid var(--color-border);
-  color: var(--color-ink);
-}
+/* ---- Java 21：虚拟线程 ---- */
 
-.stack-preview-band {
-  display: block;
-  width: 100%;
-  height: 26px;
-  margin-bottom: 10px;
-  border-radius: 6px;
-  overflow: hidden;
-}
-
-.stack-preview-line {
-  display: block;
-  width: 100%;
-  height: 90px;
-}
-
-.stack-preview-line polyline {
-  fill: none;
-  stroke: var(--color-brand);
-  stroke-width: 1.6;
-  stroke-linejoin: round;
-}
-
-.stack-preview-flow {
-  display: flex;
-  flex-wrap: wrap;
+.vt-lanes {
+  display: grid;
   gap: 8px;
   margin: 0;
   padding: 0;
   list-style: none;
-  counter-reset: step;
 }
 
-.stack-preview-flow li {
-  padding: 6px 10px;
+.vt-lanes li {
+  display: grid;
+  grid-template-columns: 46px 1fr 38px;
+  align-items: center;
+  gap: 8px;
+}
+
+.vt-name {
+  color: var(--color-muted);
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.vt-dots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+
+.vt-dots i {
+  width: 8px;
+  height: 8px;
+  border-radius: 3px;
+}
+
+.vt-carrier i {
+  background: #c3d3e3;
+}
+
+.vt-virtual i {
+  background: var(--color-accent);
+  opacity: 0.85;
+}
+
+.vt-virtual i:nth-child(3n) {
+  background: var(--color-brand);
+}
+
+.vt-lanes b {
+  color: var(--color-ink);
+  font-size: 11px;
+  text-align: right;
+}
+
+.vt-foot {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 8px;
+  color: var(--color-muted);
+  font-size: 10px;
+}
+
+/* ---- Spring Boot：请求路由 ---- */
+
+.route-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #10263f;
+  color: #dbe7f3;
+  font-size: 10.5px;
+}
+
+.route-line code {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.route-code {
+  flex: none;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgb(8 127 117 / 45%);
+  color: #e6fffb;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.route-steps {
+  display: grid;
+  gap: 5px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.route-steps li {
+  position: relative;
+  padding: 5px 8px 5px 20px;
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: 7px;
+  background: #fff;
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.route-steps li::before {
+  position: absolute;
+  left: 7px;
+  color: var(--color-accent);
+  content: "→";
+}
+
+.route-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 8px;
+  color: var(--color-muted);
+  font-size: 10px;
+}
+
+/* ---- Spring Data JPA：实体映射 ---- */
+
+.jpa-flow {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.jpa-card {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid var(--color-border);
   border-radius: 8px;
   background: #fff;
-  border: 1px solid var(--color-border);
+}
+
+.jpa-card strong {
+  overflow: hidden;
   color: var(--color-ink);
+  font-size: 10.5px;
+  text-overflow: ellipsis;
+}
+
+.jpa-card span {
+  color: var(--color-muted);
+  font-size: 9px;
+}
+
+.jpa-arrow {
+  align-self: center;
+  color: var(--color-accent);
   font-size: 12px;
 }
 
-.stack-preview-flow li::before {
-  counter-increment: step;
-  content: counter(step) ". ";
+.jpa-cols {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 8px;
+}
+
+.jpa-cols code {
+  padding: 2px 5px;
+  border: 1px solid var(--color-border);
+  border-radius: 5px;
+  background: #fff;
+  font-size: 9px;
+}
+
+.jpa-foot {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+  color: var(--color-muted);
+  font-size: 10px;
+}
+
+/* ---- Flyway：迁移 ---- */
+
+.mig-list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mig-list li {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+}
+
+.mig-v {
+  display: grid;
+  place-items: center;
+  height: 20px;
+  border: 1px solid var(--color-border);
+  border-radius: 5px;
+  background: #fff;
+  color: var(--color-accent);
+  font-size: 9px;
+  font-weight: 750;
+}
+
+.mig-list code {
+  overflow: hidden;
+  color: var(--color-ink);
+  font-size: 9.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mig-list .pv-ok {
+  font-size: 9px;
+  text-transform: uppercase;
+}
+
+.mig-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 8px;
+  color: var(--color-muted);
+  font-size: 9.5px;
+}
+
+/* ---- PostgreSQL：UPSERT ---- */
+
+.pg-grid {
+  display: grid;
+  gap: 4px;
+}
+
+.pg-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) 28px 78px;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 7px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: #fff;
+  font-size: 10px;
+}
+
+.pg-head {
+  padding: 0 7px;
+  border: none;
+  background: transparent;
+  color: var(--color-muted);
+  font-size: 8.5px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.pg-row code {
+  overflow: hidden;
+  font-size: 9.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pg-row b {
+  color: var(--color-ink);
+  font-size: 10px;
+}
+
+.pv-badge {
+  display: inline-flex;
+  justify-content: center;
+  padding: 2px 5px;
+  border-radius: 999px;
+  font-size: 8px;
+  font-weight: 750;
+  letter-spacing: 0.03em;
+}
+
+.pv-critical {
+  background: #fff0ef;
+  color: #a52e28;
+}
+
+.pv-medium {
+  background: #fff9e6;
+  color: #80610a;
+}
+
+.pg-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin-top: 8px;
+  color: var(--color-muted);
+  font-size: 9px;
+}
+
+/* ---- Kafka：分区 ---- */
+
+.kafka-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+  color: var(--color-muted);
+  font-size: 9px;
+}
+
+.kafka-head code {
+  color: var(--color-ink);
+  font-size: 10px;
+}
+
+.kafka-parts {
+  display: grid;
+  gap: 6px;
+}
+
+.kafka-part {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) 46px;
+  align-items: center;
+  gap: 6px;
+  color: var(--color-muted);
+  font-size: 9.5px;
+}
+
+.kafka-bar {
+  height: 7px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #e2e8f0;
+}
+
+.kafka-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--color-brand), var(--color-accent));
+}
+
+.kafka-part code {
+  color: var(--color-ink);
+  font-size: 9px;
+  text-align: right;
+}
+
+.kafka-foot {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 8px;
+  color: var(--color-muted);
+  font-size: 9.5px;
+}
+
+/* ---- Redis：缓存 ---- */
+
+.redis-list {
+  display: grid;
+  gap: 5px;
+}
+
+.redis-key {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 7px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: #fff;
+}
+
+.redis-key code {
+  overflow: hidden;
+  color: var(--color-ink);
+  font-size: 9px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.redis-key span {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 8px;
+  font-weight: 750;
+}
+
+.redis-hit span {
+  background: rgb(8 127 117 / 12%);
+  color: #087f75;
+}
+
+.redis-miss span {
+  background: #fff0ef;
+  color: #a52e28;
+}
+
+.redis-foot {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 8px;
+  color: var(--color-muted);
+  font-size: 9.5px;
+}
+
+/* ---- React：组件树 ---- */
+
+.pv-tree,
+.pv-tree ul {
+  margin: 0;
+  padding-left: 12px;
+  list-style: none;
+}
+
+.pv-tree {
+  padding-left: 0;
+}
+
+.pv-tree ul {
+  position: relative;
+}
+
+.pv-tree ul::before {
+  position: absolute;
+  top: 0;
+  bottom: 8px;
+  left: 4px;
+  border-left: 1px solid var(--color-border);
+  content: "";
+}
+
+.pv-tree li {
+  position: relative;
+  padding: 3px 0 3px 12px;
+  font-size: 10.5px;
+}
+
+.pv-tree ul > li::before {
+  position: absolute;
+  top: 13px;
+  left: 0;
+  width: 8px;
+  border-top: 1px solid var(--color-border);
+  content: "";
+}
+
+.pv-tree code {
+  color: var(--color-ink);
+  font-size: 10px;
+}
+
+/* ---- TypeScript：类型检查 ---- */
+
+.ts-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  background: #10263f;
+  color: #dbe7f3;
+  font-size: 9.5px;
+}
+
+.ts-head code {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ts-head .pv-ok {
+  flex: none;
+  color: #7fe3d8;
+  font-size: 9px;
+  text-transform: uppercase;
+}
+
+.ts-list {
+  display: grid;
+  gap: 6px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ts-list li {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+  font-size: 10px;
+}
+
+.ts-list span:nth-child(2) {
+  color: var(--color-ink);
+}
+
+.ts-list code {
+  color: var(--color-muted);
+  font-size: 9.5px;
+}
+
+/* ---- Vite：双入口 ---- */
+
+.vite-list {
+  display: grid;
+  gap: 6px;
+}
+
+.vite-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: 7px;
+  background: #fff;
+  font-size: 10px;
+}
+
+.vite-item code {
+  color: var(--color-ink);
+  font-size: 9.5px;
+}
+
+.vite-item span {
+  flex: none;
+  color: var(--color-muted);
+  font-size: 9px;
+}
+
+.vite-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
+  color: var(--color-muted);
+  font-size: 9.5px;
+}
+
+/* ---- TanStack Query：缓存 ---- */
+
+.tq-key {
+  margin-bottom: 8px;
+  overflow: hidden;
+  padding: 6px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: #fff;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tq-key code {
+  color: var(--color-ink);
+  font-size: 9.5px;
+}
+
+.tq-track {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.tq-stage {
+  padding: 6px 2px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: #fff;
+  color: var(--color-muted);
+  font-size: 8.5px;
+  text-align: center;
+}
+
+.tq-stage-active {
+  border-color: rgb(8 127 117 / 40%);
+  background: rgb(8 127 117 / 10%);
   color: var(--color-accent);
   font-weight: 700;
 }
+
+.tq-foot {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 8px;
+  color: var(--color-muted);
+  font-size: 9.5px;
+}
+
+/* ---- Keycloak：OIDC + PKCE ---- */
+
+.oidc-list {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.oidc-list li {
+  display: grid;
+  grid-template-columns: 58px minmax(0, 1fr);
+  align-items: center;
+  gap: 6px;
+  padding: 5px 7px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: #fff;
+}
+
+.oidc-list span {
+  color: var(--color-accent);
+  font-size: 8.5px;
+  font-weight: 700;
+}
+
+.oidc-list code {
+  overflow: hidden;
+  color: var(--color-ink);
+  font-size: 9px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.oidc-foot {
+  margin-top: 8px;
+  color: var(--color-muted);
+  font-size: 9.5px;
+}
+
+/* ---- Casbin：策略矩阵 ---- */
+
+.pv-matrix {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 10px;
+}
+
+.pv-matrix th {
+  padding: 0 6px 4px;
+  color: var(--color-muted);
+  font-size: 8.5px;
+  text-align: left;
+  text-transform: uppercase;
+}
+
+.pv-matrix td {
+  padding: 5px 6px;
+  border-top: 1px solid var(--color-border);
+  color: var(--color-ink);
+}
+
+.pv-matrix td.pv-ok,
+.pv-matrix td.pv-deny {
+  font-size: 9px;
+  font-weight: 700;
+}
+
+/* ---- Docker Compose：编排 ---- */
+
+.compose-list {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.compose-list li {
+  display: grid;
+  grid-template-columns: 10px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 7px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: #fff;
+  font-size: 10px;
+}
+
+.compose-list code {
+  color: var(--color-ink);
+  font-size: 9.5px;
+}
+
+.compose-list li span:last-child {
+  color: var(--color-muted);
+  font-size: 9px;
+}
+
+.pv-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+}
+
+.pv-dot-ok {
+  background: #19a974;
+  box-shadow: 0 0 0 3px rgb(25 169 116 / 12%);
+}
+
+.pv-dot-run {
+  background: #d97706;
+  box-shadow: 0 0 0 3px rgb(217 119 6 / 14%);
+}
+
+.compose-foot {
+  margin-top: 8px;
+  color: var(--color-muted);
+  font-size: 9.5px;
+}
+
+/* ---- GitHub Actions：CI ---- */
+
+.ci-list {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ci-list li {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  align-items: center;
+  gap: 7px;
+  padding: 5px 7px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: #fff;
+  font-size: 9.5px;
+}
+
+.ci-list li > span {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  font-size: 8px;
+  font-weight: 750;
+}
+
+.ci-list code {
+  overflow: hidden;
+  color: var(--color-ink);
+  font-size: 9.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ci-done > span {
+  background: rgb(8 127 117 / 12%);
+  color: #087f75;
+}
+
+.ci-run > span {
+  background: rgb(217 119 6 / 14%);
+  color: #9c4a0b;
+}
+
+.ci-foot {
+  margin-top: 8px;
+  color: var(--color-muted);
+  font-size: 9.5px;
+}
+
+/* ---- nginx：反向代理 ---- */
+
+.nginx-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  background: #10263f;
+  color: #dbe7f3;
+  font-size: 9.5px;
+}
+
+.nginx-head code {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nginx-head span {
+  flex: none;
+  color: #7fe3d8;
+  font-size: 8.5px;
+}
+
+.nginx-routes {
+  display: grid;
+  gap: 5px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.nginx-routes li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 12px minmax(0, 1fr);
+  align-items: center;
+  gap: 5px;
+  padding: 5px 7px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: #fff;
+}
+
+.nginx-routes code {
+  overflow: hidden;
+  color: var(--color-ink);
+  font-size: 9.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nginx-routes code:last-child {
+  text-align: right;
+}
+
+.nginx-routes span {
+  color: var(--color-accent);
+  font-size: 9px;
+  text-align: center;
+}
+
+.nginx-foot {
+  margin-top: 8px;
+  color: var(--color-muted);
+  font-size: 9.5px;
+}
+
+/* ---- 兜底 ---- */
+
+.pv-generic {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 14px 8px;
+  border: 1px dashed var(--color-border);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--color-muted);
+  font-size: 10px;
+}
+
+.pv-generic code {
+  color: var(--color-ink);
+  font-size: 10px;
+}
+
 
 @media (max-width: 720px) {
   .stack-dialog-overlay {
