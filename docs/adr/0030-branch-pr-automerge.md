@@ -68,4 +68,4 @@
 
 ## 提交记录
 
-- `94767f0` T-OPS-08(ci): 分支推送 + PR + label 门控 automerge [ai-generated]
+- `c64c9b7` T-OPS-08(ci): 分支推送 + PR + label 门控 automerge [ai-generated]
