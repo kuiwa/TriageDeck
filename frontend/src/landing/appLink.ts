@@ -10,10 +10,26 @@ import { DEFAULT_LOCALE, LOCALE_QUERY_PARAM, type Locale } from "../shared/i18n"
 
 const PRODUCTION_APP_URL = "https://app.kevivian.com";
 
+/** 当前是否为通过服务器 IP 直连访问（非 localhost、非生产域名）。 */
+function isIpDirectOrigin(origin: string): boolean {
+  try {
+    const url = new URL(origin);
+    const host = url.hostname;
+    if (host === "localhost" || host === "127.0.0.1" || host === "::1") return false;
+    if (origin === PRODUCTION_APP_URL) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function resolveAppOrigin(): string {
   const configured = import.meta.env.VITE_APP_URL;
   if (configured) return configured.replace(/\/+$/, "");
   if (import.meta.env.DEV) return window.location.origin;
+  // 用户通过服务器 IP 直连落地页时，登录入口使用当前 origin，避免跳转到
+  // 未备案域名（如 app.kevivian.com）被腾讯云 SNI 拦截导致连接失败。
+  if (isIpDirectOrigin(window.location.origin)) return window.location.origin;
   return PRODUCTION_APP_URL;
 }
 
