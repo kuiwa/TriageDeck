@@ -11,9 +11,12 @@
 ## 决策
 采用 **方案 B：Nginx 反向代理**。在服务器 nginx 上新增一个 `default_server` 站点（监听 80），专门处理 IP 直连请求（Host 不匹配任何已配置域名时命中）。`/realms/`、`/resources/`、`/admin/` 代理到 Keycloak:8081，`/` 代理到 app:8080。`X-Forwarded-Proto` 显式设为 `http`，避免 Keycloak 生成错误的 issuer。
 
-前端 `appLink.ts` 保留 IP 直连登录入口（指回当前 origin，经由 nginx 处理）；`runtimeConfig.ts` 中 IP 直连的 authority 特判移除，OIDC 请求走当前 origin，由 nginx 统一代理 `/realms/` 到 Keycloak。
+前端 `appLink.ts` 保留 IP 直连登录入口（指回当前 origin，经由 nginx 处理）；`runtimeConfig.ts` 重新加入 IP 直连的 authority 特判，IP 直连时 authority 使用当前 origin（由 nginx 代理 `/realms/` → keycloak:8081），避免 OIDC 请求落到未备案域名被 SNI 拦截。
 
-不修改 Keycloak realm 配置：`triagedeck-spa` 的 `redirectUris` 已包含 `http://1.15.146.245:8080/callback`，回调地址合法。
+Keycloak realm 配置（`keycloak/realm-export.json`）：为 `triagedeck-spa` 补录端口 80 的回调与源，IP 直连通过 `http://1.15.146.245/`（端口 80）访问时，`redirect_uri` 为 `http://1.15.146.245/callback`，需在 realm 中合法：
+- `redirectUris` 新增 `http://1.15.146.245/callback`
+- `webOrigins` 新增 `http://1.15.146.245`
+- `post.logout.redirect.uris` 新增 `http://1.15.146.245/*`
 
 ## 契约/代码改动清单
 
@@ -21,13 +24,16 @@
 - `deploy/nginx/triagedeck-ip.conf`：IP 直连入口 nginx 配置模板（监听 80 `default_server`，`/realms/`→8081，`/`→8080）
 
 ### 2. 前端代码（仓库）
-- `frontend/src/auth/runtimeConfig.ts`：移除 IP 直连的 authority 特判，恢复原有解析顺序（运行期注入 → 构建期变量 → 默认 localhost）
+- `frontend/src/auth/runtimeConfig.ts`：重新加入 IP 直连的 authority 特判，IP 直连时 authority 使用当前 origin；否则按原有顺序（运行期注入 → 构建期变量 → 默认 localhost）
+- `frontend/src/App.tsx`：`redirectToLogin()` 新增 `force` 参数，登录「重试」按钮使用 `force=true`，避免首次失败后重复点击无反应
 - `frontend/src/landing/appLink.ts`：保留 `isIpDirectOrigin`，IP 直连时登录入口使用当前 origin
 
 ### 3. 服务器运维（不在仓库，由部署人员在服务器执行）
-- `/etc/nginx/sites-available/triagedeck-ip`：从模板渲染后的站点配置
+- `/etc/nginx/sites-available/triagedeck-ip`：从模板渲染后的站点配置（`deploy/nginx/triagedeck-ip.conf` 部署后拷贝）
 - `sudo ln -sfn /etc/nginx/sites-available/triagedeck-ip /etc/nginx/sites-enabled/triagedeck-ip`
 - `sudo nginx -t && sudo systemctl reload nginx`
+- 重建 Keycloak 容器（使 realm-export.json 的端口 80 条目生效到 live realm）：`sudo docker compose -f compose.server.yml up -d --wait keycloak`
+- 重新部署 app（使前端改动生效）：`sudo docker compose -f compose.server.yml up -d --wait app`
 - 用户访问地址改为 `http://1.15.146.245/`（端口 80，默认 HTTP）
 
 ## 测试计划
@@ -44,4 +50,5 @@
 - 负面：需要在服务器上新增 nginx 站点并 reload；用户访问地址从 `:8080` 变为 `:80`；IP 直连仍是明文 HTTP，登录口令明文传输（已知风险，仅作未备案期间的应急入口）；备案完成后可保留或移除该站点。
 
 ## 提交记录
-（待提交后补填 commit-id 和提交信息）
+commit-id: `66b0c88`
+提交信息：`fix(auth): 修复 IP 直连登录链路（OIDC authority 回落当前 origin + redirectUri 补端口 80 + 登录重试强制发起）[ai-generated]`
