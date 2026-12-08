@@ -1,5 +1,6 @@
 import React from "react";
 import { userManager } from "../../../auth/userManager";
+import { isGuestSession, signOutGuest } from "../../../auth/guestLogin";
 import {
   KEYCLOAK_ACCOUNT_PASSWORD_URL,
   KEYCLOAK_ACCOUNT_PROFILE_URL,
@@ -58,7 +59,7 @@ export function Topbar({ whoami }: TopbarProps) {
           </a>
         </div>
         <button
-          onClick={() => void userManager.signoutRedirect()}
+          onClick={() => void (isGuestSession() ? signOutGuest() : userManager.signoutRedirect())}
           className="button button-quiet"
         >
           {t("common.action.logout")}

@@ -15,25 +15,54 @@ import org.springframework.web.bind.annotation.RestController;
  * 下发后，同一个镜像可以跑在任意端口组合下。
  * <p>
  * 必须是未鉴权的公开资源：登录前浏览器就要读到它。响应不可缓存，避免改端口后仍拿旧值。
+ * <p>
+ * 游客凭据（{@code guest}）同样经此公开下发：它是只读演示账号（realm 角色 {@code viewer}），
+ * 与真人账号隔离，密码由部署环境决定。未启用或未配置密码时不下发该字段，官网按钮随之隐藏。
  */
 @RestController
 public class RuntimeConfigController {
 
     private final String keycloakIssuerUri;
+    private final boolean guestEnabled;
+    private final String guestClientId;
+    private final String guestUsername;
+    private final String guestPassword;
 
     public RuntimeConfigController(
-            @Value("${spring.security.oauth2.resourceserver.jwt.issuer-uri}") String keycloakIssuerUri) {
+            @Value("${spring.security.oauth2.resourceserver.jwt.issuer-uri}") String keycloakIssuerUri,
+            @Value("${app.guest.enabled:true}") boolean guestEnabled,
+            @Value("${app.guest.client-id:triagedeck-guest}") String guestClientId,
+            @Value("${app.guest.username:guest}") String guestUsername,
+            @Value("${app.guest.password:}") String guestPassword) {
         this.keycloakIssuerUri = stripTrailingSlash(keycloakIssuerUri);
+        this.guestEnabled = guestEnabled;
+        this.guestClientId = guestClientId;
+        this.guestUsername = guestUsername;
+        this.guestPassword = guestPassword == null ? "" : guestPassword;
     }
 
     @GetMapping(value = "/runtime-config.js", produces = "application/javascript;charset=UTF-8")
     public ResponseEntity<String> runtimeConfig() {
-        String body = "window.__TD_CONFIG__ = "
-                + "{\"keycloakUrl\":" + quote(keycloakUrl()) + "};\n";
+        StringBuilder body = new StringBuilder("window.__TD_CONFIG__ = ")
+                .append("{\"keycloakUrl\":").append(quote(keycloakUrl()));
+        if (guestAvailable()) {
+            body.append(",\"guest\":{")
+                    .append("\"clientId\":").append(quote(guestClientId)).append(',')
+                    .append("\"username\":").append(quote(guestUsername)).append(',')
+                    .append("\"password\":").append(quote(guestPassword))
+                    .append('}');
+        }
+        body.append("};\n");
         return ResponseEntity.ok()
                 .contentType(MediaType.valueOf("application/javascript;charset=UTF-8"))
                 .cacheControl(CacheControl.noStore())
-                .body(body);
+                .body(body.toString());
+    }
+
+    /** 只有显式开启且配置了密码才暴露游客入口，避免空密码登录尝试。 */
+    private boolean guestAvailable() {
+        return guestEnabled && !guestPassword.isBlank()
+                && !guestClientId.isBlank() && !guestUsername.isBlank();
     }
 
     /** issuer 形如 http://host:port/realms/<realm>，浏览器侧的 Keycloak 根地址取它的前缀。 */

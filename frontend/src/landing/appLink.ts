@@ -32,3 +32,19 @@ export function buildAppLoginUrl(locale: Locale): string {
   }
   return url.toString();
 }
+
+/**
+ * 游客只读入口：带上 `?guest=1`，app 启动时用 `/runtime-config.js` 下发的只读账号做一次登录。
+ * 语言参数照常携带；后端未启用游客入口时 app 会退回正常登录页。
+ */
+export function buildGuestLoginUrl(locale: Locale): string {
+  const url = new URL(buildAppLoginUrl(locale));
+  url.searchParams.set("guest", "1");
+  return url.toString();
+}
+
+/** 后端是否下发了游客凭据（官网据此决定是否显示游客按钮）。 */
+export function guestLoginAvailable(): boolean {
+  const guest = window.__TD_CONFIG__?.guest;
+  return Boolean(guest && guest.username && guest.password);
+}

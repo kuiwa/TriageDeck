@@ -2,12 +2,20 @@ import { defineConfig, loadEnv } from "vite";
 import type { Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 
+interface GuestDevConfig {
+  clientId: string;
+  username: string;
+  password: string;
+}
+
 /**
  * dev server 里模拟后端下发的 /runtime-config.js。
  * 生产由 app 的 RuntimeConfigController 提供同一路径，前端因此不需要构建期注入端口。
  */
-function runtimeConfigPlugin(keycloakUrl: string): Plugin {
-  const body = `window.__TD_CONFIG__ = ${JSON.stringify({ keycloakUrl })};\n`;
+function runtimeConfigPlugin(keycloakUrl: string, guest: GuestDevConfig | null): Plugin {
+  const config: Record<string, unknown> = { keycloakUrl };
+  if (guest) config.guest = guest;
+  const body = `window.__TD_CONFIG__ = ${JSON.stringify(config)};\n`;
   return {
     name: "triagedeck-runtime-config",
     configureServer(server) {
@@ -24,9 +32,16 @@ export default defineConfig(({ mode }) => {
   // 不依赖 @types/node：loadEnv 的 envDir 用相对路径即可（相对 vite.config.ts 所在目录）
   const env = loadEnv(mode, ".", "");
   const keycloakUrl = env.VITE_KEYCLOAK_URL || "http://localhost:8081";
+  // dev 下也模拟游客入口：账号与密码跟 docker-compose 的 KC_DEMO_GUEST_PASSWORD 对齐。
+  // 置 VITE_GUEST_ENABLED=false 可关闭；密码留空则不注入 guest 字段。
+  const guest = env.VITE_GUEST_ENABLED === "false" ? null : {
+    clientId: env.VITE_GUEST_CLIENT_ID || "triagedeck-guest",
+    username: env.VITE_GUEST_USERNAME || "guest",
+    password: env.KC_DEMO_GUEST_PASSWORD || env.VITE_GUEST_PASSWORD || "change-me-guest",
+  };
 
   return {
-    plugins: [react(), runtimeConfigPlugin(keycloakUrl)],
+    plugins: [react(), runtimeConfigPlugin(keycloakUrl, guest)],
     server: {
       // Codespaces / 容器里必须监听 0.0.0.0，端口转发才能把请求接进来。
       host: true,

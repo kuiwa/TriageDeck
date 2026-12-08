@@ -145,6 +145,23 @@ body {
   font-size: 16px;
 }
 
+/* 游客入口：次要动作，弱于主按钮但仍是明确可点击的按钮 */
+.landing-button-guest {
+  background: transparent;
+  color: var(--color-brand);
+  border: 1px solid rgb(23 43 69 / 25%);
+}
+
+.landing a.landing-button-guest,
+.landing a.landing-button-guest:hover {
+  color: var(--color-brand);
+}
+
+.landing-button-guest:hover {
+  background: rgb(23 43 69 / 6%);
+  transform: translateY(-1px);
+}
+
 /* ---------- Hero ---------- */
 
 .landing-hero {

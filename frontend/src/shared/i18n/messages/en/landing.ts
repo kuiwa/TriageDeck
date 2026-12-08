@@ -16,6 +16,8 @@ export const landing: { [K in LandingKey]: string } = {
     "Severity triage, one-click clear, end-to-end auditing and AI-assisted Q&A — one console for the whole path from alert storm to recorded action.",
   "landing.hero.cta": "Sign in to the console",
   "landing.hero.ctaHint": "You will be redirected to app.kevivian.com and sign in with Keycloak",
+  "landing.hero.guestCta": "Guest login",
+  "landing.hero.guestHint": "Enter the console as a read-only guest: alerts, audit and AI Q&A are available, but clearing alerts or changing settings is not.",
 
   "landing.features.title": "Features",
   "landing.features.description":

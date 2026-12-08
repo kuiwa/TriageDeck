@@ -1,5 +1,12 @@
+export interface GuestCredentials {
+  clientId: string;
+  username: string;
+  password: string;
+}
+
 interface RuntimeConfig {
   keycloakUrl?: string;
+  guest?: GuestCredentials;
 }
 
 declare global {
@@ -24,4 +31,14 @@ export function keycloakBaseUrl(): string {
   const runtime = window.__TD_CONFIG__?.keycloakUrl;
   const buildTime = import.meta.env.VITE_KEYCLOAK_URL as string | undefined;
   return (runtime || buildTime || DEFAULT_KEYCLOAK_URL).replace(/\/+$/, "");
+}
+
+/**
+ * 游客只读账号凭据（后端 `/runtime-config.js` 下发）。
+ * 未配置或后端关闭时返回 null，官网按钮与 `?guest=1` 入口都随之失效。
+ */
+export function guestCredentials(): GuestCredentials | null {
+  const guest = window.__TD_CONFIG__?.guest;
+  if (!guest || !guest.clientId || !guest.username || !guest.password) return null;
+  return guest;
 }
