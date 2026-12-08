@@ -79,4 +79,4 @@ Deployment aborted: file /opt/triagedeck/docker-compose.yml is not writable by d
 
 ## 提交记录
 
-- 待功能提交后回填 commit-id 与提交信息。
+- `96c31c6` fix(ops): 部署文件改原子替换，单文件属主不再阻断 CD (T-OPS-07) [ai-generated]
