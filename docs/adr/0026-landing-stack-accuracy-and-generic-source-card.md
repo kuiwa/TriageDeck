@@ -74,4 +74,4 @@
 
 ## 提交记录
 
-- 待功能提交后回填 commit-id 与提交信息。
+- `03de887` enhance(landing): 补齐 Redis、修正 Kafka 分区并新增通用告警源 (15/16/17) [ai-generated]
