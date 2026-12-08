@@ -120,8 +120,72 @@ class WeatherRuleServiceTest {
                 {"temperatureC": {"HIGH": 33}, "precipitationMm": {}}
                 """));
 
-        assertThat(objectMapper.readTree(rulesFile.toFile()).path("temperatureC").path("HIGH").asDouble())
+        // 保存后升级为 v2 结构
+        assertThat(objectMapper.readTree(rulesFile.toFile())
+                .path("defaults").path("temperature").path("high").path("HIGH").asDouble())
                 .isEqualTo(33.0);
+    }
+
+    @Test
+    void should_support_low_and_high_temperature_bands_with_negative_values() throws Exception {
+        WeatherRuleService service = service("""
+                {
+                  "version": 2,
+                  "defaults": {
+                    "temperature": {
+                      "high": {"LOW": 30, "CRITICAL": 38},
+                      "low": {"LOW": 10, "MEDIUM": 5, "HIGH": 0, "CRITICAL": -5}
+                    },
+                    "precipitation": {"high": {}}
+                  },
+                  "cities": {}
+                }
+                """);
+
+        assertThat(service.evaluate(objectMapper.readTree("{\"temperatureC\":39}")).severity())
+                .isEqualTo(Severity.CRITICAL);
+        assertThat(service.evaluate(objectMapper.readTree("{\"temperatureC\":3}")).severity())
+                .isEqualTo(Severity.MEDIUM);
+        assertThat(service.evaluate(objectMapper.readTree("{\"temperatureC\":-8}")).severity())
+                .isEqualTo(Severity.CRITICAL);
+        assertThat(service.evaluate(objectMapper.readTree("{\"temperatureC\":20}")).severity())
+                .isEqualTo(Severity.INFO);
+    }
+
+    @Test
+    void should_reject_non_monotonic_low_band() {
+        assertThatThrownBy(() -> service("""
+                {
+                  "version": 2,
+                  "defaults": {
+                    "temperature": {"high": {}, "low": {"LOW": 5, "CRITICAL": 10}},
+                    "precipitation": {"high": {}}
+                  },
+                  "cities": {}
+                }
+                """))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("单调递减");
+    }
+
+    @Test
+    void should_apply_city_override_to_effective_thresholds() throws Exception {
+        WeatherRuleService service = service("""
+                {
+                  "version": 2,
+                  "defaults": {
+                    "temperature": {"high": {"HIGH": 38}, "low": {}},
+                    "precipitation": {"high": {}}
+                  },
+                  "cities": {"chengdu": {"temperature": {"high": {"HIGH": 30}}}}
+                }
+                """);
+
+        JsonNode payload = objectMapper.readTree("{\"temperatureC\":35}");
+        assertThat(service.evaluate(payload, "chengdu").severity()).isEqualTo(Severity.HIGH);
+        assertThat(service.evaluate(payload, "beijing").severity()).isEqualTo(Severity.INFO);
+        assertThat(service.documentJson().path("cities").path("chengdu")
+                .path("temperature").path("high").path("HIGH").asDouble()).isEqualTo(30.0);
     }
 
     private WeatherRuleService serviceAt(String location) {

@@ -41,9 +41,10 @@ class WeatherKafkaConsumerServiceTest {
     private final AlertIngestService ingestService = mock(AlertIngestService.class);
     private final ObjectMapper objectMapper = new ObjectMapper().registerModule(new JavaTimeModule());
     private final WeatherRuleService ruleService = ruleServiceWithThresholds();
+    private final WeatherConfigService configService = mock(WeatherConfigService.class);
     private final WeatherKafkaConsumerService service = new WeatherKafkaConsumerService(
-            processedEventStore, obsRepo, activeRepo, ingestService, ruleService, objectMapper,
-            BUSINESS_ZONE.getId(), "triagedeck-weather-ingest");
+            processedEventStore, obsRepo, activeRepo, ingestService, ruleService, configService,
+            objectMapper, BUSINESS_ZONE.getId(), "triagedeck-weather-ingest");
 
     @Test
     void should_skip_when_offset_already_processed() {
@@ -160,8 +161,8 @@ class WeatherKafkaConsumerServiceTest {
         Instant observedAt = todayAtNoon();
         WeatherRuleService noThresholds = new WeatherRuleService(objectMapper, Map.of(), Map.of());
         WeatherKafkaConsumerService infoService = new WeatherKafkaConsumerService(
-                processedEventStore, obsRepo, activeRepo, ingestService, noThresholds, objectMapper,
-                BUSINESS_ZONE.getId(), "triagedeck-weather-ingest");
+                processedEventStore, obsRepo, activeRepo, ingestService, noThresholds, configService,
+                objectMapper, BUSINESS_ZONE.getId(), "triagedeck-weather-ingest");
         when(ingestService.ingest(any(AlertIngestCommand.class), any(Ingress.class)))
                 .thenReturn(new AlertIngestResult(alertId, true, 1, Severity.INFO, observedAt));
         when(activeRepo.updateWeatherDailySeverity(alertId, Severity.INFO)).thenReturn(1);
@@ -189,6 +190,57 @@ class WeatherKafkaConsumerServiceTest {
         prepareObservation(11L);
 
         service.handle("weather.observation", 0, 11L, payloadWithoutMetrics(todayAtNoon()));
+
+        verify(ingestService, never()).ingest(any(), any());
+    }
+
+    @Test
+    void should_treat_low_temperature_as_critical() {
+        prepareObservation(13L);
+        WeatherRuleService lowRules = new WeatherRuleService(objectMapper,
+                Map.of(Severity.LOW, 30.0, Severity.CRITICAL, 40.0),
+                Map.of(Severity.LOW, 10.0, Severity.MEDIUM, 5.0, Severity.HIGH, 0.0, Severity.CRITICAL, -5.0),
+                Map.of(Severity.LOW, 5.0, Severity.CRITICAL, 50.0));
+        WeatherKafkaConsumerService lowService = new WeatherKafkaConsumerService(
+                processedEventStore, obsRepo, activeRepo, ingestService, lowRules, configService,
+                objectMapper, BUSINESS_ZONE.getId(), "triagedeck-weather-ingest");
+        UUID alertId = UUID.randomUUID();
+        Instant observedAt = todayAtNoon();
+        when(ingestService.ingest(any(AlertIngestCommand.class), any(Ingress.class)))
+                .thenReturn(new AlertIngestResult(alertId, true, 1, Severity.CRITICAL, observedAt));
+        when(activeRepo.updateWeatherDailySeverity(alertId, Severity.CRITICAL)).thenReturn(1);
+
+        lowService.handle("weather.observation", 0, 13L, payload(observedAt, -8.0, 0.0));
+
+        ArgumentCaptor<AlertIngestCommand> command = ArgumentCaptor.forClass(AlertIngestCommand.class);
+        verify(ingestService).ingest(command.capture(), any(Ingress.class));
+        assertThat(command.getValue().severity()).isEqualTo(Severity.CRITICAL);
+        assertThat(command.getValue().message()).contains("气温≤-5.0°C");
+    }
+
+    @Test
+    void should_include_effective_thresholds_in_daily_message() {
+        prepareObservation(14L);
+        UUID alertId = UUID.randomUUID();
+        Instant observedAt = todayAtNoon();
+        when(ingestService.ingest(any(AlertIngestCommand.class), any(Ingress.class)))
+                .thenReturn(new AlertIngestResult(alertId, false, 2, Severity.HIGH, observedAt));
+        when(activeRepo.updateWeatherDailySeverity(alertId, Severity.HIGH)).thenReturn(1);
+
+        service.handle("weather.observation", 0, 14L, payload(observedAt, 39.0, 2.0));
+
+        ArgumentCaptor<AlertIngestCommand> command = ArgumentCaptor.forClass(AlertIngestCommand.class);
+        verify(ingestService).ingest(command.capture(), any(Ingress.class));
+        assertThat(command.getValue().message())
+                .contains("级别 HIGH（气温≥38.0°C / 降水≥10.0mm）");
+    }
+
+    @Test
+    void should_skip_daily_alert_when_city_was_removed() {
+        prepareObservation(15L);
+        when(configService.excludes("chengdu")).thenReturn(true);
+
+        service.handle("weather.observation", 0, 15L, payload(todayAtNoon(), 39.5, 20.0));
 
         verify(ingestService, never()).ingest(any(), any());
     }
