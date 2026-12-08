@@ -154,6 +154,8 @@ docker compose up -d postgres keycloak            # 本地开发只起依赖（K
 docker compose up -d --build                      # 全栈（Kafka 对外监听 localhost:19092，与 brew 的 9092 并存）
 docker compose ps                                 # 看健康状态
 ./scripts/git-push.sh                             # 推送（HTTPS 偶发超时，自动指数退避重试）
+./scripts/open-pr.sh --auto                       # 推送分支 + 建 PR + 打 automerge 标签并开启自动合并
+./scripts/apply-github-settings.sh --dry-run      # 查看仓库设置/ruleset 请求体（需 gh + admin 权限）
 docker compose exec postgres psql -U triagedeck   # 本机没装 psql 时用这个
 curl -s localhost:8080/actuator/health            # 应返回 {"status":"UP"}
 cd frontend && npm run dev                        # 前端（代理 /api → 8080）
@@ -181,10 +183,14 @@ npx playwright test                               # e2e
 
 ## 8. 提交与记录（每个任务结束）
 
-1. 一个任务一个 commit，格式：`T05(alert): 活动列表与详情`
-2. 提交信息末尾标注来源：`[ai-generated]` / `[ai-assisted]` / `[hand-written]`
-3. 在 `docs/ai-log/T<编号>.md` 记三行：本任务给模型读了什么 / 一次通过还是返工几次 / 人工改了哪里
-4. 在 `docs/traceability.md` 补上该任务覆盖的 US 编号
+1. 任务在 feature 分支上完成（`feature/*`、`bugfix/*`、`docs/*`），不直接 push `main`。
+2. 一个任务一个 commit，格式：`T05(alert): 活动列表与详情`
+3. 提交信息末尾标注来源：`[ai-generated]` / `[ai-assisted]` / `[hand-written]`
+4. 在 `docs/ai-log/T<编号>.md` 记三行：本任务给模型读了什么 / 一次通过还是返工几次 / 人工改了哪里
+5. 在 `docs/traceability.md` 补上该任务覆盖的 US 编号
+6. 用 `./scripts/open-pr.sh --auto` 推送分支、创建 PR、开启 label 门控的 auto-merge；合并方式固定 squash。
+   只有低风险改动才打 `automerge` 标签。**合并 `main` 会触发 CD 自动部署生产**，流程与排障见
+   `docs/ops/branch-pr-automerge.md`、ADR-0030。
 
 > （注：部分内容由豆包 AI 生成）
 
