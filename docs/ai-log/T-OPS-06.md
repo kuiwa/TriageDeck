@@ -49,6 +49,13 @@ docker compose ps                → app 127.0.0.1:8080, keycloak 127.0.0.1:8081
 kcadm get clients/<id>           → attributes 含 pkce.code.challenge.method=S256 与 post.logout.redirect.uris
 ```
 
+## 推送工具
+
+本机到 `github.com` 的 HTTPS 会偶发 `Failed to connect ... after 75005 ms` / `Could not resolve host`，
+因此新增 `scripts/git-push.sh`：默认 4 次尝试、5s 起指数退避（上限 60s），支持
+`--force-with-lease`、`--tries`、`--delay`、`--remote`、指定分支；首次推送自动 `-u`，
+已跟踪分支不再重复设置上游。实测第 1 次 DNS 失败、第 2 次成功（`Everything up-to-date`）。
+
 ## 未完成（需要用户执行）
 
 前端改动（删除 IP 特判、重试前 `clearStaleState`）必须重新出镜像才能上线，本地已
