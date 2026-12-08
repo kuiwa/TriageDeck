@@ -9,6 +9,6 @@
   "directAccessGrantsEnabled": true,
   "fullScopeAllowed": true,
   "attributes": {
-    "access.token.lifespan": "300"
+    "access.token.lifespan": "3600"
   }
 }
