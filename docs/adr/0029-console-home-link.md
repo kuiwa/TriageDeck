@@ -86,4 +86,4 @@
 
 ## 提交记录
 
-- （待提交后回填）
+- `872ecc8` T-HOME-01(console): 控制台增加返回首页入口 [ai-generated]
