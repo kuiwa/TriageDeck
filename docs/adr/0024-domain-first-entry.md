@@ -92,3 +92,17 @@ sudo nginx -t && sudo systemctl reload nginx
   否则 issuer 不一致会 401）。这正是 0023 应急方案的回归路径。
 - `keycloak/realm-export.json` 里仍保留 `http://1.15.146.245*` 条目（与 patch 文件一致）；
   在 IP 入口只做跳转、8080/8081 不暴露的前提下不可达，保留是为了应急回退时无需再改配置。
+
+## 补记：首次 CD 发布失败（2026-12-08）
+
+合并后的首个 CD 在 `install keycloak/triagedeck-spa-client.patch.json` 处失败：
+`/opt/triagedeck/keycloak/` 是别人 `git clone` 留下的 `ubuntu:ubuntu 755`，部署用户
+`deploy` 只能写组为 `deploy` 的父目录，无法写入该子目录。此时两个 Compose 文件已被替换，
+只是尚未重建容器，失败信息也只有一行 `Permission denied`，看不出该改哪。
+
+- 服务器一次性修复：`sudo chown ubuntu:deploy /opt/triagedeck/keycloak && sudo chmod 2775 /opt/triagedeck/keycloak`
+  （`setgid` 让之后新建的文件继续继承 `deploy` 组）。
+- 脚本加固：`deploy-server.sh` 在**任何写入之前**校验 `docker-compose.yml`、`compose.server.yml`、
+  `keycloak/triagedeck-spa-client.patch.json`、`.env` 所在目录与文件的可写性，不满足时打印
+  `sudo chown … && sudo chmod 2775 …` 后退出，不再留下半更新的部署目录。
+- 文档：`docs/ops/cd-deployment.md` 的启动前确认清单补上该权限要求与修复命令。

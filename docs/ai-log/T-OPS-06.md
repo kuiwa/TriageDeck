@@ -87,3 +87,20 @@ admin-cli password grant token → iss=https://app.kevivian.com/realms/triagedec
 ## 未完成（需要用户执行）
 
 分支 `bugfix_12081947_domain_access` 已推送，但仓库要经 PR 合并到 `main` 才会触发 CD 发布正式镜像。
+
+## 2026-12-08 CD 首次发布失败（PR #49 合并后）
+
+现象：`Run set -euo pipefail` → `install: cannot create regular file
+'/opt/triagedeck/keycloak/triagedeck-spa-client.patch.json': Permission denied`。
+
+根因：`/opt/triagedeck` 属组是 `deploy` 且 `2775`，但 `keycloak/` 是别人 `git clone`
+留下的 `ubuntu:ubuntu 755`，部署用户 `deploy` 无法写入该子目录；失败发生在两个 Compose
+文件已被替换之后，因此目录处于半更新状态（容器仍是旧版本，重跑即可收敛）。
+
+处理：
+
+- 服务器：`sudo chown ubuntu:deploy /opt/triagedeck/keycloak && sudo chmod 2775 /opt/triagedeck/keycloak`，
+  用 `sudo -u deploy test -w` 验证通过。
+- 代码：`scripts/deploy-server.sh` 新增 `require_writable_target()`，在任何写入之前校验
+  compose 文件、`.env`、client patch 的目录与文件可写性，失败时打印修复命令后退出。
+- 文档：`docs/ops/cd-deployment.md` 启动前确认清单 + 变更记录，`docs/adr/0024` 补记。

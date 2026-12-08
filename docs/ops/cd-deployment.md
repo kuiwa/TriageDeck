@@ -115,6 +115,19 @@ curl -fsS http://127.0.0.1:8080/actuator/health
 - `/opt/triagedeck/.env` 存在，且恰有一行 `TRIAGEDECK_IMAGE_TAG=<40 位 commit SHA>` 与
   `KEYCLOAK_PUBLIC_URL=https://app.kevivian.com`；
 - `/opt/triagedeck/keycloak/realm-export.json` 存在；
+- `/opt/triagedeck` 与 `/opt/triagedeck/keycloak/` 必须**对部署用户可写**（目录模式 `2775`，
+  属组为部署用户所在组）。CD 每次都要覆盖 `docker-compose.yml`、`compose.server.yml`、
+  `keycloak/triagedeck-spa-client.patch.json` 与 `.env`。部署目录若是别人 `git clone`
+  出来的（属主 `ubuntu:ubuntu`、`755`），`install` 会在替换完部分文件之后才报
+  `Permission denied`。一次性修复：
+
+  ```bash
+  sudo chown ubuntu:deploy /opt/triagedeck/keycloak
+  sudo chmod 2775 /opt/triagedeck/keycloak   # setgid：新文件自动继承 deploy 组
+  ```
+
+  `deploy-server.sh` 现在会在**任何写入之前**做可写性预检，并在不满足时打印上面这行修复命令后退出，
+  不再等到替换完一半文件才中断；
 - `.env` 中 `POSTGRES_PASSWORD`、`KEYCLOAK_ADMIN_PASSWORD`、`KC_DEMO_*_PASSWORD`、
   `KC_COLLECTOR_SECRET` 均已填写。缺任何一个，Compose 会在解析阶段直接报缺少必填变量。
 - 天气规则：仓库只提供镜像内默认配置，**不由 CD 下发**。`deploy-server.sh` 会创建服务器配置目录
@@ -668,4 +681,5 @@ sudo docker compose -f compose.server.yml up -d --wait --wait-timeout 300 keyclo
 | 2026-12-03 | 镜像拉取加固：单次 180s × 4 次 + 回退 `ghcr.io`；merge `4c2372e5` 部署 97s 全绿，IP 明文登录链路实测通过（§2.4） |
 | 2026-12-03 | Compose 收敛为两个文件（删 `docker-compose.public.yml` / `compose.debug.yml`，`compose.server.yml` include 基础文件）；公网地址统一走 `KEYCLOAK_PUBLIC_URL`；域名被云厂商拦，改为 IP 明文可用 |
 | 2026-12-08 | 备案通过：官网 `https://kevivian.com` 与控制台 `https://app.kevivian.com` 都用域名；IP 入口改为 301 跳转；8080/8081 默认只绑 `127.0.0.1`；客户端配置由 `keycloak-init` 幂等同步（ADR-0024） |
+| 2026-12-08 | 修复 CD 首次发布失败：`/opt/triagedeck/keycloak/` 属主是 `ubuntu:ubuntu 755`，部署用户无法覆盖 patch 文件（`install: Permission denied`）。服务器上改为 `ubuntu:deploy 2775`；`deploy-server.sh` 增加写入前的可写性预检与修复命令提示（ADR-0024 补记） |
 | 2026-12-03 | 公网入口切到 `https://app.kevivian.com`（nginx 反代 + Let's Encrypt）：`KEYCLOAK_PUBLIC_URL` 改为 https 域名，发现 issuer / runtime-config / 登录页 / 静态资源 / token 端点全部同源通过，用户浏览器登录确认；nginx 配置与安装脚本入库（`deploy/nginx/`、`scripts/install-reverse-proxy.sh`），新增 [`reverse-proxy.md`](./reverse-proxy.md)。见 §2.5、§6 |
