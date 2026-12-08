@@ -2,6 +2,11 @@ import React, { useState } from "react";
 import { useWeatherLocations } from "../hooks/useWeatherLocations";
 import { useI18n } from "../../../shared/i18n";
 import { describeApiError } from "../../../shared/i18n/errors";
+import {
+  cityPresetLabel,
+  findCityPreset,
+  WEATHER_CITY_PRESETS,
+} from "../../../shared/weatherCities";
 
 interface WeatherLocationsPanelProps {
   canConfigure: boolean;
@@ -19,7 +24,7 @@ function parseCoordinate(text: string): number | undefined {
  * 重新添加后当天告警沿用原指纹继续更新（需求 8）。
  */
 export function WeatherLocationsPanel({ canConfigure, permissionsLoading }: WeatherLocationsPanelProps) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const {
     locations,
     persisted,
@@ -37,10 +42,26 @@ export function WeatherLocationsPanel({ canConfigure, permissionsLoading }: Weat
   const [location, setLocation] = useState("");
   const [latitude, setLatitude] = useState("");
   const [longitude, setLongitude] = useState("");
+  const [presetId, setPresetId] = useState("");
   const [pendingRemove, setPendingRemove] = useState<string | null>(null);
   const [validationError, setValidationError] = useState<string | null>(null);
 
   const disabled = permissionsLoading || !canConfigure;
+
+  const handlePresetChange = (id: string) => {
+    setPresetId(id);
+    setValidationError(null);
+    const preset = findCityPreset(id);
+    if (!preset) return;
+    setLocation(preset.id);
+    setLatitude(String(preset.latitude));
+    setLongitude(String(preset.longitude));
+  };
+
+  const handleLocationChange = (value: string) => {
+    setLocation(value);
+    if (presetId !== "" && value !== presetId) setPresetId("");
+  };
 
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -61,6 +82,7 @@ export function WeatherLocationsPanel({ canConfigure, permissionsLoading }: Weat
       setLocation("");
       setLatitude("");
       setLongitude("");
+      setPresetId("");
     } catch {
       // addError 已由 hook 提供
     }
@@ -165,12 +187,27 @@ export function WeatherLocationsPanel({ canConfigure, permissionsLoading }: Weat
 
       <form className="ingest-form" onSubmit={handleAdd} style={{ marginTop: 12 }}>
         <div className="filter-row">
+          <span className="filter-label">{t("weather.locations.presetLabel")}</span>
+          <select
+            className="filter-input"
+            value={presetId}
+            onChange={(e) => handlePresetChange(e.target.value)}
+            disabled={disabled}
+            aria-label={t("weather.locations.presetLabel")}
+          >
+            <option value="">{t("weather.locations.presetPlaceholder")}</option>
+            {WEATHER_CITY_PRESETS.map((preset) => (
+              <option key={preset.id} value={preset.id}>
+                {cityPresetLabel(preset, locale)} · {preset.id}
+              </option>
+            ))}
+          </select>
           <span className="filter-label">{t("weather.locations.nameLabel")}</span>
           <input
             className="filter-input"
             type="text"
             value={location}
-            onChange={(e) => setLocation(e.target.value)}
+            onChange={(e) => handleLocationChange(e.target.value)}
             placeholder={t("weather.locations.namePlaceholder")}
             disabled={disabled}
           />
@@ -198,6 +235,7 @@ export function WeatherLocationsPanel({ canConfigure, permissionsLoading }: Weat
             {isAdding ? t("weather.locations.adding") : t("weather.locations.add")}
           </button>
         </div>
+        <p className="detail-caption">{t("weather.locations.presetHint")}</p>
         {validationError && <span className="error-inline" role="alert">{validationError}</span>}
         {addError !== null && (
           <span className="error-inline" role="alert">

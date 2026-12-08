@@ -47,6 +47,8 @@ export const weather: { [K in WeatherKey]: string } = {
   "weather.rules.validation.highMonotonic": "High-temperature thresholds must increase with severity",
   "weather.rules.validation.lowMonotonic": "Low-temperature thresholds must decrease with severity",
   "weather.rules.validation.precipitationNegative": "Precipitation thresholds cannot be negative",
+  "weather.rules.validation.scoped": "{scope}: {message}",
+  "weather.rules.infoAuto": "Automatic: INFO when no threshold matches",
 
   "weather.locations.title": "Collection cities",
   "weather.locations.caption": "Add or remove cities from collection. Removing stops future collection; existing alerts stay until the next midnight expiry.",
@@ -64,6 +66,9 @@ export const weather: { [K in WeatherKey]: string } = {
   "weather.locations.fallbackHint": "These cities come from configuration and are not persisted yet; adding any city switches to the registry.",
   "weather.locations.nameLabel": "City",
   "weather.locations.namePlaceholder": "e.g. shanghai",
+  "weather.locations.presetLabel": "Common city",
+  "weather.locations.presetPlaceholder": "Pick to autofill",
+  "weather.locations.presetHint": "Picking a common city fills the name and coordinates automatically; you can still edit them.",
   "weather.locations.latitude": "Latitude",
   "weather.locations.longitude": "Longitude",
   "weather.locations.add": "Add city",

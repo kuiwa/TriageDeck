@@ -200,10 +200,13 @@ public boolean hasPermission(String subject, String obj, String act) {
     depends_on:
       postgres: { condition: service_healthy }
       keycloak: { condition: service_started }
+      redis: { condition: service_healthy }
   postgres:
     image: postgres:16-alpine
   keycloak:
-    image: quay.io/keycloak/keycloak:26.0`,
+    image: quay.io/keycloak/keycloak:26.0
+  redis:
+    image: redis:7-alpine`,
   },
   "GitHub Actions": {
     language: "yaml",

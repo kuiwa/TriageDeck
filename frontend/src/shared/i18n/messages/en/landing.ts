@@ -37,6 +37,10 @@ export const landing: { [K in LandingKey]: string } = {
   "landing.feature.weather.body":
     "Feed weather observations into the same alert model with per-city thresholds that auto-create and auto-expire.",
 
+  "landing.feature.sources.title": "Extensible alert sources",
+  "landing.feature.sources.body":
+    "Weather is one source today; the same thresholds, triage and audit model can ingest scheduled or real-time feeds such as stock quotes, with thresholds maintained in configuration.",
+
   "landing.feature.ingress.title": "Multi-channel ingest",
   "landing.feature.ingress.body":
     "Kafka and Redis ingestion with dead-letter queues, switchable through an environment variable.",
@@ -78,7 +82,7 @@ export const landing: { [K in LandingKey]: string } = {
     "A unique index plus ON CONFLICT merges alerts in one statement, with no read-then-insert race.",
   "landing.stack.preview.kafka": "Partitions and consumer offsets",
   "landing.stack.preview.kafka.caption":
-    "Observations are consumed per partition; failures keep the offset and route the message to a dead-letter topic.",
+    "Each topic currently has a single partition (partitions=1) and is consumed in key order; failures keep the offset and route the message to *.dlt. Raise the partition count when parallelism is needed.",
   "landing.stack.preview.redis": "Cache hits and TTL",
   "landing.stack.preview.redis.caption":
     "Active alert pages are cached with a TTL and invalidated by generation as soon as an alert is cleared.",
@@ -102,7 +106,7 @@ export const landing: { [K in LandingKey]: string } = {
     "Roles are checked per endpoint action, and denied requests are audited as well.",
   "landing.stack.preview.compose": "Container health",
   "landing.stack.preview.compose.caption":
-    "Compose runs four containers, and healthchecks decide the startup order.",
+    "Compose runs five containers, and healthchecks decide the startup order.",
   "landing.stack.preview.actions": "CI stages",
   "landing.stack.preview.actions.caption":
     "Every push runs backend tests and the frontend build before producing an image.",

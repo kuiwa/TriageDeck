@@ -7,6 +7,9 @@ export const TEMPERATURE_MAX = 60;
 /** 降水滑块上限。 */
 export const PRECIPITATION_MAX = 200;
 
+/** 可配置门限的级别，升序与后端 WeatherRuleService.ORDERED 一致；INFO 是兜底级别。 */
+export const CONFIGURABLE_SEVERITIES = ["LOW", "MEDIUM", "HIGH", "CRITICAL"] as const;
+
 function asNumberMap(series: Record<string, number> | undefined): Record<string, number> {
   return series ?? {};
 }
@@ -60,10 +63,10 @@ export function precipitationSeverity(
   return classifySeries(value, asNumberMap(policy.precipitation.high), "high");
 }
 
-/** 高温序列必须单调不减。 */
+/** 高温序列必须随级别升高单调不减（按 LOW→CRITICAL 比较，与后端一致）。 */
 export function isHighMonotonic(series: Record<string, number>): boolean {
   let previous: number | null = null;
-  for (const severity of SEVERITY_ORDER) {
+  for (const severity of CONFIGURABLE_SEVERITIES) {
     const value = seriesValue(series, severity);
     if (value === null) continue;
     if (previous !== null && value < previous) return false;
@@ -72,10 +75,10 @@ export function isHighMonotonic(series: Record<string, number>): boolean {
   return true;
 }
 
-/** 低温序列必须单调不增（级别越高门限越低）。 */
+/** 低温序列必须随级别升高单调不增（级别越高门限越低）。 */
 export function isLowMonotonic(series: Record<string, number>): boolean {
   let previous: number | null = null;
-  for (const severity of SEVERITY_ORDER) {
+  for (const severity of CONFIGURABLE_SEVERITIES) {
     const value = seriesValue(series, severity);
     if (value === null) continue;
     if (previous !== null && value > previous) return false;
@@ -85,7 +88,7 @@ export function isLowMonotonic(series: Record<string, number>): boolean {
 }
 
 export function isPrecipitationValid(series: Record<string, number>): boolean {
-  return SEVERITY_ORDER.every((severity) => {
+  return CONFIGURABLE_SEVERITIES.every((severity) => {
     const value = seriesValue(series, severity);
     return value === null || value >= 0;
   });
