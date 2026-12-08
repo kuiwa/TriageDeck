@@ -44,6 +44,34 @@ compose() {
   docker compose "${active_compose_files[@]}" "$@"
 }
 
+# 部署目录由运维预先创建（见 docs/ops/cd-deployment.md），权限不对时 install 会在
+# 已经替换过部分文件之后才以 "Permission denied" 中断。这里在任何写入之前先校验，
+# 并给出可复制的一行修复命令，避免留下半更新的目录。
+require_writable_target() {
+  local target="$1"
+  local dir
+  dir="$(dirname "$target")"
+  if [[ ! -d "$dir" || ! -w "$dir" ]]; then
+    echo "Deployment aborted: directory $dir must exist and be writable by $(id -un)." >&2
+    echo "Fix once on the server, then re-run the deployment:" >&2
+    echo "  sudo mkdir -p '$dir' && sudo chown $(id -un):$(id -gn) '$dir' && sudo chmod 2775 '$dir'" >&2
+    return 1
+  fi
+  if [[ -e "$target" && ! -w "$target" ]]; then
+    echo "Deployment aborted: file $target is not writable by $(id -un)." >&2
+    echo "Fix once on the server, then re-run the deployment:" >&2
+    echo "  sudo chown $(id -un):$(id -gn) '$target' && sudo chmod 2775 '$dir'" >&2
+    return 1
+  fi
+  return 0
+}
+
+for managed_file in "${managed_files[@]}"; do
+  require_writable_target "$deploy_dir/$managed_file" || exit 1
+done
+require_writable_target "$env_file" || exit 1
+require_writable_target "$deploy_dir/$keycloak_patch_rel" || exit 1
+
 tag_count="$(awk '/^TRIAGEDECK_IMAGE_TAG=/{count++} END{print count+0}' "$env_file")"
 if [[ "$tag_count" != "1" ]]; then
   echo "The server .env must contain exactly one TRIAGEDECK_IMAGE_TAG entry." >&2
@@ -141,7 +169,6 @@ for file in "${managed_files[@]}"; do
 done
 # Keycloak 客户端配置副本：CD 会一并下发；缺失时沿用服务器已有文件（不阻断部署）。
 if [[ -f "$stage_dir/$keycloak_patch_rel" ]]; then
-  mkdir -p -- "$deploy_dir/keycloak"
   install -m 644 "$stage_dir/$keycloak_patch_rel" "$deploy_dir/$keycloak_patch_rel"
 fi
 
