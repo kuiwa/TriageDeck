@@ -99,4 +99,4 @@ README 第 12 节同步，保证非 Docker 的 `./gradlew :app:bootJar` 也能�
 
 ## 提交记录
 
-- 待功能提交后回填
+- `f331cc1` T-OPS-08(ops): 官网放行 /runtime-config.js 与 favicon [ai-generated]
