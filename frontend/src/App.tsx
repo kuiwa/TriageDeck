@@ -44,8 +44,8 @@ let authenticationInitialization: Promise<User | null> | undefined;
  */
 let loginRedirectStarted = false;
 
-function redirectToLogin(): Promise<void> {
-  if (loginRedirectStarted) return Promise.resolve();
+function redirectToLogin(force = false): Promise<void> {
+  if (!force && loginRedirectStarted) return Promise.resolve();
   loginRedirectStarted = true;
   return signinWithLocale().catch((error: unknown) => {
     loginRedirectStarted = false;
@@ -247,7 +247,7 @@ export function App() {
           <button
             className="button button-primary"
             onClick={() =>
-              void redirectToLogin().catch(() => setAuthError(true))
+              void redirectToLogin(true).catch(() => setAuthError(true))
             }
           >
             {t("console.auth.retry")}
