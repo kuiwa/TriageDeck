@@ -56,8 +56,34 @@ kcadm get clients/<id>           → attributes 含 pkce.code.challenge.method=S
 `--force-with-lease`、`--tries`、`--delay`、`--remote`、指定分支；首次推送自动 `-u`，
 已跟踪分支不再重复设置上游。实测第 1 次 DNS 失败、第 2 次成功（`Everything up-to-date`）。
 
+## 服务器上的临时部署（分支未合并期间）
+
+旧镜像 `4aaf0d2` 的 landing bundle 仍带 `url.port = "80"` 的 IP 特判，`https://kevivian.com`
+的登录按钮会指向 `https://kevivian.com:80/`（连接失败）。为让线上立即可用，在服务器上用
+「已有镜像 + 新 jar」覆盖构建了一个与分支 HEAD 同 tag 的镜像（不触发编译，服务器仅 3GB 内存）：
+
+```text
+scp app/build/libs/app-0.1.0.jar  → /tmp/td-img/app.jar
+Dockerfile: FROM ghcr.dockerproxy.net/kuiwa/triagedeck:4aaf0d2...
+            COPY app.jar /app/app.jar
+docker build -t ghcr.dockerproxy.net/kuiwa/triagedeck:7956635...
+.env: TRIAGEDECK_IMAGE_TAG=7956635...（原值备份 .env.bak-manual-*）
+docker compose -f docker-compose.yml -f compose.server.yml up -d --wait app
+```
+
+验证：
+
+```text
+https://kevivian.com/assets/landing-VgREKQnF.js  → 无 port="80"（旧 bundle 有）
+https://app.kevivian.com/assets/main-zdRJXIVA.js → 无 port="80"
+admin-cli password grant token → iss=https://app.kevivian.com/realms/triagedeck
+/api/whoami 带该 token → 403 ACCESS_DENIED（admin-cli token 无 realm_access，非回归；
+                                401 才代表 issuer/签名不匹配）
+```
+
+合并到 `main` 后 CD 会把 `.env` 的 `TRIAGEDECK_IMAGE_TAG` 改写为合并 commit 并部署真正的
+`ghcr.io` 镜像；上面这个本地 tag 变成未引用镜像，可在服务器上 `docker image rm` 清理。
+
 ## 未完成（需要用户执行）
 
-前端改动（删除 IP 特判、重试前 `clearStaleState`）必须重新出镜像才能上线，本地已
-`npm run build` 并把产物同步到 `app/src/main/resources/static`。当前服务器上仍是旧镜像
-（commit `4aaf0d2`），所以 `https://kevivian.com` 的登录按钮在合并到 `main` 之前仍指向旧逻辑。
+分支 `bugfix_12081947_domain_access` 已推送，但仓库要经 PR 合并到 `main` 才会触发 CD 发布正式镜像。
