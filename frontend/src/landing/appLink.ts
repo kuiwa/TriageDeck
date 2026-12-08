@@ -27,9 +27,14 @@ function resolveAppOrigin(): string {
   const configured = import.meta.env.VITE_APP_URL;
   if (configured) return configured.replace(/\/+$/, "");
   if (import.meta.env.DEV) return window.location.origin;
-  // 用户通过服务器 IP 直连落地页时，登录入口使用当前 origin，避免跳转到
-  // 未备案域名（如 app.kevivian.com）被腾讯云 SNI 拦截导致连接失败。
-  if (isIpDirectOrigin(window.location.origin)) return window.location.origin;
+  // 用户通过服务器 IP 直连落地页时，登录入口使用当前 origin 的端口 80，
+  // 经由服务器 nginx 代理 /realms/ → keycloak:8081，避免直接打 app:8080
+  //（app 不代理 /realms/，会返回 401）以及避免跳转到未备案域名被 SNI 拦截。
+  if (isIpDirectOrigin(window.location.origin)) {
+    const url = new URL(window.location.origin);
+    url.port = "80";
+    return url.toString();
+  }
   return PRODUCTION_APP_URL;
 }
 

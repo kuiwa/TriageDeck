@@ -35,8 +35,13 @@ function isIpDirectOrigin(origin: string): boolean {
  */
 export function keycloakBaseUrl(): string {
   // 用户通过服务器 IP 直连访问时，Keycloak 经由 nginx 同源代理（/realms/ → keycloak:8081），
-  // 使用当前 origin 避免跳转到未备案域名被 SNI 拦截。
-  if (isIpDirectOrigin(window.location.origin)) return window.location.origin;
+  // 强制使用端口 80（默认 HTTP 端口），避免 OIDC 请求直接打 app:8080
+  //（app 不代理 /realms/，会返回 401）以及避免跳转到未备案域名被 SNI 拦截。
+  if (isIpDirectOrigin(window.location.origin)) {
+    const url = new URL(window.location.origin);
+    url.port = "80";
+    return url.toString();
+  }
   const runtime = window.__TD_CONFIG__?.keycloakUrl;
   const buildTime = import.meta.env.VITE_KEYCLOAK_URL as string | undefined;
   return (runtime || buildTime || DEFAULT_KEYCLOAK_URL).replace(/\/+$/, "");
