@@ -1,40 +1,22 @@
 import { useEffect } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  AlertDetailView,
-  AlertHistoryView,
-  AlertView,
-} from "../../../shared/api/types";
-import {
-  apiHeaders,
-  getAlertDetail,
-  toApiRequestError,
-} from "../../../shared/api/apiClient";
+import { useQuery } from "@tanstack/react-query";
+import type { AlertDetailView, AlertHistoryView, AlertView } from "../../../shared/api/types";
+import { getAlertDetail, toApiRequestError } from "../../../shared/api/apiClient";
+import { apiFetch } from "../../../shared/api/apiFetch";
 
+/**
+ * 列表请求只传分页：排序、搜索、severity 与时间窗全部在前端完成（需求 1、3、10）。
+ * 查询条件仍保留在类型里，供表格组件用自己的过滤逻辑使用。
+ */
 export interface AlertsQueryParams {
   page?: number;
   size?: number;
   severity?: string;
-  source?: string;
-  keyword?: string;
-  clearedBy?: string;
   from?: string;
   to?: string;
+  keyword?: string;
 }
 
-/**
- * datetime-local 值（如 2026-11-26T21:38，按本地时区解释）→ ISO-8601 UTC（带 Z）。
- * 已是 ISO 字符串时也会被规范化；解析失败则原样返回。
- */
-function toIsoUtc(value: string): string {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : date.toISOString();
-}
-
-/**
- * 活动告警 API 契约（§3 #1）仅支持：severity / source / from / to / page / size。
- * keyword / clearedBy 仅用于历史告警，不得发送到活动告警端点，防止跨标签污染。
- */
 export async function fetchAlerts(
   accessToken: string | null,
   params: AlertsQueryParams = {},
@@ -42,18 +24,10 @@ export async function fetchAlerts(
   const searchParams = new URLSearchParams();
   if (params.page !== undefined) searchParams.set("page", String(params.page));
   if (params.size !== undefined) searchParams.set("size", String(params.size));
-  if (params.severity) searchParams.set("severity", params.severity);
-  if (params.source) searchParams.set("source", params.source);
-  if (params.from) searchParams.set("from", toIsoUtc(params.from));
-  if (params.to) searchParams.set("to", toIsoUtc(params.to));
 
-  const response = await fetch(`/api/alerts/active?${searchParams}`, {
-    headers: apiHeaders(accessToken),
-  });
-
+  const response = await apiFetch(`/api/alerts/active?${searchParams}`);
   if (response.status === 401) throw await toApiRequestError(response, "UNAUTHORIZED");
   if (!response.ok) throw await toApiRequestError(response, "FETCH_ALERTS_FAILED");
-
   return response.json();
 }
 
@@ -70,9 +44,8 @@ export async function clearAlert(
   const searchParams = new URLSearchParams();
   if (reason) searchParams.set("reason", reason);
 
-  const response = await fetch(`/api/alerts/${alertId}/clear?${searchParams}`, {
+  const response = await apiFetch(`/api/alerts/${alertId}/clear?${searchParams}`, {
     method: "POST",
-    headers: apiHeaders(accessToken),
   });
 
   if (response.status === 401) throw await toApiRequestError(response, "UNAUTHORIZED");
@@ -84,7 +57,7 @@ export async function clearAlert(
   return { success: true, alreadyCleared: false };
 }
 
-async function fetchHistoryAlerts(
+export async function fetchHistoryAlerts(
   accessToken: string | null,
   params: AlertsQueryParams = {},
 ): Promise<{
@@ -96,92 +69,23 @@ async function fetchHistoryAlerts(
   const searchParams = new URLSearchParams();
   if (params.page !== undefined) searchParams.set("page", String(params.page));
   if (params.size !== undefined) searchParams.set("size", String(params.size));
-  if (params.severity) searchParams.set("severity", params.severity);
-  if (params.source) searchParams.set("source", params.source);
-  if (params.keyword) searchParams.set("keyword", params.keyword);
-  if (params.clearedBy) searchParams.set("clearedBy", params.clearedBy);
-  if (params.from) searchParams.set("from", toIsoUtc(params.from));
-  if (params.to) searchParams.set("to", toIsoUtc(params.to));
 
-  const response = await fetch(`/api/alerts/history?${searchParams}`, {
-    headers: apiHeaders(accessToken),
-  });
-
+  const response = await apiFetch(`/api/alerts/history?${searchParams}`);
   if (response.status === 401) throw await toApiRequestError(response, "UNAUTHORIZED");
   if (!response.ok) throw await toApiRequestError(response, "FETCH_HISTORY_ALERTS_FAILED");
-
   return response.json();
-}
-
-export function useAlerts(
-  accessToken: string | null,
-  params: AlertsQueryParams = {},
-  onUnauthorized?: () => Promise<string | null>,
-  enabled: boolean = true,
-  pollWhileActive: boolean = enabled,
-) {
-  return useQuery({
-    queryKey: ["alerts", "active", params],
-    queryFn: async () => {
-      try {
-        return await fetchAlerts(accessToken, params);
-      } catch (error) {
-        if (error instanceof Error && error.message === "UNAUTHORIZED" && onUnauthorized) {
-          const newToken = await onUnauthorized();
-          if (newToken) {
-            return await fetchAlerts(newToken, params);
-          }
-        }
-        throw error;
-      }
-    },
-    enabled: !!accessToken && enabled,
-    staleTime: 10_000,
-    refetchInterval: pollWhileActive ? 30_000 : false,
-  });
-}
-
-export function useHistoryAlerts(
-  accessToken: string | null,
-  params: AlertsQueryParams = {},
-  onUnauthorized?: () => Promise<string | null>,
-  enabled: boolean = true,
-  pollWhileActive: boolean = enabled,
-) {
-  const queryClient = useQueryClient();
-
-  return useQuery({
-    queryKey: ["alerts", "history", params],
-    queryFn: async () => {
-      try {
-        return await fetchHistoryAlerts(accessToken, params);
-      } catch (error) {
-        if (error instanceof Error && error.message === "UNAUTHORIZED" && onUnauthorized) {
-          const newToken = await onUnauthorized();
-          if (newToken) {
-            return await fetchHistoryAlerts(newToken, params);
-          }
-        }
-        throw error;
-      }
-    },
-    enabled: !!accessToken && enabled,
-    staleTime: 10_000,
-    refetchInterval: pollWhileActive ? 30_000 : false,
-  });
 }
 
 export function useAlertDetail(
   accessToken: string | null,
   id: string | null,
-  enabled: boolean = true
+  enabled: boolean = true,
 ) {
   return useQuery<AlertDetailView>({
     queryKey: ["alerts", "detail", id ?? ""],
     queryFn: async () => {
       if (!id) throw new Error("NO_ALERT_ID");
-      if (!accessToken) throw new Error("NO_TOKEN");
-      return await getAlertDetail(accessToken, id);
+      return await getAlertDetail(accessToken ?? "", id);
     },
     enabled: !!accessToken && enabled && !!id,
     staleTime: 10_000,
@@ -194,7 +98,7 @@ interface PagedData {
 }
 
 /**
- * 当前页超出范围（比如清除了最后一页的最后一条告警）时自动回退到最后一页。
+ * 当前页超出范围（比如过滤后结果变少）时自动回退到最后一页。
  */
 export function usePageClamp(
   page: number,

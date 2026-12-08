@@ -544,6 +544,36 @@ textarea:focus-visible {
   white-space: nowrap;
 }
 
+.sort-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  cursor: pointer;
+}
+
+.sort-button:hover,
+.sort-button:focus-visible {
+  color: var(--color-brand);
+}
+
+.sort-indicator {
+  font-size: 9px;
+  opacity: 0.55;
+}
+
+.alert-table th[aria-sort="ascending"] .sort-indicator,
+.alert-table th[aria-sort="descending"] .sort-indicator {
+  opacity: 1;
+  color: var(--color-accent);
+}
+
 .alert-table td {
   padding: 15px 16px;
   border-bottom: 1px solid #edf1f5;
@@ -1314,6 +1344,18 @@ textarea:focus-visible {
   outline: 2px solid rgb(8 127 117 / 35%);
   outline-offset: 1px;
   border-color: #087f75;
+}
+
+.filter-input-wide {
+  min-width: 280px;
+  flex: 1 1 280px;
+  max-width: 460px;
+}
+
+.filter-summary {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: 11px;
 }
 
 .filter-chips {

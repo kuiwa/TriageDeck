@@ -8,27 +8,13 @@ import type {
   BriefingDonePayload,
   IngestRequest,
   IngestResult,
+  WeatherLocationList,
+  WeatherObservationSeries,
   WeatherRulesUpdateRequest,
   WeatherRulesView,
 } from "./types";
 import { ApiRequestError } from "./apiError";
-import { getCurrentLocale } from "../i18n/locales";
-
-function acceptLanguage(): string {
-  return getCurrentLocale() === "zh" ? "zh-CN" : "en";
-}
-
-/** 所有 API 请求共用：Bearer + Accept-Language。 */
-export function apiHeaders(
-  accessToken?: string | null,
-  extra?: Record<string, string>,
-): HeadersInit {
-  return {
-    "Accept-Language": acceptLanguage(),
-    ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
-    ...extra,
-  };
-}
+import { apiFetch } from "./apiFetch";
 
 /** 读取后端 `{code,message,traceId}`；非 JSON 时回退到调用方给的 code。 */
 export async function toApiRequestError(
@@ -54,9 +40,7 @@ export interface WhoAmI {
 }
 
 export async function getWhoami(accessToken: string): Promise<WhoAmI> {
-  const response = await fetch("/api/whoami", {
-    headers: apiHeaders(accessToken),
-  });
+  const response = await apiFetch("/api/whoami");
   if (response.status === 401) {
     throw await toApiRequestError(response, "UNAUTHORIZED");
   }
@@ -70,9 +54,7 @@ export async function getAlertDetail(
   accessToken: string,
   id: string
 ): Promise<AlertDetailView> {
-  const response = await fetch(`/api/alerts/${id}`, {
-    headers: apiHeaders(accessToken),
-  });
+  const response = await apiFetch(`/api/alerts/${id}`);
   if (response.status === 401) {
     throw await toApiRequestError(response, "UNAUTHORIZED");
   }
@@ -88,9 +70,7 @@ export async function getAlertDetail(
 export async function fetchSeveritySummary(
   accessToken: string | null
 ): Promise<AlertSeveritySummaryView> {
-  const response = await fetch(`/api/alerts/severity-summary`, {
-    headers: apiHeaders(accessToken),
-  });
+  const response = await apiFetch(`/api/alerts/severity-summary`);
   if (response.status === 401) throw await toApiRequestError(response, "UNAUTHORIZED");
   if (!response.ok) throw await toApiRequestError(response, "FETCH_SEVERITY_SUMMARY_FAILED");
   return response.json() as Promise<AlertSeveritySummaryView>;
@@ -113,9 +93,7 @@ export async function getAuditEvents(
   if (params.page !== undefined) searchParams.set("page", String(params.page));
   if (params.size !== undefined) searchParams.set("size", String(params.size));
 
-  const response = await fetch(`/api/audit/events?${searchParams}`, {
-    headers: apiHeaders(accessToken),
-  });
+  const response = await apiFetch(`/api/audit/events?${searchParams}`);
   if (response.status === 401) {
     throw await toApiRequestError(response, "UNAUTHORIZED");
   }
@@ -141,9 +119,7 @@ export async function exportAuditEvents(
   }
   searchParams.set("format", "csv");
 
-  const response = await fetch(`/api/audit/events/export?${searchParams}`, {
-    headers: apiHeaders(accessToken),
-  });
+  const response = await apiFetch(`/api/audit/events/export?${searchParams}`);
 
   if (response.status === 401) {
     throw await toApiRequestError(response, "UNAUTHORIZED");
@@ -173,9 +149,9 @@ export async function aiQuery(
   question: string,
   limit?: number
 ): Promise<AiQueryResponse> {
-  const response = await fetch("/api/ai/query", {
+  const response = await apiFetch("/api/ai/query", {
     method: "POST",
-    headers: apiHeaders(accessToken, { "Content-Type": "application/json" }),
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ question, limit }),
   });
 
@@ -201,9 +177,9 @@ export async function ingestAlert(
   accessToken: string,
   request: IngestRequest
 ): Promise<IngestResult> {
-  const response = await fetch("/api/alerts/ingest", {
+  const response = await apiFetch("/api/alerts/ingest", {
     method: "POST",
-    headers: apiHeaders(accessToken, { "Content-Type": "application/json" }),
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify(request),
   });
 
@@ -234,9 +210,9 @@ export async function streamBriefing(
     onDone: (payload: BriefingDonePayload) => void;
   }
 ): Promise<void> {
-  const response = await fetch(`/api/ai/briefing/${alertId}`, {
+  const response = await apiFetch(`/api/ai/briefing/${alertId}`, {
     method: "POST",
-    headers: apiHeaders(accessToken, { Accept: "text/event-stream" }),
+    headers: { Accept: "text/event-stream" },
   });
 
   if (response.status === 401) throw await toApiRequestError(response, "UNAUTHORIZED");
@@ -315,9 +291,7 @@ async function weatherRequestError(
 export async function fetchWeatherRules(
   accessToken: string | null
 ): Promise<WeatherRulesView> {
-  const response = await fetch(`/api/weather/rules`, {
-    headers: apiHeaders(accessToken),
-  });
+  const response = await apiFetch(`/api/weather/rules`);
   if (response.status === 401) throw await toApiRequestError(response, "UNAUTHORIZED");
   if (response.status === 403) throw await toApiRequestError(response, "ACCESS_DENIED");
   if (!response.ok) throw await weatherRequestError(response, "FETCH_WEATHER_RULES_FAILED");
@@ -328,9 +302,9 @@ export async function updateWeatherRules(
   accessToken: string | null,
   rules: WeatherRulesUpdateRequest
 ): Promise<WeatherRulesView> {
-  const response = await fetch(`/api/weather/rules`, {
+  const response = await apiFetch(`/api/weather/rules`, {
     method: "PUT",
-    headers: apiHeaders(accessToken, { "Content-Type": "application/json" }),
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify(rules),
   });
   if (response.status === 401) throw await toApiRequestError(response, "UNAUTHORIZED");

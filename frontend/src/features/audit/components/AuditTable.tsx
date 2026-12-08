@@ -10,6 +10,7 @@ import { Pagination } from "../../../shared/components/Pagination";
 import { exportAuditEvents } from "../../../shared/api/apiClient";
 import { ApiRequestError } from "../../../shared/api/apiError";
 import { useI18n, type MessageKey } from "../../../shared/i18n";
+import { matchesKeyword, rowSearchText } from "../../../shared/table/filterRows";
 import { describeApiError } from "../../../shared/i18n/errors";
 
 const PAGE_SIZE = 20;
@@ -49,6 +50,8 @@ export function AuditTable({ accessToken }: AuditTableProps) {
     size: PAGE_SIZE,
   });
   const [page, setPage] = useState(0);
+  // 用户关键字只在前端过滤已加载结果，不发送到后端（需求 10）。
+  const [actorKeyword, setActorKeyword] = useState("");
 
   const query = useAuditEvents(
     accessToken,
@@ -90,16 +93,9 @@ export function AuditTable({ accessToken }: AuditTableProps) {
     },
     []
   );
-  const handleActorChange = useCallback(
-    (e: React.ChangeEvent<HTMLInputElement>) => {
-      setParams((p) => ({
-        ...p,
-        actor: e.target.value || undefined,
-        page: 0,
-      }));
-    },
-    []
-  );
+  const handleActorChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+    setActorKeyword(e.target.value);
+  }, []);
   const handleActionToggle = useCallback(
     (action: AuditAction) => {
       setParams((p) => {
@@ -146,9 +142,19 @@ export function AuditTable({ accessToken }: AuditTableProps) {
     setPage(0);
   }, []);
 
+  const visibleItems = useMemo(
+    () =>
+      actorKeyword.trim() === ""
+        ? items
+        : items.filter((event) =>
+            matchesKeyword(rowSearchText(event), actorKeyword),
+          ),
+    [items, actorKeyword],
+  );
+
   const activeFilterSummary = useMemo(() => {
     const parts: string[] = [];
-    if (params.actor) parts.push(t("audit.activeFilter.actor", { value: params.actor }));
+    if (actorKeyword.trim()) parts.push(t("audit.activeFilter.actor", { value: actorKeyword.trim() }));
     if (params.action?.length) {
       parts.push(t("audit.activeFilter.action", {
         value: params.action.map((a) => t(ACTION_MESSAGE_KEYS[a])).join("/"),
@@ -160,7 +166,7 @@ export function AuditTable({ accessToken }: AuditTableProps) {
       }));
     }
     return parts;
-  }, [params.actor, params.action, params.outcome, t]);
+  }, [actorKeyword, params.action, params.outcome, t]);
 
   const isActionSelected = useMemo(
     () => (action: AuditAction) => (params.action ?? []).includes(action),
@@ -238,7 +244,7 @@ export function AuditTable({ accessToken }: AuditTableProps) {
           <input
             className="filter-input"
             type="text"
-            value={params.actor || ""}
+            value={actorKeyword}
             onChange={handleActorChange}
             placeholder={t("audit.actorPlaceholder")}
           />
@@ -324,6 +330,9 @@ export function AuditTable({ accessToken }: AuditTableProps) {
             total,
             filters: activeFilterSummary.length > 0 ? t("audit.summary.filtered") : "",
           })}
+          {actorKeyword.trim() !== "" && (
+            <span className="audit-summary-hint"> {t("audit.actorClientHint", { matched: visibleItems.length })}</span>
+          )}
           {total === 0 && !data.eventsCollected && !data.eventsDisabled && (
             <span className="audit-summary-hint">
               {t("audit.summary.collectorHint")}
@@ -362,14 +371,14 @@ export function AuditTable({ accessToken }: AuditTableProps) {
             </tr>
           </thead>
           <tbody>
-            {items.length === 0 ? (
+            {visibleItems.length === 0 ? (
               <tr>
                 <td colSpan={10} className="empty-state">
                   {t("audit.empty")}
                 </td>
               </tr>
             ) : (
-              items.map((event) => (
+              visibleItems.map((event) => (
                 <tr key={event.id}>
                   <td className="cell-mono">{event.occurredAt}</td>
                   <td className="cell-mono">{event.actor}</td>

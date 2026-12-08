@@ -16,6 +16,10 @@ export const alerts = {
   "alerts.filter.clearedByPlaceholder": "清除人（精确匹配）",
   "alerts.filter.keyword": "关键字",
   "alerts.filter.keywordPlaceholder": "告警内容（模糊匹配）",
+  "alerts.filter.search": "搜索",
+  "alerts.filter.searchPlaceholder": "搜索任意字段（不区分大小写，输入即过滤）",
+  "alerts.filter.matchCount": "匹配 {matched} / 已加载 {loaded} 条",
+  "alerts.filter.truncated": "数据量超过上限，仅对已加载部分排序与过滤",
   "alerts.filter.reset": "重置筛选",
 
   "alerts.column.id": "告警 ID",

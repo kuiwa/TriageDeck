@@ -1,15 +1,31 @@
-import React, { useCallback, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import type { AlertView } from "../../../shared/api/types";
 import type { AlertsQueryParams } from "../../../features/alerts/hooks/useAlerts";
 import { Pagination } from "../../../shared/components/Pagination";
-import { SEVERITY_ORDER, severityClass, severityLabel } from "../../../shared/severity";
+import { SortableHeader } from "../../../shared/components/SortableHeader";
+import { SEVERITY_ORDER, severityClass } from "../../../shared/severity";
 import { formatLocalDateTime } from "../../../shared/datetime";
+import { matchesKeyword, rowSearchText, withinRange } from "../../../shared/table/filterRows";
+import { ariaSort, useSortedRows, useTableSort, type SortValue } from "../../../shared/table/useTableSort";
 import { useI18n } from "../../../shared/i18n";
 import { describeApiError } from "../../../shared/i18n/errors";
+import { AlertFilterBar } from "./AlertFilterBar";
+
+type ActiveSortKey =
+  | "id"
+  | "severity"
+  | "source"
+  | "type"
+  | "resourceId"
+  | "message"
+  | "lastSeenAt"
+  | "occurrenceCount";
 
 interface AlertsProps {
+  /** 全量数据集（已按页拉全），过滤/排序/分页都在本组件内完成。 */
   items: AlertView[];
-  total: number;
+  /** 数据集是否因页数上限被截断。 */
+  truncated?: boolean;
   page: number;
   size: number;
   canClear: boolean;
@@ -17,10 +33,8 @@ interface AlertsProps {
   onPageChange: (page: number) => void;
   /** 点击行进入详情页 */
   onRowClick?: (alertId: string) => void;
-  /** 当前生效的过滤条件（用于与内部状态同步，切换标签时不丢失） */
-  filter?: AlertsQueryParams;
-  /** 过滤条件变化时回调；不传则不显示过滤栏 */
-  onFilterChange?: (next: Partial<AlertsQueryParams>) => void;
+  filter: AlertsQueryParams;
+  onFilterChange: (next: Partial<AlertsQueryParams>) => void;
 }
 
 interface ClearDialogProps {
@@ -71,7 +85,7 @@ function ClearDialog({ open, onClose, onConfirm, alertId }: ClearDialogProps) {
 
 export function AlertTable({
   items,
-  total,
+  truncated = false,
   page,
   size,
   canClear,
@@ -82,64 +96,50 @@ export function AlertTable({
   onFilterChange,
 }: AlertsProps) {
   const { t } = useI18n();
-  const [clearDialog, setClearDialog] = React.useState<{
-    open: boolean;
-    alertId: string;
-  } | null>(null);
-  const [clearError, setClearError] = React.useState<unknown>(null);
+  const [clearDialog, setClearDialog] = useState<{ alertId: string } | null>(null);
+  const [clearError, setClearError] = useState<unknown>(null);
 
-  // 受控组件：过滤值直接从父组件传入的 filter 读取，组件内部不再另存一份状态，
-  // 避免「父状态 + 子状态」双份存储导致的切换标签错乱。
-  const filterSeverity = filter?.severity ?? "";
-  const filterSource = filter?.source ?? "";
-  const filterFrom = filter?.from ?? "";
-  const filterTo = filter?.to ?? "";
+  const { sort, toggle } = useTableSort<ActiveSortKey>("lastSeenAt", "desc");
 
-  const hasActiveFilter = useMemo(
-    () => Boolean(filter?.severity || filter?.source || filter?.from || filter?.to),
-    [filter],
+  const accessors = useMemo<Record<ActiveSortKey, (alert: AlertView) => SortValue>>(
+    () => ({
+      id: (a) => a.id,
+      severity: (a) => SEVERITY_ORDER.indexOf(a.severity as (typeof SEVERITY_ORDER)[number]),
+      source: (a) => a.source,
+      type: (a) => a.type,
+      resourceId: (a) => a.resourceId,
+      message: (a) => a.message,
+      lastSeenAt: (a) => a.lastSeenAt,
+      occurrenceCount: (a) => a.occurrenceCount,
+    }),
+    [],
   );
 
-  const handleSeverityChange = useCallback(
-    (e: React.ChangeEvent<HTMLSelectElement>) => {
-      const v = e.target.value;
-      onFilterChange?.({ severity: v || undefined });
-    },
-    [onFilterChange],
+  const filtered = useMemo(
+    () =>
+      items.filter(
+        (alert) =>
+          (!filter.severity || alert.severity === filter.severity) &&
+          withinRange(alert.lastSeenAt, filter.from, filter.to) &&
+          matchesKeyword(
+            rowSearchText(alert, [
+              formatLocalDateTime(alert.firstSeenAt),
+              formatLocalDateTime(alert.lastSeenAt),
+            ]),
+            filter.keyword ?? "",
+          ),
+      ),
+    [items, filter.severity, filter.from, filter.to, filter.keyword],
   );
-  const handleSourceChange = useCallback(
-    (e: React.ChangeEvent<HTMLInputElement>) => {
-      const v = e.target.value.trim();
-      onFilterChange?.({ source: v || undefined });
-    },
-    [onFilterChange],
-  );
-  const handleFromChange = useCallback(
-    (e: React.ChangeEvent<HTMLInputElement>) => {
-      const v = e.target.value || undefined;
-      onFilterChange?.({ from: v });
-    },
-    [onFilterChange],
-  );
-  const handleToChange = useCallback(
-    (e: React.ChangeEvent<HTMLInputElement>) => {
-      const v = e.target.value || undefined;
-      onFilterChange?.({ to: v });
-    },
-    [onFilterChange],
-  );
-  const handleReset = useCallback(() => {
-    onFilterChange?.({ severity: undefined, source: undefined, from: undefined, to: undefined });
-  }, [onFilterChange]);
 
-  const handleClearClick = async (alertId: string) => {
-    setClearError(null);
-    try {
-      await onClear(alertId, null);
-    } catch (error) {
-      setClearError(error);
-    }
-  };
+  const sorted = useSortedRows(filtered, sort, accessors);
+  const lastPage = Math.max(0, Math.ceil(sorted.length / Math.max(1, size)) - 1);
+
+  useEffect(() => {
+    if (page > lastPage) onPageChange(lastPage);
+  }, [page, lastPage, onPageChange]);
+
+  const pageItems = sorted.slice(page * size, page * size + size);
 
   const handleConfirmClear = async (reason: string | null) => {
     if (!clearDialog) return;
@@ -158,95 +158,50 @@ export function AlertTable({
         <div>
           <h2 className="section-title" id="alerts-title">{t("alerts.active.title")}</h2>
           <p className="section-caption">
-            {t("alerts.active.summary", { total, page: page + 1, size })}
+            {t("alerts.active.summary", { total: sorted.length, page: page + 1, size })}
           </p>
         </div>
       </div>
 
-      {onFilterChange && (
-        <div className="audit-filter">
-          <div className="filter-row">
-            <span className="filter-label">{t("alerts.filter.severity")}</span>
-            <select
-              className="filter-input"
-              value={filterSeverity ?? ""}
-              onChange={handleSeverityChange}
-            >
-              <option value="">{t("common.value.all")}</option>
-              {SEVERITY_ORDER.map((s) => (
-                <option key={s} value={s}>
-                  {severityLabel(t, s)} ({s})
-                </option>
-              ))}
-            </select>
-            <span className="filter-label">{t("alerts.filter.source")}</span>
-            <input
-              className="filter-input"
-              type="text"
-              value={filterSource ?? ""}
-              onChange={handleSourceChange}
-              placeholder={t("alerts.filter.sourcePlaceholder")}
-            />
-            <span className="filter-label">{t("alerts.filter.from")}</span>
-            <input
-              className="filter-input"
-              type="datetime-local"
-              value={filterFrom ?? ""}
-              onChange={handleFromChange}
-            />
-            <span className="filter-label">{t("alerts.filter.to")}</span>
-            <input
-              className="filter-input"
-              type="datetime-local"
-              value={filterTo ?? ""}
-              onChange={handleToChange}
-            />
-            {hasActiveFilter && (
-              <button
-                type="button"
-                className="button button-quiet button-small"
-                onClick={handleReset}
-              >
-                {t("alerts.filter.reset")}
-              </button>
-            )}
-          </div>
-        </div>
-      )}
+      <AlertFilterBar
+        filter={filter}
+        onChange={onFilterChange}
+        matched={filtered.length}
+        loaded={items.length}
+        truncated={truncated}
+      />
 
       <div className="table-scroll" tabIndex={0} aria-label={t("alerts.active.scrollAria")}>
         <table className="alert-table">
           <caption className="sr-only">{t("alerts.active.caption")}</caption>
           <thead>
             <tr>
-              <th scope="col">{t("alerts.column.id")}</th>
-              <th scope="col">{t("alerts.column.severity")}</th>
-              <th scope="col">{t("alerts.column.source")}</th>
-              <th scope="col">{t("alerts.column.type")}</th>
-              <th scope="col">{t("alerts.column.resource")}</th>
-              <th scope="col">{t("alerts.column.message")}</th>
-              <th scope="col">{t("alerts.column.lastSeen")}</th>
-              <th scope="col">{t("alerts.column.occurrenceCount")}</th>
+              <SortableHeader label={t("alerts.column.id")} ariaSort={ariaSort(sort, "id")} onSort={() => toggle("id")} />
+              <SortableHeader label={t("alerts.column.severity")} ariaSort={ariaSort(sort, "severity")} onSort={() => toggle("severity")} />
+              <SortableHeader label={t("alerts.column.source")} ariaSort={ariaSort(sort, "source")} onSort={() => toggle("source")} />
+              <SortableHeader label={t("alerts.column.type")} ariaSort={ariaSort(sort, "type")} onSort={() => toggle("type")} />
+              <SortableHeader label={t("alerts.column.resource")} ariaSort={ariaSort(sort, "resourceId")} onSort={() => toggle("resourceId")} />
+              <SortableHeader label={t("alerts.column.message")} ariaSort={ariaSort(sort, "message")} onSort={() => toggle("message")} />
+              <SortableHeader label={t("alerts.column.lastSeen")} ariaSort={ariaSort(sort, "lastSeenAt")} onSort={() => toggle("lastSeenAt")} />
+              <SortableHeader label={t("alerts.column.occurrenceCount")} ariaSort={ariaSort(sort, "occurrenceCount")} onSort={() => toggle("occurrenceCount")} />
               {canClear && <th scope="col">{t("alerts.column.action")}</th>}
             </tr>
           </thead>
           <tbody>
-            {items.length === 0 ? (
+            {pageItems.length === 0 ? (
               <tr>
                 <td colSpan={canClear ? 9 : 8} className="empty-state">
                   {t("alerts.active.empty")}
                 </td>
               </tr>
             ) : (
-              items.map((alert) => (
+              pageItems.map((alert) => (
                 <tr
                   key={alert.fingerprint}
                   onClick={() => onRowClick?.(alert.id)}
                   className={onRowClick ? "row-clickable" : undefined}
                 >
-                  <td className="cell-mono cell-id">
-                    {alert.id}
-                  </td>
+                  <td className="cell-mono cell-id">{alert.id}</td>
                   <td>
                     <span className={`severity-badge ${severityClass(alert.severity)}`}>
                       {alert.severity}
@@ -264,7 +219,7 @@ export function AlertTable({
                         className="button button-quiet button-small"
                         onClick={(e) => {
                           e.stopPropagation();
-                          setClearDialog({ open: true, alertId: alert.id });
+                          setClearDialog({ alertId: alert.id });
                         }}
                         disabled={!!clearDialog}
                       >
@@ -282,7 +237,7 @@ export function AlertTable({
         <Pagination
           page={page}
           size={size}
-          total={total}
+          total={sorted.length}
           onPageChange={onPageChange}
           ariaLabel={t("alerts.active.paginationAria")}
         />
