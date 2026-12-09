@@ -109,5 +109,5 @@ sudo ./scripts/install-reverse-proxy.sh --landing-domain kevivian.com
 
 ## 提交记录
 
-- commit-id：`92abaf7`
+- commit-id：`ea24451`
 - 提交信息：`T-OPS-12(ops): 恢复根域 /runtime-config.js 白名单，修复游客登录按钮消失 [ai-generated]`
