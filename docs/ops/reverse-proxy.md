@@ -58,6 +58,7 @@ nginx（宿主机）
 nginx（宿主机）
   ├─ /                     → 127.0.0.1:8080/landing/index.html
   ├─ /assets/              → 127.0.0.1:8080（Vite 产物，与控制台共用）
+  ├─ /runtime-config.js    → 127.0.0.1:8080（首页据此显示「游客登录」）
   ├─ /favicon.ico          → 127.0.0.1:8080
   └─ 其它路径               → 404（白名单，避免把 /api、/realms 暴露到根域）
 
@@ -322,16 +323,20 @@ LANDING=kevivian.com
 curl -sSkI --resolve $LANDING:443:127.0.0.1 https://$LANDING/
 curl -sSkI --resolve www.$LANDING:443:127.0.0.1 https://www.$LANDING/
 curl -sSk  --resolve $LANDING:443:127.0.0.1 https://$LANDING/ | grep -o 'assets/[^"]*'
+# 游客按钮的前提：根域必须能读到运行期配置，而不是落到 404 白名单（ADR-0033）
+curl -sSk  --resolve $LANDING:443:127.0.0.1 https://$LANDING/runtime-config.js
 ```
 
 | 检查 | 期望 |
 |---|---|
 | `https://kevivian.com/` | `200`，HTML 含 `<title>TriageDeck` 与 `/assets/landing-*.js` |
 | 首页引用的 `/assets/...` | `200`，`content-type: application/javascript` / `text/css` |
+| `https://kevivian.com/runtime-config.js` | `200`，内容以 `window.__TD_CONFIG__ = ` 开头；后端启用了游客时含 `"guest":{...}` |
 | `https://www.kevivian.com/` | `301 https://kevivian.com/` |
 | `http://kevivian.com/` | `301 https://kevivian.com/` |
 | `https://kevivian.com/api/whoami` | `404`（根域白名单，不代理 API） |
 | 登录按钮 | 中文（默认语言）跳到 `https://app.kevivian.com/`（不带查询参数）；英文暂跳 `https://app.kevivian.com/?lang=en`，随后进入 Keycloak 登录页 |
+| 游客登录按钮 | 上面 `/runtime-config.js` 含 `guest` 时才显示；点击进入 `https://app.kevivian.com/?guest=1` 的只读会话。返回 `404` 时按钮必然消失 |
 
 ### 5.2 控制台
 
