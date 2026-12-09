@@ -155,7 +155,7 @@ docker compose up -d --build                      # 全栈（Kafka 对外监听 
 docker compose ps                                 # 看健康状态
 ./scripts/git-push.sh                             # 推送（HTTPS 偶发超时，自动指数退避重试）
 ./scripts/open-pr.sh --auto                       # 推送分支 + 建 PR + 打 automerge 标签并开启自动合并
-./scripts/apply-github-settings.sh --dry-run      # 查看仓库设置/ruleset 请求体（需 gh + admin 权限）
+./scripts/apply-github-settings.sh --dry-run      # 查看仓库设置/ruleset 请求体（需 admin 权限；gh 或 GH_TOKEN 均可）
 docker compose exec postgres psql -U triagedeck   # 本机没装 psql 时用这个
 curl -s localhost:8080/actuator/health            # 应返回 {"status":"UP"}
 cd frontend && npm run dev                        # 前端（代理 /api → 8080）

@@ -1,28 +1,36 @@
 #!/usr/bin/env bash
 # 推送当前分支并创建 PR，可选开启 squash auto-merge。
+# 无需安装 gh：有 gh 时用 gh 的登录态，没有则用 curl + PAT（见 scripts/lib/github-api.sh）。
 #
 # 用法：
 #   ./scripts/open-pr.sh                      # 推送当前分支并创建 PR（打 automerge 标签）
 #   ./scripts/open-pr.sh --auto               # 创建后立即开启 auto-merge（CI 通过后自动合并）
 #   ./scripts/open-pr.sh --no-label           # 不打 automerge 标签（不参与自动合并）
 #   ./scripts/open-pr.sh --base develop       # 指定目标分支
-#   ./scripts/open-pr.sh --dry-run            # 只打印将执行的命令
+#   ./scripts/open-pr.sh --dry-run            # 只打印将执行的操作，不推送也不调 API
+#
+# Token（任选其一）：
+#   export GH_TOKEN=<classic PAT, repo scope>
+#   printf '%s' <token> > ~/.config/triagedeck/github-token && chmod 600 ~/.config/triagedeck/github-token
 #
 # 约定：分支不能是 main/develop；工作区必须干净；PR 标题默认取最后一次提交的标题。
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT"
+# shellcheck source=scripts/lib/github-api.sh
+source "$REPO_ROOT/scripts/lib/github-api.sh"
 
 BASE_BRANCH="main"
 LABEL="automerge"
 AUTO=0
 DRY_RUN=0
 TITLE=""
+TITLE_GIVEN=0
 BODY=""
 
 usage() {
-  sed -n '2,12p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+  sed -n '2,20p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
 }
 
 while [[ $# -gt 0 ]]; do
@@ -32,7 +40,7 @@ while [[ $# -gt 0 ]]; do
     --no-label) LABEL=""; shift ;;
     --auto)     AUTO=1; shift ;;
     --dry-run)  DRY_RUN=1; shift ;;
-    --title)    TITLE="${2:?--title needs a value}"; shift 2 ;;
+    --title)    TITLE="${2:?--title needs a value}"; TITLE_GIVEN=1; shift 2 ;;
     --body)     BODY="${2:?--body needs a value}"; shift 2 ;;
     -h|--help)  usage; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
@@ -67,49 +75,76 @@ if [[ -n "$(git status --porcelain)" ]]; then
   exit 1
 fi
 
-if (( ! DRY_RUN )); then
-  if ! command -v gh >/dev/null 2>&1; then
-    cat >&2 <<'EOF'
-gh CLI not found. Install and authenticate first:
-  brew install gh
-  gh auth login -s repo,workflow
-EOF
-    exit 1
-  fi
-  if ! gh auth status >/dev/null 2>&1; then
-    echo "gh is not authenticated: run 'gh auth login -s repo,workflow'" >&2
-    exit 1
-  fi
+repo="${GH_REPO:-$(gh_api_repo_slug)}"
+if [[ ! "$repo" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; then
+  echo "cannot resolve owner/repo from origin; set GH_REPO=owner/repo" >&2
+  exit 1
 fi
+owner="${repo%%/*}"
 
-TITLE_GIVEN="$TITLE"
 TITLE="${TITLE:-$(git log -1 --format='%s')}"
 
 run ./scripts/git-push.sh "$branch"
 
-if (( ! DRY_RUN )) && gh pr view "$branch" --json number >/dev/null 2>&1; then
-  echo "[pr] PR already exists for branch '$branch'" >&2
+if (( DRY_RUN )); then
+  echo "[dry-run] GET  repos/$repo/pulls?head=$owner:$branch&state=open"
+  echo "[dry-run] POST repos/$repo/pulls  {title: $TITLE, head: $branch, base: $BASE_BRANCH}"
+  [[ -n "$LABEL" ]] && echo "[dry-run] POST repos/$repo/issues/<number>/labels  {labels: [$LABEL]}"
+  if (( AUTO )); then
+    echo "[dry-run] GraphQL enablePullRequestAutoMerge(mergeMethod: SQUASH)"
+    cat >&2 <<'EOF'
+[pr] auto-merge requested. It only waits for checks that the ruleset marks as required;
+     if 'test' is not required, the PR may merge immediately.
+EOF
+  fi
+  exit 0
+fi
+
+existing="$(gh_api_call GET "repos/$repo/pulls?head=$owner:$branch&state=open&per_page=1")"
+existing="$(printf '%s' "$existing" | tr -d '\n ' )"
+if [[ "$existing" != "[]" && -n "$existing" ]]; then
+  number="$(printf '%s' "$existing" | sed -n 's/.*"number":[[:space:]]*\([0-9][0-9]*\).*/\1/p' | head -n1)"
+  echo "[pr] PR #$number already exists for branch '$branch'" >&2
 else
-  create_args=(pr create --base "$BASE_BRANCH" --head "$branch")
-  # --fill 不能与 --title/--body 同时使用，所以只有“完全没指定标题和正文”时才用 --fill。
-  if [[ -n "$TITLE_GIVEN" || -n "$BODY" ]]; then
-    create_args+=(--title "$TITLE")
-    if [[ -n "$BODY" ]]; then
-      create_args+=(--body "$BODY")
-    else
-      create_args+=(--body "")
-    fi
-  else
-    create_args+=(--fill)
-  fi
-  if [[ -n "$LABEL" ]]; then
-    create_args+=(--label "$LABEL")
-  fi
-  run gh "${create_args[@]}"
+  payload="$(mktemp)"
+  printf '{"title":"%s","head":"%s","base":"%s","body":"%s"}' \
+    "$(gh_api_json_escape "$TITLE")" "$branch" "$BASE_BRANCH" "$(gh_api_json_escape "$BODY")" >"$payload"
+  created="$(gh_api_call POST "repos/$repo/pulls" "$payload")"
+  rm -f "$payload"
+  number="$(printf '%s' "$created" | sed -n 's/.*"number":[[:space:]]*\([0-9][0-9]*\).*/\1/p' | head -n1)"
+  echo "[pr] created #$number: $(printf '%s' "$created" | sed -n 's/.*"html_url":[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1)" >&2
+fi
+
+if [[ -n "$number" && -n "$LABEL" ]]; then
+  label_payload="$(mktemp)"
+  printf '{"labels":["%s"]}' "$(gh_api_json_escape "$LABEL")" >"$label_payload"
+  gh_api_call POST "repos/$repo/issues/$number/labels" "$label_payload" >/dev/null
+  rm -f "$label_payload"
+  echo "[pr] label '$LABEL' ensured on PR #$number" >&2
+fi
+
+if [[ -z "${number:-}" ]]; then
+  echo "[pr] could not resolve PR number; skip auto-merge" >&2
+  exit 1
 fi
 
 if (( AUTO )); then
-  run gh pr merge "$branch" --auto --squash --delete-branch
+  pr_json="$(gh_api_call GET "repos/$repo/pulls/$number")"
+  node_id="$(printf '%s' "$pr_json" | sed -n 's/.*"node_id":[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1)"
+  if [[ -z "$node_id" ]]; then
+    echo "[pr] could not resolve PR node_id; skip auto-merge" >&2
+    exit 1
+  fi
+  auto_merge_flat="$(printf '%s' "$pr_json" | tr -d ' \n\t')"
+  if [[ "$auto_merge_flat" == *'"auto_merge":{'* ]]; then
+    echo "[pr] auto-merge already enabled for PR #$number" >&2
+  else
+    gh_api_graphql \
+      "{\"id\":\"$node_id\",\"method\":\"SQUASH\"}" \
+      'mutation($id: ID!, $method: PullRequestMergeMethod!) { enablePullRequestAutoMerge(input: {pullRequestId: $id, mergeMethod: $method}) { pullRequest { number } } }' \
+      >/dev/null
+    echo "[pr] auto-merge (squash) enabled for PR #$number" >&2
+  fi
   cat >&2 <<'EOF'
 [pr] auto-merge requested. It only waits for checks that the ruleset marks as required;
      if 'test' is not required, the PR may merge immediately.

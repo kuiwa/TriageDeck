@@ -66,6 +66,18 @@
   首次配置需要 admin 权限（脚本或 UI）。
 - 回滚：禁用 ruleset 或删除 `automerge.yml`；单个 PR 用 `gh pr merge <n> --disable-auto` 取消。
 
+## 修订记录
+
+### 2026-12-09：无 `gh` 环境支持（T-OPS-09）
+
+- 新增 `scripts/lib/github-api.sh`：统一 token 解析（`$GH_TOKEN` → `$GITHUB_TOKEN` → `gh auth token` →
+  `~/.config/triagedeck/github-token`，后者须 600）与 REST/GraphQL 调用；有 `gh` 用 `gh`，没有则用 curl。
+- `scripts/open-pr.sh`、`scripts/apply-github-settings.sh` 改为走该 lib：建 PR、打标签、
+  `enablePullRequestAutoMerge`（GraphQL，`SQUASH`）、repo 设置与 ruleset 全部可用 curl + PAT 完成。
+- 文档补充三条无 `gh` 路径（便携二进制 / PAT + curl / 纯网页）与 401/403 排障。
+- 契约与工作流未变；token 只进 `Authorization` 头，不打印、不落盘。
+
 ## 提交记录
 
 - `c64c9b7` T-OPS-08(ci): 分支推送 + PR + label 门控 automerge [ai-generated]
+- T-OPS-09(ci): 无 gh 环境改用 curl + PAT（见修订记录）

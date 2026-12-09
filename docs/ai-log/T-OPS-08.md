@@ -14,3 +14,11 @@
 - `--dry-run`：两个脚本只打印、不发请求。
 - YAML：三个 workflow 解析通过（见提交前验证输出）。
 - 前端：`npm run typecheck` 在 PR 分支上可执行。
+
+## 追加（T-OPS-09，2026-12-09 11:2x）
+
+- 用户反馈本地装不了 `gh`。新增 `scripts/lib/github-api.sh`（token 解析 + REST/GraphQL + curl 回退），
+  `open-pr.sh` / `apply-github-settings.sh` 去掉硬依赖 `gh`。
+- 验证：`bash -n` 三个脚本通过；无 token 时输出指引；伪造 token 时 REST 401 被正确识别并退出 1；
+  JSON 转义用 jq 往返校验通过；OpenGraphQL payload 用 `jq -e` 解析通过；`open-pr.sh --dry-run` 走通全部参数组合。
+- 人工：仍需仓库 admin 提供 PAT（`repo` scope）或执行网页步骤；token 不入库。

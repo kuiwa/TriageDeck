@@ -2,19 +2,22 @@
 # 幂等应用 GitHub 侧设置：允许 auto-merge、squash-only、自动删分支，
 # 并把默认分支 ruleset 改为「必需 PR + 必需检查 test + 分支需最新」。
 #
-# 前置：
-#   brew install gh
-#   gh auth login -s repo,admin:org   # 或具备 Administration: write 的 PAT
+# 不需要 gh：有 gh 时用它的登录态，没有则用 curl + PAT（见 scripts/lib/github-api.sh）。
+# 需要仓库 admin 权限。
 #
 # 用法：
-#   ./scripts/apply-github-settings.sh --dry-run   # 打印请求体，不改任何设置
+#   ./scripts/apply-github-settings.sh --dry-run   # 只打印请求体，不改任何设置
 #   ./scripts/apply-github-settings.sh             # 实际应用
+#   GH_TOKEN=<PAT> ./scripts/apply-github-settings.sh
 #
-# 说明：脚本只使用本机 gh 的登录态，不接收、不回显任何 token。
+# 说明：token 只放进 Authorization 头，不打印、不落盘；也可放在
+#       ~/.config/triagedeck/github-token（chmod 600）。
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT"
+# shellcheck source=scripts/lib/github-api.sh
+source "$REPO_ROOT/scripts/lib/github-api.sh"
 
 DRY_RUN=0
 RULESET_NAME="protect-default"
@@ -25,16 +28,12 @@ while [[ $# -gt 0 ]]; do
     --dry-run) DRY_RUN=1; shift ;;
     --ruleset) RULESET_NAME="${2:?--ruleset needs a value}"; shift 2 ;;
     --check)   REQUIRED_CHECK="${2:?--check needs a value}"; shift 2 ;;
-    -h|--help) sed -n '2,14p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,18p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
 done
 
-repo="${GH_REPO:-}"
-if [[ -z "$repo" ]]; then
-  repo="$(git remote get-url origin \
-    | sed -E 's#^git@github\.com:#https://github.com/#; s#^https://github\.com/##; s#\.git$##; s#/$##')"
-fi
+repo="${GH_REPO:-$(gh_api_repo_slug)}"
 if [[ ! "$repo" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; then
   echo "cannot resolve owner/repo from origin; set GH_REPO=owner/repo" >&2
   exit 1
@@ -96,39 +95,39 @@ JSON
 if (( DRY_RUN )); then
   echo "[dry-run] PATCH repos/$repo"
   cat "$repo_body"
-  echo "[dry-run] PUT/POST ruleset '$RULESET_NAME'"
+  echo "[dry-run] GET   repos/$repo/rulesets"
+  echo "[dry-run] PUT   repos/$repo/rulesets/<id>  (or POST if absent)"
   cat "$ruleset_body"
   echo "[dry-run] no changes applied"
   exit 0
 fi
 
-if ! command -v gh >/dev/null 2>&1; then
-  echo "gh CLI not found: brew install gh && gh auth login -s repo,admin:org" >&2
-  exit 1
-fi
-if ! gh auth status >/dev/null 2>&1; then
-  echo "gh is not authenticated: gh auth login -s repo,admin:org" >&2
-  exit 1
-fi
+# 先确认 token 可用，避免半途失败只改了一半设置。
+gh_api_call GET "repos/$repo" >/dev/null
 
 echo "[settings] PATCH repos/$repo"
-gh api -X PATCH "repos/$repo" --input "$repo_body" >/dev/null
+gh_api_call PATCH "repos/$repo" "$repo_body" >/dev/null
 
-ruleset_id="$(gh api "repos/$repo/rulesets" \
-  --jq ".[] | select(.name == \"${RULESET_NAME}\") | .id" | head -n1)"
+list="$(gh_api_call GET "repos/$repo/rulesets?per_page=100")"
+compact="$(printf '%s' "$list" | tr -d ' \n\t')"
+ruleset_id="$(printf '%s' "$compact" \
+  | sed -n "s/.*\"id\":\\([0-9][0-9]*\\),\"name\":\"${RULESET_NAME}\".*/\\1/p" | head -n1)"
 
 if [[ -n "$ruleset_id" ]]; then
   echo "[settings] update ruleset '$RULESET_NAME' (id=$ruleset_id)"
-  gh api -X PUT "repos/$repo/rulesets/$ruleset_id" --input "$ruleset_body" >/dev/null
+  gh_api_call PUT "repos/$repo/rulesets/$ruleset_id" "$ruleset_body" >/dev/null
 else
   echo "[settings] create ruleset '$RULESET_NAME'"
-  gh api -X POST "repos/$repo/rulesets" --input "$ruleset_body" >/dev/null
+  created="$(gh_api_call POST "repos/$repo/rulesets" "$ruleset_body")"
+  ruleset_id="$(printf '%s' "$created" | tr -d ' \n\t' \
+    | sed -n 's/^{"id":\([0-9][0-9]*\).*/\1/p' | head -n1)"
 fi
 
-echo "[settings] current repo flags:"
-gh api "repos/$repo" \
-  --jq '{allow_auto_merge, allow_squash_merge, allow_merge_commit, allow_rebase_merge, delete_branch_on_merge}'
-echo "[settings] current rulesets:"
-gh api "repos/$repo/rulesets" \
-  --jq '.[] | select(.name == "'"$RULESET_NAME"'") | {id, name, enforcement}'
-echo "[settings] done. Verify with: gh api repos/$repo/rulesets"
+echo "[settings] verify:"
+gh_api_call GET "repos/$repo" | grep -oE '"allow_auto_merge": *(true|false)' || true
+gh_api_call GET "repos/$repo" | grep -oE '"delete_branch_on_merge": *(true|false)' || true
+if [[ -n "${ruleset_id:-}" ]]; then
+  gh_api_call GET "repos/$repo/rulesets/$ruleset_id" \
+    | grep -oE '"enforcement": *"(active|evaluate|disabled)"' || true
+fi
+echo "[settings] done."
