@@ -141,5 +141,5 @@ token 已由 `apiFetch` 在每次请求时通过 `ensureFreshToken()` 现取，�
 
 ## 提交记录
 
-- commit-id：（实施后回填）
+- commit-id：`266114d`
 - 提交信息：`T-OPS-10(repo): 项目质量整理与配置加固 [ai-generated]`
