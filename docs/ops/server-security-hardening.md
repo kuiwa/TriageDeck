@@ -32,7 +32,7 @@
 | 2 | 收紧 Docker 宿主机端口 | 进行中 | 2026-12-02 | `/opt/triagedeck/compose.debug.yml` 移除 Postgres 宿主机端口，并将 Keycloak 限定为 IPv4 发布；App/Keycloak 仍按用户要求对所有 IPv4 开放调试，待调试结束后改为仅 loopback |
 | 3 | 启用 UFW | 已完成 | 2026-12-02 | UFW active；默认 deny incoming、allow outgoing；SSH 限制为当前管理来源；80/443 开放；8080/8081 仅有 IPv4 规则。Docker 发布端口仍以云安全组规则控制 |
 | 4 | 收紧 SSH 登录策略 | 已完成 | 2026-12-02 | `sshd -t` 成功；`sshd -T` 显示 `passwordauthentication no`、`permitrootlogin no`、`pubkeyauthentication yes`；UFW 启用后新密钥会话验证成功 |
-| 5 | 限制 Keycloak 管理入口 | 进行中 | — | 临时公开的 `8081` 可绕过 Nginx 并访问 Keycloak 管理路径；关闭调试端口或将来源限制到管理员 IP 后再完成此项 |
+| 5 | 限制 Keycloak 管理入口 | 进行中 | 2026-12-09 | 8081 已只绑 `127.0.0.1`（外网 Connection refused）且 UFW 8080/8081 规则已删除；`/admin/` 由 nginx 控制（Basic Auth 或 deny all，见 ADR-0030）。待验证：外网 `/admin/` 返回 401/403、带凭据可进 |
 | 6 | 验证公网暴露面与服务可用性 | 受阻 | — | 8080 App health、8081 OIDC discovery 可从公网返回 200；5432 不可达。域名 HTTPS 仍受 Tencent DNSPod 备案拦截，需完成 ICP 备案后复测 |
 | 7 | 确认备份与恢复方式 | 待执行 | — | 明确业务库和 Keycloak 库的备份位置、访问权限与恢复步骤；备份不只保存在本机 |
 | 8 | 自动安全更新 | 已完成 | 2026-12-02 | 只读检查结果：`unattended-upgrades` enabled 且 active；后续定期复核服务状态 |
@@ -110,3 +110,21 @@ Keycloak 的 `/realms/` 和 `/resources/` 是登录流程使用的路径，不�
 - 收紧 SSH：新增 `/etc/ssh/sshd_config.d/00-triagedeck-hardening.conf`，关闭密码认证与 root 登录；`sshd -t` 成功，UFW 启用后密钥新会话成功。
 - 启用 UFW：默认拒绝入站；SSH 仅允许当前管理来源；80/443 及经用户确认的临时 IPv4 调试端口可入站。UFW 不应被视为 Docker 发布端口的唯一边界。
 - 受阻项：Keycloak `/admin/` 仍可经公开 8081 直达；域名 HTTPS 仍需 ICP 备案/接入完成后复测。Postgres 备份与恢复方式仍待确认。
+
+### 2026-12-09（UTC+8）
+
+- 背景：腾讯云安全中心高危通知「Keycloak 暴露在公网 443，可被利用组件漏洞勒索」。
+- 核实：443 的唯一监听者是宿主机 nginx，`/realms/` `/resources/` `/admin/` 反代到
+  `127.0.0.1:8081`；8080/8081 本身已只绑回环（外网 Connection refused），
+  真实暴露面是 **`/admin/` 无鉴权 + Keycloak 26.0 + start-dev**（ADR-0030）。
+- Keycloak：镜像 `26.0 → 26.8.2`，`start-dev → start`（生产模式，`KC_HTTP_ENABLED=true`、
+  `KC_CACHE=local`、`KC_BOOTSTRAP_ADMIN_*`）；`keycloak-init` 幂等设置
+  `triagedeck` realm `sslRequired=external`、master realm 防爆破。
+- 升级备份：`deploy-server.sh` 在 `compose up` 前 `pg_dump -Fc keycloak` 到
+  `/opt/triagedeck/backups/`（保留 10 份）；部署前预检拒绝 `TRIAGEDECK_*_HOST_BIND=0.0.0.0`。
+- 接入层：`/admin/` 由 nginx 访问控制保护（htpasswd 只在服务器），
+  两个 HTTPS 站点加 `server_tokens off` + HSTS，新增 443 `default_server` +
+  `ssl_reject_handshake`（IP 扫描在握手阶段被拒）。
+- 主机防火墙：删除 UFW 的 `8080/tcp`、`8081/tcp`、`8443/tcp` 放行（保留 22/80/443）。
+- 待办（需控制台权限）：腾讯云安全组同步删除 8080/8081/8443 入站，然后用
+  「重新检测」验证；若 `/realms/triagedeck` 仍被判为暴露，按公开 OIDC 端点提交申诉说明。

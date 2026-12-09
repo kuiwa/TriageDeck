@@ -170,7 +170,12 @@ docker compose -f docker-compose.yml -f compose.server.yml logs --tail=100 kafka
   并不会更新已有 realm（客户端回调/属性会静默落后）。手工补跑：
   `TD_COMPOSE=server ./scripts/sync-keycloak-client.sh`。
 - 8080 / 8081 默认只绑定 `127.0.0.1`（`TRIAGEDECK_APP_HOST_BIND` / `TRIAGEDECK_KEYCLOAK_HOST_BIND`，
-  见 ADR-0024），公网只经 nginx 的 80/443。需要临时公网直连排障再显式改回 `0.0.0.0`。
+  见 ADR-0024），公网只经 nginx 的 80/443。`deploy-server.sh` 现在会**直接拒绝**
+  `0.0.0.0` / `::`：容器端口不再允许绕过 nginx 暴露（ADR-0030）。排障用 SSH 隧道：
+  `ssh -L 8081:127.0.0.1:8081 <user>@<server>`。
+- `/admin/`（Keycloak 管理后台）由 nginx 访问控制保护，默认 `deny all`，
+  运维按 [`reverse-proxy.md`](./reverse-proxy.md) §2.2 生成 htpasswd 后用
+  `install-reverse-proxy.sh --admin-basic-auth` 开启。它不属于 CD 下发内容（只改宿主机 nginx）。
 - Keycloak discovery 的 `issuer` 必须等于 app 的 `KEYCLOAK_ISSUER_URI`；两者都由
   `.env` 的 `KEYCLOAK_PUBLIC_URL` 派生，不一致会导致登录后 401 循环。可在服务器核对：
 
@@ -187,6 +192,41 @@ curl -fsS https://app.kevivian.com/realms/triagedeck/.well-known/openid-configur
 
 这一命令只启动 `.env` 中**当前**的镜像 tag，不会发布新版本，也没有 CD 的部署前快照与
 自动回滚。发新版本请走 `main` 的 CI/CD；确需手动换版本时按下面「指定 app 版本」操作。
+
+### 0.4 Keycloak 版本升级与数据库备份（ADR-0030）
+
+`keycloak` 镜像从 `26.0` 升到 `26.8.2` 时，Keycloak 会在启动时执行**不可逆**的
+DB schema 迁移。CD 的自动回滚只恢复镜像与 Compose 文件，**不会回滚数据库**，
+因此 `deploy-server.sh` 在 `compose up` 之前自动做一次逻辑备份：
+
+```bash
+# 位置（只留在服务器，.gitignore 已忽略）
+/opt/triagedeck/backups/keycloak-<UTC 时间戳>.dump   # pg_dump -Fc，保留最近 10 份
+```
+
+备份失败（磁盘满、postgres 未起等）只打印 `WARN` 并继续部署，属已知取舍：
+升级窗口内仍有前一份备份可用。首次升级前建议手工再打一份兜底。
+
+升级后若 `keycloak` 一直 unhealthy、自动回滚也起不来（旧镜像读新 schema 会失败），
+按下面顺序恢复，**不要**在恢复数据库前反复 `up -d`：
+
+```bash
+cd /opt/triagedeck
+ls -1t backups/keycloak-*.dump | head -n1        # 找到升级前的备份
+docker compose -f compose.server.yml stop keycloak
+docker compose -f compose.server.yml exec -T postgres psql -U triagedeck -d postgres   -c 'DROP DATABASE IF EXISTS keycloak;' -c 'CREATE DATABASE keycloak OWNER triagedeck;'
+docker compose -f compose.server.yml exec -T postgres   pg_restore -U triagedeck -d keycloak --no-owner --clean --if-exists   < backups/keycloak-<ts>.dump
+# 再把 docker-compose.yml 的 keycloak image 临时改回 quay.io/keycloak/keycloak:26.0 并重启
+```
+
+升级后核对（任一失败都按上面回滚）：
+
+```bash
+cd /opt/triagedeck
+docker compose -f compose.server.yml images keycloak     # 期望 26.8.2
+curl -fsS https://app.kevivian.com/realms/triagedeck/.well-known/openid-configuration   | python3 -c 'import json,sys; print(json.load(sys.stdin)["issuer"])'
+curl -sI https://app.kevivian.com/admin/ | head -n1      # 期望 401（Basic Auth）或 403（deny）
+```
 
 ### 指定 app 版本
 

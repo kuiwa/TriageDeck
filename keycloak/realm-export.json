@@ -4,7 +4,7 @@
   "internationalizationEnabled": true,
   "supportedLocales": ["en", "zh-CN"],
   "defaultLocale": "zh-CN",
-  "sslRequired": "none",
+  "sslRequired": "external",
   "eventsEnabled": true,
   "eventsListeners": ["jboss-logging"],
   "enabledEventTypes": ["LOGIN", "LOGOUT", "LOGIN_ERROR"],
