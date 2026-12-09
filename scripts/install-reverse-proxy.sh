@@ -104,12 +104,19 @@ admin_access_directives() {
 }
 
 render_conf() {
-  local directives
+  local directives rendered
   directives="$(admin_access_directives)"
   # 用环境变量传多行替换值：awk -v 不接受含换行的字符串。
-  sed "s/app\.kevivian\.com/${DOMAIN//./\\.}/g" "$SRC_CONF" \
+  # 只匹配「整行就是占位符」的那一行，避免把注释里提到的标记也替换掉
+  # （否则 auth_basic 会被插到 server 作用域，整站都要求登录）。
+  rendered="$(sed "s/app\.kevivian\.com/${DOMAIN//./\\.}/g" "$SRC_CONF" \
     | ADMIN_ACCESS_DIRECTIVES="$directives" \
-      awk '{ if ($0 ~ /@@ADMIN_ACCESS@@/) print ENVIRON["ADMIN_ACCESS_DIRECTIVES"]; else print }'
+      awk '{ if ($0 ~ /^[[:space:]]*@@ADMIN_ACCESS@@[[:space:]]*$/) print ENVIRON["ADMIN_ACCESS_DIRECTIVES"]; else print }')"
+  if grep -q '@@ADMIN_ACCESS@@' <<<"$rendered"; then
+    echo "internal error: /admin/ 访问策略占位未被替换" >&2
+    return 1
+  fi
+  printf '%s\n' "$rendered"
 }
 
 render_landing_conf() {
