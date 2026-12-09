@@ -15,7 +15,7 @@ export function useAiQuery(accessToken: string | null) {
   return useMutation<AiQueryResponse, Error, AiQueryVariables>({
     mutationFn: async ({ question, limit }) => {
       if (!accessToken) throw new ApiRequestError("NO_TOKEN");
-      return await aiQuery(accessToken, question, limit);
+      return await aiQuery(question, limit);
     },
   });
 }

@@ -85,7 +85,7 @@ export function useAlertDetail(
     queryKey: ["alerts", "detail", id ?? ""],
     queryFn: async () => {
       if (!id) throw new Error("NO_ALERT_ID");
-      return await getAlertDetail(accessToken ?? "", id);
+      return await getAlertDetail(id);
     },
     enabled: !!accessToken && enabled && !!id,
     staleTime: 10_000,

@@ -73,7 +73,7 @@ export function AuditTable({ accessToken }: AuditTableProps) {
     try {
       // 导出不带分页参数，服务端返回全部匹配行（受 50000 行上限保护）
       const { page, size, ...exportParams } = params;
-      await exportAuditEvents(accessToken, exportParams);
+      await exportAuditEvents(exportParams);
     } catch (error) {
       setExportError(error);
     } finally {

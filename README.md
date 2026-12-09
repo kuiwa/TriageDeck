@@ -1,9 +1,9 @@
 # TriageDeck
 
-> 告警分诊台 + 统一审计的控制台。单进程 Spring Boot 模块化单体，前端静态资源打进同一个 jar；
-> Docker Compose 一键拉起 app / Keycloak / PostgreSQL / Kafka 四容器。
+> 告警分诊台 + 统一审计的控制台。单进程 Spring Boot 模块化单体，前端构建产物打进同一个 jar；
+> Docker Compose 一键拉起 app / Keycloak / PostgreSQL / Kafka / Redis 五容器。
 
-**分支状态**：`develop2` 已完成 v1 主体功能（T01–T12），T13 收尾中，待合并。合并前请走一遍 [合并前检查清单](#12-合并前检查清单)。
+**分支状态**：`main` 已合并 v1 主体功能（T01–T13）与天气/控制台增强；CI 通过后由 CD 自动部署到生产（见 `docs/ops/cd-deployment.md`）。合并前请走一遍 [合并前检查清单](#12-合并前检查清单)。
 
 ---
 
@@ -37,7 +37,7 @@ platform → 无业务依赖（注解、事件总线、Kafka、错误、ID、时
 ```
 
 - 跨模块只允许：领域事件、`@Auditable` 注解、显式暴露的只读接口；不允许 import 别的模块 Repository。
-- 模块边界目前靠包结构 + 评审约束（ArchUnit 依赖已预留，边界测试待补）。
+- 模块边界目前靠包结构 + 评审约束；每个模块都有 ArchUnit 测试（`*ArchitectureTest`）断言依赖方向。
 
 ### 2.2 请求链路
 
@@ -70,13 +70,13 @@ Kafka 单节点 KRaft。容器内 app 连 `kafka:9092`；宿主机工具连 `loc
 | 消息 | Kafka（KRaft 单节点），spring-kafka |
 | AI | OpenAI 兼容 Chat Completions（JDK HttpClient 直连）+ 关键词规则回退；Spring AI 依赖已预留未启用 |
 | 前端 | React 19 + TypeScript + Vite + TanStack Query |
-| 测试 | JUnit 5 + Spring Boot Test（当前以单测为主）；Testcontainers / ArchUnit 已在依赖清单预留，IT 基建待补 |
+| 测试 | JUnit 5 + Spring Boot Test（以单测为主，含各模块 ArchUnit 边界测试）；Testcontainers 集成测试（`*IT`）待补 |
 
 ## 4. 目录结构
 
 ```text
 .
-├── app/                    Spring Boot 启动模块（配置、Flyway 迁移、静态资源）
+├── app/                    Spring Boot 启动模块（配置、Flyway 迁移；前端产物由 Dockerfile 打入）
 ├── platform/               横切：@Auditable、@RequirePermission、事件总线、ApiError、TraceIds
 ├── security/               Spring Security + Casbin 授权
 ├── alert/                  告警摄入/去重/列表/详情/清除/历史
@@ -154,7 +154,7 @@ docker compose exec postgres psql -U triagedeck -d postgres -c "CREATE DATABASE 
 > - 选「仅 app」时会**自动补齐** `postgres / kafka / keycloak`；选「仅 keycloak」会自动补齐 `postgres`（keycloak 现在依赖 postgres 库）；若 kafka 是本次新启动的，还会自动跑一次 `kafka-init` 建 topic。
 > - 启动 keycloak 前脚本会确保 `keycloak` 库存在（不存在则 `CREATE DATABASE`），新机器/清库后无需手工建库。
 > - `docker compose up --wait` 失败时，脚本会列出未运行/不健康容器的 `state / exit / oom / health` 与最近 20 行日志，并给出常见原因（Docker 内存不足导致 kafka 被 OOMKill 时 `oom=true`、`exit=137`）。
-> - 四容器同时运行建议：**Docker Desktop ≥6GB**；**macOS 本机 Colima 4GB（保守 3GB）、CPU 2**（该机器总共 8GB 内存）。
+> - 五容器同时运行建议：**Docker Desktop ≥6GB**；**macOS 本机 Colima 4GB（保守 3GB）、CPU 2**（该机器总共 8GB 内存）。
 >   不到 4GB 时脚本会先打 `WARN`，并同时给出两种运行时的扩容命令：
 >   - Colima：`colima stop && colima start --memory 4 --cpu 2`（改 `~/.colima/default/colima.yaml` 的 `memory`/`cpu` 后 `colima restart` 可持久化）
 >   - Docker Desktop：Settings → Resources → Memory ≥6GB（调大后 Apply & Restart）
@@ -343,7 +343,7 @@ docker compose down            # 不要加 -v，保留 PostgreSQL 数据
 | `docker compose` 报 `POSTGRES_PASSWORD is required` | `.env` 缺少必填变量；按 `.env.example` 补齐 |
 | `audit_event` 没有登录记录 | 同上；另外 Keycloak 只在真实登录/登出动作时产生事件 |
 | 改了 `realm-export.json` 不生效 | Keycloak 无数据卷，`--import-realm` 只在**创建容器**时导入：`docker compose up -d --force-recreate keycloak` |
-| 前端 404 / 界面是旧的 | `app/src/main/resources/static` 仍是旧构建；按第 12 节重新构建并同步 |
+| 前端 404（本地直接跑 jar） | 前端产物不再入库：用 `cd frontend && npm run dev`（:5173）或 `docker compose up -d --build app` 由 Dockerfile 构建 |
 | 前端请求 404 | 开发时用 `:5173`（带 `/api` 代理），不要直接用静态服务器打开 |
 | 简报 SSE 失败 | 必须 POST + `Accept: text/event-stream`（前端已用 fetch 流解析，不要用 EventSource） |
 
@@ -359,11 +359,7 @@ docker compose config -q
 # 2) 前端类型检查 + 构建
 cd frontend && npm run typecheck && npm run build
 
-# 3) 把前端产物同步进 jar（static 是提交物，必须与源码一致）
-rm -rf ../app/src/main/resources/static/assets
-cp -R dist/* ../app/src/main/resources/static/
-
-# 4) 回到仓库根，全栈重建 + 健康检查
+# 3) 回到仓库根，全栈重建（Dockerfile 会构建前端并打进 jar）+ 健康检查
 cd ..
 docker compose up -d --build
 curl -s localhost:8080/actuator/health
@@ -384,12 +380,13 @@ curl -s localhost:8080/actuator/health
 - `AlertReadPort` 只读 `alerts_active`：AI 自然语言查询与简报目前仅覆盖**活动告警**，历史范围不支持。
 - AI 查询与告警上报视图的样式仍以基础布局为主（部分类名尚无样式定义）。
 - Keycloak 无持久化卷：重建容器会重置 realm（演示账号随导出文件恢复，手工改动会丢失）。
-- 前端静态资源是提交物：改前端后必须重新构建并同步到 `app/src/main/resources/static`（见第 12 节）。
+- 前端产物不再入库（ADR-0032 §7）：`./gradlew :app:bootRun` 或直接 `java -jar` 不带界面，本地看页面请用 `cd frontend && npm run dev`（:5173，代理 `/api`）或 `docker compose up -d --build app`。
 
 ## 14. 文档索引
 
 | 你想知道 | 读这个 |
 |---|---|
+| 项目结构、链路图、配置与排障地图 | `docs/architecture-overview.md` |
 | 需求原文（US 编号） | `docs/01-requirements.md` |
 | 本期范围与需求勘误 | `docs/03-scope-v1.md` |
 | 总体设计与端点地图 | `docs/02-design.md` |
@@ -398,7 +395,7 @@ curl -s localhost:8080/actuator/health
 | 接口契约（机器可读） | `docs/api/openapi.yaml` |
 | 数据库 ER / 索引 | `docs/db/schema-v1.md` |
 | 任务与验收 | `docs/ai-tasks.md` |
-| 决策记录 | `docs/adr/0001…0010` |
+| 决策记录 | `docs/adr/`（0001…0032） |
 | 需求追溯 | `docs/traceability.md` |
 | 每个任务的实施记录 | `docs/ai-log/Txx.md` |
 

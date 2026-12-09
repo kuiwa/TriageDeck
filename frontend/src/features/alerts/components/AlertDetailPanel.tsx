@@ -195,7 +195,7 @@ export function AlertDetailPanel({
     setBriefing(null);
     setBriefingError(null);
     try {
-      await streamBriefing(accessToken, detail.id, {
+      await streamBriefing(detail.id, {
         onDelta: (text) => setStreamText((prev) => prev + text),
         onDone: (payload) => setBriefing(payload),
       });

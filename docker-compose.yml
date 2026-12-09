@@ -16,6 +16,11 @@
 
 name: triagedeck
 
+# 游客只读账号口令的单一真值来源（ADR-0032 §3）：
+# keycloak / keycloak-init / app 三处都引用这个锚点，避免各写一份默认值后漂移。
+# 该口令会经 /runtime-config.js 公开下发，属于演示凭据，不要复用真人 viewer 的密码。
+x-guest-password: &guest-password ${KC_DEMO_GUEST_PASSWORD:-change-me-guest}
+
 services:
   postgres:
     image: postgres:16
@@ -124,9 +129,8 @@ services:
       KC_DEMO_ADMIN_PASSWORD: ${KC_DEMO_ADMIN_PASSWORD:?KC_DEMO_ADMIN_PASSWORD is required, see .env.example}
       KC_DEMO_OPERATOR_PASSWORD: ${KC_DEMO_OPERATOR_PASSWORD:?KC_DEMO_OPERATOR_PASSWORD is required, see .env.example}
       KC_DEMO_VIEWER_PASSWORD: ${KC_DEMO_VIEWER_PASSWORD:?KC_DEMO_VIEWER_PASSWORD is required, see .env.example}
-      # 游客只读账号（realm 角色 viewer）；密码会经 /runtime-config.js 公开下发给官网，
-      # 只用于隔离的 guest 账号，不要复用真人 viewer 的密码。
-      KC_DEMO_GUEST_PASSWORD: ${KC_DEMO_GUEST_PASSWORD:-change-me-guest}
+      # 游客只读账号（realm 角色 viewer）；口令来源见文件顶部 x-guest-password 锚点。
+      KC_DEMO_GUEST_PASSWORD: *guest-password
       KC_COLLECTOR_SECRET: ${KC_COLLECTOR_SECRET:?KC_COLLECTOR_SECRET is required, see .env.example}
     # 生产模式：首启要构建 provider 并执行 DB 迁移，start-dev 换成 start 后启动更慢。
     command: ["start", "--import-realm"]
@@ -166,7 +170,7 @@ services:
       KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?KEYCLOAK_ADMIN_PASSWORD is required, see .env.example}
       KEYCLOAK_INIT_SERVER: http://keycloak:8080
       KEYCLOAK_INIT_REALM: triagedeck
-      KC_DEMO_GUEST_PASSWORD: ${KC_DEMO_GUEST_PASSWORD:-change-me-guest}
+      KC_DEMO_GUEST_PASSWORD: *guest-password
     volumes:
       - ./keycloak/triagedeck-spa-client.patch.json:/opt/keycloak/data/import/triagedeck-spa-client.patch.json:ro
       - ./keycloak/triagedeck-guest-client.patch.json:/opt/keycloak/data/import/triagedeck-guest-client.patch.json:ro
@@ -279,6 +283,8 @@ services:
       APP_ALERT_CACHE_ENABLED: ${APP_ALERT_CACHE_ENABLED:-false}
       # Metrics 默认不通过 HTTP 暴露；启用后仍需 admin JWT
       MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: ${MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE:-health,info}
+      # 健康端点详情：本地默认 always（调试）；服务器由 compose.server.yml 覆盖为 never
+      MANAGEMENT_ENDPOINT_HEALTH_SHOW_DETAILS: ${MANAGEMENT_ENDPOINT_HEALTH_SHOW_DETAILS:-always}
       # 非 Kafka 模式下必须关闭 Kafka 监听容器（scripts/start-stack.sh 会自动设置）。
       # notify 模块的 @KafkaListener 不受 ingress.mode 约束，未启动 Kafka 时它仍会连
       # kafka:9092，主机名解析失败 → app 启动即退出：'No resolvable bootstrap urls in bootstrap.servers'。
@@ -290,11 +296,11 @@ services:
       WEATHER_RULES_FILE: file:/etc/triagedeck/weather/weather-alert-rules.json
       WEATHER_REGISTRY_FILE: file:/etc/triagedeck/weather/weather-registry.json
       # 官网「游客登录」：默认开启，账号 guest 只读（viewer 角色）。
-      # 密码会经 /runtime-config.js 公开下发，属于演示凭据，不是秘密。
+      # 口令与 keycloak 侧同源（文件顶部 x-guest-password 锚点），会经 /runtime-config.js 公开下发。
       GUEST_ENABLED: ${GUEST_ENABLED:-true}
       GUEST_CLIENT_ID: ${GUEST_CLIENT_ID:-triagedeck-guest}
       GUEST_USERNAME: ${GUEST_USERNAME:-guest}
-      GUEST_PASSWORD: ${KC_DEMO_GUEST_PASSWORD:-change-me-guest}
+      GUEST_PASSWORD: *guest-password
       # 控制台「返回首页」目标。默认留空：本地栈与 IP 直连都回落到同源 /landing/index.html，
       # 不会跳到线上；服务器由 compose.server.yml 注入根域。
       APP_HOME_URL: ${APP_HOME_URL:-}

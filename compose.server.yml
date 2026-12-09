@@ -40,6 +40,8 @@ services:
       - "${TRIAGEDECK_APP_HOST_BIND:-127.0.0.1}:8080:8080"
     environment:
       KEYCLOAK_ISSUER_URI: ${KEYCLOAK_PUBLIC_URL:?set KEYCLOAK_PUBLIC_URL in /opt/triagedeck/.env}/realms/triagedeck
+      # 生产健康端点只返回 {"status":"UP"}，不向匿名扫描器泄漏 DB/磁盘等内部状态（ADR-0032 §2）。
+      MANAGEMENT_ENDPOINT_HEALTH_SHOW_DETAILS: never
       # 服务器上官网在根域，控制台顶栏「返回首页」必须跨源跳转；本地栈留空走同源。
       APP_HOME_URL: ${APP_HOME_URL:-https://kevivian.com}
 

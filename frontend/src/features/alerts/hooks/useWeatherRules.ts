@@ -15,7 +15,7 @@ export function useWeatherRules(accessToken: string | null, enabled = true) {
     queryKey: ["weather", "rules"],
     queryFn: async () => {
       if (!accessToken) throw new ApiRequestError("UNAUTHORIZED");
-      return await fetchWeatherRules(accessToken);
+      return await fetchWeatherRules();
     },
     enabled: enabled && !!accessToken,
     staleTime: 30_000,
@@ -24,7 +24,7 @@ export function useWeatherRules(accessToken: string | null, enabled = true) {
   const mutation = useMutation<WeatherRulesView, Error, WeatherRulesUpdateRequest>({
     mutationFn: async (rules) => {
       if (!accessToken) throw new ApiRequestError("UNAUTHORIZED");
-      return await updateWeatherRules(accessToken, rules);
+      return await updateWeatherRules(rules);
     },
   });
 

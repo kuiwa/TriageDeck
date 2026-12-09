@@ -8,6 +8,8 @@ spring:
   datasource:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/triagedeck}
     username: ${DB_USERNAME:triagedeck}
+    # 空默认只适用于本机直连 bootRun；生产由 docker-compose 的
+    # DB_PASSWORD: ${POSTGRES_PASSWORD:?...} 强制（ADR-0031 §1 修订 / ADR-0032）。
     password: ${DB_PASSWORD:}
   flyway:
     enabled: true
@@ -50,7 +52,9 @@ management:
         include: health,info
   endpoint:
     health:
-      show-details: always
+      # 默认返回详情（本地调试）；服务器由 compose.server.yml 覆盖为 never，
+      # 避免匿名扫描器看到 DB/磁盘等内部状态（ADR-0031 §2 / ADR-0032）。
+      show-details: ${MANAGEMENT_ENDPOINT_HEALTH_SHOW_DETAILS:always}
 
 app:
   business-zone: Asia/Shanghai
@@ -59,12 +63,12 @@ app:
   # 服务器默认由 compose.server.yml 注入 https://kevivian.com。
   home-url: ${APP_HOME_URL:}
   # 官网「游客登录」：只读演示账号，凭据经 /runtime-config.js 公开下发。
-  # 关闭或清空密码即隐藏入口；账号只授 viewer 角色，不要给它加写权限。
+  # compose 由 x-guest-password 锚点注入同一口令；密码留空时入口隐藏（fail-closed）。
   guest:
     enabled: ${GUEST_ENABLED:true}
     client-id: ${GUEST_CLIENT_ID:triagedeck-guest}
     username: ${GUEST_USERNAME:guest}
-    password: ${GUEST_PASSWORD:change-me-guest}
+    password: ${GUEST_PASSWORD:}
   kafka:
     dlt-suffix: .dlt
     topics:
@@ -89,8 +93,6 @@ app:
     api-key: ${AI_API_KEY:}
     model: ${AI_MODEL:gpt-4o-mini}
     timeout: 60s
-    sse-timeout: 120s
-    max-concurrent-briefings: 8
   security:
     test-endpoints: false
 
@@ -108,9 +110,9 @@ app:
     rules-file: ${WEATHER_RULES_FILE:classpath:weather-alert-rules.json}
     registry-file: ${WEATHER_REGISTRY_FILE:file:./weather/weather-registry.json}
     poll-interval: ${WEATHER_POLL_INTERVAL:300s}
-    request-timeout: ${WEATHER_REQUEST_TIMEOUT:10s}
-    max-retries: ${WEATHER_MAX_RETRIES:2}
-    collection-retention-days: ${WEATHER_COLLECTION_RETENTION_DAYS:7}
+    # 契约 §0.6 列出的 request-timeout / max-retries / collection-retention-days
+    # 目前无读取点（OpenMeteoAdapter 用硬编码 5s/10s，观测裁剪未实现），
+    # 默认值保留在 WeatherProperties 字段中，实现时再暴露为可配置项（ADR-0032 §5）。
     # 城市 -> "纬度,经度"；注册城市未显式提供坐标时使用。
     # 覆盖内置城市用 WEATHER_COORDINATES_CHENGDU / WEATHER_COORDINATES_BEIJING；
     # 新增城市在运行时经 POST /api/weather/locations 带 latitude/longitude 注册。

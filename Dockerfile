@@ -9,7 +9,7 @@ RUN npm run build
 FROM gradle:8.14.1-jdk21 AS build
 WORKDIR /home/gradle/src
 COPY --chown=gradle:gradle gradle gradle
-COPY --chown=gradle:gradle gradlew build.gradle.kts gradle.properties settings.gradle settings.gradle.kts ./
+COPY --chown=gradle:gradle gradlew build.gradle.kts gradle.properties settings.gradle.kts ./
 COPY --chown=gradle:gradle gradle/libs.versions.toml gradle/
 COPY --chown=gradle:gradle platform platform
 COPY --chown=gradle:gradle security security
