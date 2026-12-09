@@ -111,6 +111,39 @@ sudo ./scripts/install-reverse-proxy.sh --admin-basic-auth
 通过后才进入 Keycloak 管理员登录页。改密码用 `sudo htpasswd <文件> <用户>`
 （不带 `-c`，否则会清空其它用户），改完 `sudo systemctl reload nginx`。
 
+**这里有两道完全独立的登录，凭据不能混用：**
+
+| 顺序 | 界面特征 | 账号 | 密码来源 |
+|---|---|---|---|
+| 1 | 浏览器原生灰色弹框，标题 `TriageDeck Keycloak Admin` | htpasswd 里的用户（如 `nginx_keycloak`） | 服务器 `/etc/nginx/triagedeck-admin.htpasswd` |
+| 2 | Keycloak 自己的登录页（Username or email） | master realm 的 `admin` | 服务器 `/opt/triagedeck/.env` 的 `KEYCLOAK_ADMIN_PASSWORD` |
+
+第 1 道通过后浏览器会缓存 Basic 凭据，刷新时不再弹框，容易误以为「只有一道登录」，
+把 nginx 账号填进 Keycloak 表单就会得到 `Invalid username or password`。要看 Keycloak 的
+管理员密码（只读，不要写进仓库/文档）：
+
+```bash
+sudo grep '^KEYCLOAK_ADMIN_PASSWORD=' /opt/triagedeck/.env
+```
+
+注意 Keycloak 管理控制台登录的是 **master realm**，用户必须叫 `admin`；控制台里
+`triagedeck` realm 的同名 `admin` 用户是业务演示账号（`KC_DEMO_ADMIN_PASSWORD`），
+不能用来登录管理控制台。
+
+服务器 `.env` 里几个容易混淆的密码键（见 `/opt/triagedeck/.env`）：
+
+| 键 | 用途 |
+|---|---|
+| `KEYCLOAK_ADMIN_PASSWORD` | **管理控制台 master realm 的 `admin` 密码**，就是这个 |
+| `KC_DEMO_ADMIN_PASSWORD` | `triagedeck` realm 的演示用户 `admin`，登不了控制台 |
+| `KC_DEMO_OPERATOR_PASSWORD` / `KC_DEMO_VIEWER_PASSWORD` | 其余演示账号 |
+
+只取管理密码、不打印其它键：
+
+```bash
+sudo sed -n 's/^KEYCLOAK_ADMIN_PASSWORD=//p' /opt/triagedeck/.env
+```
+
 > `/realms/` 与 `/resources/` 必须保持公开：前者是 OIDC 发现/令牌/登录页，后者是登录页静态资源。
 > `/realms/master/` 也不能封——Admin Console 的登录端点就在 master realm 下。
 
