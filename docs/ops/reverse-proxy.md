@@ -94,8 +94,23 @@ Keycloak 用 `KC_PROXY_HEADERS=xforwarded` 读取 `X-Forwarded-Proto/Host`，
 
 | 模式 | 渲染结果 | 触发方式 |
 |---|---|---|
-| Basic Auth | `auth_basic` + `auth_basic_user_file` | 凭据文件存在 + `--admin-basic-auth`（或默认 `auto`） |
+| Basic Auth | `auth_basic $td_admin_basic` + `auth_basic_user_file` | 凭据文件存在 + `--admin-basic-auth`（或默认 `auto`） |
 | 全禁 | `deny all` → 403 | `--no-admin-access`，或 `auto` 且凭据文件不存在 |
+
+模板顶部还会渲染一个 `map`：
+
+```nginx
+map $http_authorization $td_admin_basic {
+    default       "TriageDeck Keycloak Admin";
+    "~*^Bearer "  "off";
+}
+```
+
+**为什么需要它**：Admin Console 的 SPA 用 `Authorization: Bearer <token>` 调
+`/admin/serverinfo` 与 `/admin/realms/**`。HTTP 的 `Authorization` 头只有一个，SPA 设了
+Bearer 就顶掉了浏览器缓存的 Basic 凭据；如果 `/admin/` 一律强制 Basic，这些 XHR 全部
+401，表现为**登录看似成功、页面立刻弹回登录页、再登录一直循环**。有了 `map`，带 Bearer
+的请求跳过 Basic，令牌交给 Keycloak 自己校验；不带任何凭据的请求仍是 401。
 
 凭据文件固定在服务器 `/etc/nginx/triagedeck-admin.htpasswd`，**不进仓库、不写进脚本**：
 
