@@ -39,7 +39,7 @@ export interface WhoAmI {
   permissions: Array<{ obj: string; act: string }>;
 }
 
-export async function getWhoami(accessToken: string): Promise<WhoAmI> {
+export async function getWhoami(): Promise<WhoAmI> {
   const response = await apiFetch("/api/whoami");
   if (response.status === 401) {
     throw await toApiRequestError(response, "UNAUTHORIZED");
@@ -51,7 +51,6 @@ export async function getWhoami(accessToken: string): Promise<WhoAmI> {
 }
 
 export async function getAlertDetail(
-  accessToken: string,
   id: string
 ): Promise<AlertDetailView> {
   const response = await apiFetch(`/api/alerts/${id}`);
@@ -67,9 +66,7 @@ export async function getAlertDetail(
   return response.json() as Promise<AlertDetailView>;
 }
 
-export async function fetchSeveritySummary(
-  accessToken: string | null
-): Promise<AlertSeveritySummaryView> {
+export async function fetchSeveritySummary(): Promise<AlertSeveritySummaryView> {
   const response = await apiFetch(`/api/alerts/severity-summary`);
   if (response.status === 401) throw await toApiRequestError(response, "UNAUTHORIZED");
   if (!response.ok) throw await toApiRequestError(response, "FETCH_SEVERITY_SUMMARY_FAILED");
@@ -77,7 +74,6 @@ export async function fetchSeveritySummary(
 }
 
 export async function getAuditEvents(
-  accessToken: string,
   params: AuditQueryParams
 ): Promise<AuditEventPage> {
   const searchParams = new URLSearchParams();
@@ -104,7 +100,6 @@ export async function getAuditEvents(
 }
 
 export async function exportAuditEvents(
-  accessToken: string,
   params: AuditQueryParams
 ): Promise<void> {
   const searchParams = new URLSearchParams();
@@ -145,7 +140,6 @@ export async function exportAuditEvents(
 }
 
 export async function aiQuery(
-  accessToken: string,
   question: string,
   limit?: number
 ): Promise<AiQueryResponse> {
@@ -174,7 +168,6 @@ export async function aiQuery(
 }
 
 export async function ingestAlert(
-  accessToken: string,
   request: IngestRequest
 ): Promise<IngestResult> {
   const response = await apiFetch("/api/alerts/ingest", {
@@ -203,7 +196,6 @@ export async function ingestAlert(
  * 故用 fetch + ReadableStream 解析 text/event-stream。
  */
 export async function streamBriefing(
-  accessToken: string,
   alertId: string,
   handlers: {
     onDelta: (text: string) => void;
@@ -288,9 +280,7 @@ async function weatherRequestError(
   return toApiRequestError(response, fallbackCode);
 }
 
-export async function fetchWeatherRules(
-  accessToken: string | null
-): Promise<WeatherRulesView> {
+export async function fetchWeatherRules(): Promise<WeatherRulesView> {
   const response = await apiFetch(`/api/weather/rules`);
   if (response.status === 401) throw await toApiRequestError(response, "UNAUTHORIZED");
   if (response.status === 403) throw await toApiRequestError(response, "ACCESS_DENIED");
@@ -299,7 +289,6 @@ export async function fetchWeatherRules(
 }
 
 export async function updateWeatherRules(
-  accessToken: string | null,
   rules: WeatherRulesUpdateRequest
 ): Promise<WeatherRulesView> {
   const response = await apiFetch(`/api/weather/rules`, {
@@ -363,7 +352,7 @@ export async function fetchWeatherObservations(
   return response.json() as Promise<WeatherObservationSeries>;
 }
 
-export async function collectWeather(accessToken: string | null): Promise<WeatherCollectResult> {
+export async function collectWeather(): Promise<WeatherCollectResult> {
   const response = await apiFetch(`/api/weather/collect`, { method: "POST" });
   if (response.status === 401) throw await toApiRequestError(response, "UNAUTHORIZED");
   if (response.status === 403) throw await toApiRequestError(response, "ACCESS_DENIED");

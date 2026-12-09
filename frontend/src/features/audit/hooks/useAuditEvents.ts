@@ -12,7 +12,7 @@ export function useAuditEvents(
     queryKey: ["audit", "events", params],
     queryFn: async () => {
       if (!accessToken) throw new ApiRequestError("NO_TOKEN");
-      return await getAuditEvents(accessToken, params);
+      return await getAuditEvents(params);
     },
     enabled: !!accessToken && enabled,
     staleTime: 10_000,

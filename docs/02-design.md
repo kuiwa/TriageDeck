@@ -33,7 +33,7 @@ platform ──> （无业务依赖）
 
 ### 1.3 前端
 
-React 19 + TS + Vite + TanStack Query + Tailwind；`oidc-client-ts` 管 PKCE 与内存 token；类型由 `docs/api/openapi.yaml` 生成（命令见 `02b-contract.md §7`）。构建产物由 `:app` 的 Gradle 任务拷进 `static/`，单 jar 交付。
+React 19 + TS + Vite + TanStack Query（样式为手写 CSS）；`oidc-client-ts` 管 PKCE 与内存 token；类型由 `docs/api/openapi.yaml` 生成（命令见 `02b-contract.md §7`）。构建产物由 Dockerfile 的 frontend stage 生成并打进 jar，不再入库（ADR-0032 §7），单 jar 交付。
 
 控制台与落地页共用 `frontend/src/shared/i18n`（`zh` 为类型真相，`en` 缺 key 由 `typecheck` 拦截）。语言偏好经 URL `?lang=` → `localStorage` → 浏览器 → `zh` 解析；API 请求统一带 `Accept-Language`，后端 `platform.i18n.Messages` 负责错误 envelope、审计 CSV 表头与 AI 说明/兜底简报的文案。
 
@@ -296,7 +296,7 @@ SPA → 内存 user（InMemoryWebStorage）     → TanStack Query 带 Bearer �
 
 | NFR | 落点 | 度量方式 |
 |---|---|---|
-| NFR-01 一条命令起全部 | `docker compose up -d --build` | `docker compose ps` 四容器 healthy |
+| NFR-01 一条命令起全部 | `docker compose up -d --build` | `docker compose ps` 五容器 healthy（app/keycloak/postgres/kafka/redis） |
 | NFR-02 首屏 2s | 列表一次往返 + 服务端排序分页 | Playwright 记时 |
 | NFR-03 上报 p95<300ms | upsert 单语句 + 索引仅 2 个 | 50 并发脚本记 p95 |
 | NFR-04 审计 10 万行 <1s | 时间/actor/action/outcome 四个复合索引 + 强制时间范围 | 造数脚本实测 |

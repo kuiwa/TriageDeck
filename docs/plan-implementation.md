@@ -83,7 +83,7 @@ M1 当前状态：T01 和 CI 完成；CD 已验证推送后端镜像，但尚未
 |------|------|------|----------------|
 | T-NFR | NFR-01 一条命令启全部；NFR-07 8 分钟剧本；NFR-08 离线演示（AI mock） | `docker compose up -d --build` 后 8 分钟内走完主剧本；断网主流程仍可演示 | 🟡 进行中：NFR-01 已通过；NFR-07/08 未跑 |
 
-**M4 当前状态（2026-11-25 复验，详见仓库根 `M4_VERIFICATION_STATUS.md`）**
+**M4 当前状态（2026-11-25 复验；原始记录已随仓库整理移除，结论保留在下方与 `docs/ops/cd-deployment.md`）**
 
 | 验收项 | 结果 | 实测证据 |
 |--------|------|----------|
@@ -94,7 +94,7 @@ M1 当前状态：T01 和 CI 完成；CD 已验证推送后端镜像，但尚未
 | 已认证 API | ✅ | `operator` token：`whoami` / `alerts/active` / `alerts/history` / `audit/events` 均 200 |
 | 不存在的路径（已认证） | ✅ | `/api/nope` → 404 `{"code":"NOT_FOUND"}`（修复前被安全链渲染成 403） |
 | 越权契约与审计 | ✅ | `viewer` 调 `POST /api/alerts/{id}/clear` → 403；审计 `action=ACCESS_DENIED`、`targetId=alert:clear`、actor=真实用户名 |
-| 前端构建一致性 | ✅ | `npm run build` 通过；`frontend/dist` 与 `app/src/main/resources/static` 完全一致 |
+| 前端构建一致性 | ✅ | `npm run build` 通过；当时产物同步到 `app/src/main/resources/static`（该做法已被 ADR-0032 取消，改由 Dockerfile 构建） |
 | 单元测试 | 🟡 | `security:test` 7/7 通过；`alert:test` 13/14，唯一失败为 `AlertIngestIT` 初始化 |
 | NFR-07 8 分钟剧本 | ⏳ | 未跑：需浏览器人工登录 + Kafka/HTTP 造数 |
 | NFR-08 离线演示 | ⏳ | 未跑：需 `app.ai.mock=true` |
@@ -129,7 +129,7 @@ M1 当前状态：T01 和 CI 完成；CD 已验证推送后端镜像，但尚未
 1. Checkout 代码
 2. Setup Java 21
 3. `./gradlew bootJar`
-4. 前端 build，产物拷贝到 `app/src/main/resources/static/`
+4. 前端 build：由 Dockerfile 的 frontend stage 执行 `npm ci && npm run build`，产物拷进镜像内的 `app/src/main/resources/static/`
 5. Docker login GHCR（`secrets.GITHUB_TOKEN`）
 6. `docker/build-push-action` 推送 `ghcr.io/<repo-owner>/triagedeck:latest`
 7. 部署 job（self-hosted runner 或手动）：`docker compose pull app && docker compose up -d app`
@@ -156,7 +156,7 @@ M1 当前状态：T01 和 CI 完成；CD 已验证推送后端镜像，但尚未
 
 ### 4.1 2026-11-25 修复轮次（前端可访问性 + 鉴权契约）
 
-本轮为跨模块缺陷修复，非单一 T 任务；改动文件清单见 `git status`，实测结论见 `M4_VERIFICATION_STATUS.md`。
+本轮为跨模块缺陷修复，非单一 T 任务；实测结论见本文件 §4.1 与 `docs/ops/cd-deployment.md`。
 
 | 现象 | 根因 | 修复 |
 |------|------|------|
@@ -218,8 +218,8 @@ M1 当前状态：T01 和 CI 完成；CD 已验证推送后端镜像，但尚未
 | 接口契约 | `docs/api/openapi.yaml`、`docs/02b-contract.md` §3 |
 | 错误码/枚举 | `docs/02b-contract.md` §1、§4 |
 | CICD 命令 | `docs/02-design.md` §9.3、AGENTS.md §6 |
-| M4 验收实测 | 仓库根 `M4_VERIFICATION_STATUS.md`（2026-11-25 复验结果与已知限制） |
+| M4 验收实测 | 本文件「M4 当前状态」小节与 `docs/ops/cd-deployment.md` |
 | 修复轮次记录 | 本文件 §4.1（根因 → 修复对照） |
 | 前端鉴权实现 | `docs/lld/01-auth.md`（`client_id`=`triagedeck-spa`，PKCE S256）、`frontend/src/auth/userManager.ts` |
 
-使用本文档时，每完成一个 Milestone，应在 `docs/ai-log/Txx.md` 记录输入/返工/人工改动，并在此计划的对应章节标记完成；跨模块缺陷修复需在 §4.1 追加一行根因/修复对照，并同步 `M4_VERIFICATION_STATUS.md`。
+使用本文档时，每完成一个 Milestone，应在 `docs/ai-log/Txx.md` 记录输入/返工/人工改动，并在此计划的对应章节标记完成；跨模块缺陷修复需在 §4.1 追加一行根因/修复对照。

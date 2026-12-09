@@ -10,7 +10,7 @@ export function useWeatherCollect(accessToken: string | null) {
   return useMutation<WeatherCollectResult, Error, void>({
     mutationFn: async () => {
       if (!accessToken) throw new ApiRequestError("UNAUTHORIZED");
-      return await collectWeather(accessToken);
+      return await collectWeather();
     },
   });
 }

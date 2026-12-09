@@ -43,7 +43,7 @@ export function useSeveritySummary(
   return useQuery({
     queryKey: ["alerts", "severity-summary"],
     queryFn: async (): Promise<SeveritySummary> => {
-      const summary = await fetchSeveritySummary(accessToken);
+      const summary = await fetchSeveritySummary();
 
       const counts: Record<Severity, number> = {
         CRITICAL: 0,

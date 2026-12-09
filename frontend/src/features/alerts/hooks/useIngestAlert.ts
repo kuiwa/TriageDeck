@@ -10,7 +10,7 @@ export function useIngestAlert(accessToken: string | null) {
   return useMutation<IngestResult, Error, IngestRequest>({
     mutationFn: async (request) => {
       if (!accessToken) throw new ApiRequestError("NO_TOKEN");
-      return await ingestAlert(accessToken, request);
+      return await ingestAlert(request);
     },
   });
 }

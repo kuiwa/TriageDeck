@@ -7,10 +7,10 @@
 
 ## 1. 项目是什么
 
-TriageDeck：一个告警分诊台 + 统一审计的控制台。单进程 Spring Boot 应用（模块化单体），前端静态资源打进同一个 jar，Docker Compose 起四容器（app / keycloak / postgres / kafka）。
+TriageDeck：一个告警分诊台 + 统一审计的控制台。单进程 Spring Boot 应用（模块化单体），前端构建产物打进同一个 jar，Docker Compose 起五容器（app / keycloak / postgres / kafka / redis）。
 
 - Java 21，Spring Boot 3.5.x，虚拟线程开启
-- 前端 React 19 + TypeScript + Vite + TanStack Query + Tailwind
+- 前端 React 19 + TypeScript + Vite + TanStack Query（样式为手写 CSS，未使用 Tailwind/shadcn）
 - 认证 Keycloak（OIDC + PKCE），授权 Casbin（不设网关）
 - 数据库 PostgreSQL 16，迁移用 Flyway
 - 消息 Kafka 单节点 KRaft
@@ -118,7 +118,8 @@ platform → 无业务依赖（注解、事件总线、Kafka、错误、ID、时
 | 测试 | `spring-boot-starter-test`, `org.archunit:archunit-junit5`, `org.testcontainers:postgresql`/`kafka`, `com.github.dasniko:testcontainers-keycloak` |
 
 > 版本号**以 `libs.versions.toml` 为准**。清单里没写的库视为未授权；如需引入，先停下来说明理由。
-> 前端：`react` `react-dom` `vite` `typescript` `@tanstack/react-query` `oidc-client-ts` `tailwindcss` `zod` `openapi-typescript` `@playwright/test`（e2e）。
+> 前端**当前使用**：`react` `react-dom` `vite` `typescript` `@tanstack/react-query` `oidc-client-ts` `openapi-typescript`。
+> 以下已授权但**尚未引入**，需要时再用（不要为了"以后可能用"提前装）：`tailwindcss` `zod` `@playwright/test`（e2e）；
 > shadcn/ui 通过 CLI 生成组件，不引入额外 UI 框架；CLI 生成的组件会带来 `clsx` `tailwind-merge` `class-variance-authority` `lucide-react` `@radix-ui/*`，**这些传递依赖已授权**（由 shadcn 生成，不手写）。
 
 ---
@@ -132,7 +133,7 @@ platform → 无业务依赖（注解、事件总线、Kafka、错误、ID、时
 | 实体 | JPA `@Entity`，放 `domain`；**不直接返回给前端** |
 | ID | `UUID`，主键名 `id` |
 | 枚举 | 严格按设计文档：`Severity{CRITICAL,HIGH,MEDIUM,LOW,INFO}`、`Outcome{SUCCESS,DENIED,FAILED}`、`ActorType{USER,SYSTEM,SERVICE}` |
-| 异常 | 业务异常 `BizException(ApiErrorCode, HttpStatus)`；不抛裸 `RuntimeException` |
+| 异常 | 业务错误经模块内 `@RestControllerAdvice` 映射为 `ApiError(code,message,traceId)`（如 `WeatherConfigExceptionHandler`、`AlertIngestExceptionHandler`）；可预期错误用 `ResponseStatusException`，不抛裸 `RuntimeException` |
 | 日志 | `log.info("action={} alertId={} traceId={}", ...)`，键值对风格；不打请求体 |
 | 事务 | `@Transactional` 只在 service public 方法；审计写入用 `REQUIRES_NEW` |
 | 测试命名 | `should_x_when_y()`；集成测试后缀 `IT` |

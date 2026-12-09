@@ -196,7 +196,7 @@ export function App() {
 
   const whoami = useQuery<WhoAmI>({
     queryKey: ["whoami"],
-    queryFn: () => getWhoami(user?.access_token ?? ""),
+    queryFn: () => getWhoami(),
     enabled: ready && Boolean(user?.access_token),
     retry: false,
   });
