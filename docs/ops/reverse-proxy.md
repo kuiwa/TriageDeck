@@ -176,6 +176,32 @@ curl -I  https://app.kevivian.com/   → 正常（SNI 匹配）
 两个 HTTPS 站点另外加了 `server_tokens off;`（不暴露 nginx 版本）与
 `Strict-Transport-Security: max-age=31536000`（不含 `includeSubDomains`）。
 
+### 2.4 管理控制台的入口与 realm 作用域
+
+| 地址 | 结果 | 说明 |
+|---|---|---|
+| `/admin/` | **302 → `/admin/master/console/`** | 规范入口，不用手敲 master 路径 |
+| `/admin/master/console/` | 200 | 用 master realm 的 `admin` 登录，可管理所有 realm |
+| `/admin/triagedeck/console/` | 200，但登录被拒 | 只允许**该 realm 的**管理员，见下 |
+| `/admin/triage/console/` | 404 | 没有叫 `triage` 的 realm（注意是 `triagedeck`） |
+
+realm 作用域控制台的权限判定用的是 **`realm-management` 客户端下的 `realm-admin` 客户端角色**，
+不是本项目的业务 `admin` 角色。本项目 `triagedeck` realm 里的 `admin/operator/viewer` 是 Casbin
+业务角色（控制台页面用），与 Keycloak 管理权限无关；目前也没有任何用户被授予
+`realm-admin`，所以 `/admin/triagedeck/console/` 一定登录失败——这是预期行为，不是故障。
+
+推荐用法：登录 `/admin/`（即 master console），用左上角 realm 下拉框切到 `triagedeck`。
+master 的 `admin` 已经具备跨 realm 管理能力（实测 `GET /admin/realms/triagedeck` 返回 200）。
+
+若确实想让某人只管理单个 realm，再单独授予客户端角色：
+
+```bash
+kcadm=/opt/keycloak/bin/kcadm.sh
+# 在容器内执行：docker compose -f compose.server.yml exec keycloak $kcadm ...
+$kcadm config credentials --server http://127.0.0.1:8080 --realm master --user admin --password "$KEYCLOAK_ADMIN_PASSWORD"
+$kcadm add-roles -r triagedeck --uusername <user> --cclientid realm-management --rolename realm-admin
+```
+
 ## 3. 仓库里的文件
 
 | 文件 | 服务器落点 |
@@ -370,9 +396,47 @@ sudo docker compose -f compose.server.yml up -d --wait
 
 CD 的健康检查走 `127.0.0.1:8080`，收紧后仍然通过。
 
+## 7.1 配置清单：哪些在仓库、哪些只在服务器
+
+`nginx -s reload` / `systemctl restart nginx` / 重启服务器都**不会**丢配置——它们只是重新读
+`/etc/nginx` 下的文件。需要担心的是**换机器或 `/etc` 被重建**，那时要看下面这张表补什么。
+
+| 文件 | 来源 | 仓库里有没有 |
+|---|---|---|
+| `/etc/nginx/sites-available/triagedeck` | `install-reverse-proxy.sh` 渲染 `deploy/nginx/triagedeck.conf` | ✅ 模板在仓库，渲染结果与模板一一对应 |
+| `/etc/nginx/sites-available/triagedeck-ip` | 直接拷贝 `deploy/nginx/triagedeck-ip.conf` | ✅ 逐字节相同 |
+| `/etc/nginx/sites-available/triagedeck-landing` | 直接拷贝 `deploy/nginx/triagedeck-landing.conf` | ✅ 逐字节相同 |
+| `/etc/nginx/snippets/triagedeck-proxy.conf` | 直接拷贝 `deploy/nginx/triagedeck-proxy.conf` | ✅ 逐字节相同 |
+| `/etc/nginx/sites-enabled/*` | 脚本创建的软链 | ❌ 由脚本重建 |
+| `/etc/nginx/triagedeck-admin.htpasswd` | `htpasswd -c` 手工生成 | ❌ **刻意不入库**（口令），换机要重建 |
+| `/etc/letsencrypt/{live,options-ssl-nginx.conf,ssl-dhparams.pem}` | certbot 申请/生成 | ❌ 由 certbot 重建（脚本带 `--email` 会自动申请） |
+| `/etc/nginx/nginx.conf` | Ubuntu 软件包默认，**未改动** | ❌ 不需要 |
+| `/etc/nginx/sites-available/default` | Ubuntu 软件包默认，**未启用** | ❌ 不需要 |
+
+核实方法（服务器上执行，输出应与仓库一致）：
+
+```bash
+cd /opt/triagedeck
+git status --short deploy/nginx scripts/install-reverse-proxy.sh   # 期望为空
+sudo diff <(sudo cat /etc/nginx/sites-available/triagedeck) /dev/null >/dev/null || true
+sudo nginx -t
+```
+
+换机器/重建 `/etc` 后的恢复顺序：
+
+```bash
+cd /opt/triagedeck
+sudo apt-get install -y nginx apache2-utils
+sudo htpasswd -c /etc/nginx/triagedeck-admin.htpasswd nginx_keycloak   # 重设 /admin/ 口令
+sudo ./scripts/install-reverse-proxy.sh --admin-basic-auth --email you@example.com
+```
+
+不跑脚本也不会「配置丢失」：已写入磁盘的站点文件一直在，`nginx -t` 通过就能 reload。
+
 ## 8. 变更记录
 
 | 日期 | 变更 |
 |---|---|
 | 2026-12-03 | 新建。服务器已落地 nginx + Let's Encrypt，`KEYCLOAK_PUBLIC_URL` 切到 `https://app.kevivian.com`，登录链路实测通过 |
+| 2026-12-09 | `/admin/` 加 nginx 访问控制（Basic Auth / deny all）；Bearer 请求跳过 Basic（修 Admin Console 登录循环）；新增 443 `default_server` + `ssl_reject_handshake`；`server_tokens off` + HSTS；补配置清单与恢复步骤（§7.1） |
 | 2026-12-07 | 增加官网首页入口：根域 `kevivian.com` 反代到 app 的 `/landing/index.html` + `/assets/`（同一镜像，Vite 第二入口），`www` 301；新增 `triagedeck-landing.conf`，安装脚本支持 `--landing-domain` / `--no-landing` 与含 www SAN 的证书 |
