@@ -386,6 +386,7 @@ curl -s localhost:8080/actuator/health
 
 | 你想知道 | 读这个 |
 |---|---|
+| 项目结构、链路图、配置与排障地图 | `docs/architecture-overview.md` |
 | 需求原文（US 编号） | `docs/01-requirements.md` |
 | 本期范围与需求勘误 | `docs/03-scope-v1.md` |
 | 总体设计与端点地图 | `docs/02-design.md` |
@@ -394,7 +395,7 @@ curl -s localhost:8080/actuator/health
 | 接口契约（机器可读） | `docs/api/openapi.yaml` |
 | 数据库 ER / 索引 | `docs/db/schema-v1.md` |
 | 任务与验收 | `docs/ai-tasks.md` |
-| 决策记录 | `docs/adr/0001…0010` |
+| 决策记录 | `docs/adr/`（0001…0032） |
 | 需求追溯 | `docs/traceability.md` |
 | 每个任务的实施记录 | `docs/ai-log/Txx.md` |
 
