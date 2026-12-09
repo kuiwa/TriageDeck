@@ -85,6 +85,15 @@ gh_api_call() {
   echo "GitHub API $method /$path failed: HTTP $status" >&2
   head -c 500 "$out" >&2
   echo >&2
+  if grep -q 'not accessible by personal access token' "$out" 2>/dev/null; then
+    cat >&2 <<'HINT'
+This token cannot perform the call. Required permissions:
+  fine-grained PAT : Repository permissions -> Administration: Read and write
+                     (+ Contents: Read and write, Pull requests: Read and write, Metadata: Read-only)
+  classic PAT      : scope `repo` AND your account must be an admin of the repository
+Repos are only visible to the token if you selected them under "Repository access".
+HINT
+  fi
   rm -f "$out"
   return 1
 }
@@ -117,5 +126,58 @@ gh_api_graphql() {
   head -c 500 "$out" >&2
   echo >&2
   rm -f "$out"
+  return 1
+}
+
+# gh_api_token_info：不打印 token，只打印登录身份、token 类型与经典 scope。
+# 输出示例：
+#   login=kuiwa token=classic scopes=repo,workflow
+#   login=kuiwa token=fine-grained scopes=(n/a)
+gh_api_token_info() {
+  local token hdr status login scopes type
+  token="$(gh_api_token)" || return 1
+  hdr="$(mktemp)"
+  status="$(curl -sS -o /dev/null -D "$hdr" -w '%{http_code}' "${GH_API_URL}/user" \
+    -H "Accept: application/vnd.github+json" \
+    -H "Authorization: Bearer ${token}")" || {
+    echo "cannot reach ${GH_API_URL}" >&2
+    rm -f "$hdr"
+    return 1
+  }
+  if [[ ! "$status" =~ ^2 ]]; then
+    echo "token rejected by ${GH_API_URL}/user (HTTP $status)" >&2
+    rm -f "$hdr"
+    return 1
+  fi
+  login="$(curl -sS "${GH_API_URL}/user" -H "Accept: application/vnd.github+json" \
+    -H "Authorization: Bearer ${token}" \
+    | sed -n 's/.*"login":[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1)"
+  scopes="$(tr -d '\r' <"$hdr" | sed -n 's/^[Xx]-[Oo][Aa]uth-[Ss]copes:[[:space:]]*\(.*\)$/\1/p' | head -n1)"
+  rm -f "$hdr"
+  if [[ -n "$scopes" ]]; then
+    type="classic"
+  else
+    type="fine-grained"
+    scopes="(n/a)"
+  fi
+  printf 'login=%s token=%s scopes=%s\n' "${login:-unknown}" "$type" "$scopes"
+}
+
+# gh_api_check_admin：确认 token 对 repos/OWNER/REPO 有 admin 权限。
+# 成功返回 0 并打印 "admin=true"；否则打印说明并返回 1。
+gh_api_check_admin() {
+  local repo="$1" json
+  json="$(gh_api_call GET "repos/$repo")" || return 1
+  if printf '%s' "$json" | tr -d ' \n\t' | grep -q '"permissions":{[^}]*"admin":true'; then
+    echo "admin=true"
+    return 0
+  fi
+  cat >&2 <<'EOF'
+Token is valid but lacks admin rights on this repository, so repository settings and
+rulesets cannot be changed. Fix:
+  fine-grained PAT -> Repository permissions -> Administration: Read and write
+  classic PAT      -> scope `repo`, and your account must be an admin of the repo
+  (also make sure the repository is selected under "Repository access")
+EOF
   return 1
 }

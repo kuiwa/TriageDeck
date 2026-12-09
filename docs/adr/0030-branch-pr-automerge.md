@@ -77,7 +77,17 @@
 - 文档补充三条无 `gh` 路径（便携二进制 / PAT + curl / 纯网页）与 401/403 排障。
 - 契约与工作流未变；token 只进 `Authorization` 头，不打印、不落盘。
 
+### 2026-12-09：权限诊断（T-OPS-10）
+
+- 现场报错 `403 Resource not accessible by personal access token`：fine-grained PAT 未给
+  **Administration: Read and write**，仅 `repo` 内容权限不足以改仓库设置与 ruleset。
+- `github-api.sh` 增加 `gh_api_token_info`（只报 login/类型/scope，不回显 token）与
+  `gh_api_check_admin`；`apply-github-settings.sh` 增加 `--diagnose` 和写前 admin 预检，
+  403 时打印所需权限，避免只改一半。
+- 文档 §3.1 给出 fine-grained / classic 两种权限勾选表。
+
 ## 提交记录
 
 - `c64c9b7` T-OPS-08(ci): 分支推送 + PR + label 门控 automerge [ai-generated]
 - T-OPS-09(ci): 无 gh 环境改用 curl + PAT（见修订记录，`6d4ee14`）
+- T-OPS-10(ci): PAT 权限诊断与 admin 预检

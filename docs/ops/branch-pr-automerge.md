@@ -30,11 +30,45 @@ CD 未改动（`deploy_gate=keep`）。
 | 方式 | 适用 | 做法 |
 |---|---|---|
 | **便携版 `gh`** | 没有 Homebrew/管理员权限，但可以往 `~/bin` 写文件 | 从 <https://github.com/cli/cli/releases> 下载 `gh_*_macOS_arm64.zip`（或 `linux_amd64.tar.gz`），解压后把 `bin/gh` 放到 `~/bin`，`chmod +x`，把 `~/bin` 加进 `PATH`。无需 sudo |
-| **PAT + curl**（无需任何安装） | 完全装不了东西 | 生成 classic PAT：Settings → Developer settings → Personal access tokens → Tokens (classic)，勾 `repo`（仓库 admin 才能改 ruleset）。`export GH_TOKEN=<token>`，或写入 `~/.config/triagedeck/github-token` 并 `chmod 600`。脚本会自动走 curl |
+| **PAT + curl**（无需任何安装） | 完全装不了东西 | 见 §3.1 选权限；`export GH_TOKEN=<token>` 或写入 `~/.config/triagedeck/github-token`（`chmod 600`）。脚本自动走 curl |
 | **纯网页** | 一次性操作 | 见 §4.2 手工 UI；PR 也可在 `https://github.com/<owner>/<repo>/compare/main...<branch>` 创建 |
 
 > 脚本解析 token 的顺序：`$GH_TOKEN` → `$GITHUB_TOKEN` → `gh auth token` → `~/.config/triagedeck/github-token`。
 > token 只放在 `Authorization` 头里，不打印、不写日志；客户端不缓存。
+
+### 3.1 PAT 权限怎么选
+
+`apply-github-settings.sh` 要改**仓库设置**和 **ruleset**，属于 Administration 权限；只给 `repo` 内容权限会得到
+`403 Resource not accessible by personal access token`。
+
+**Fine-grained PAT**（Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token）
+
+| 项 | 值 |
+|---|---|
+| Resource owner | `kuiwa` |
+| Repository access | Only select repositories → `TriageDeck` |
+| Repository permissions → **Administration** | **Read and write**（改设置 / ruleset 必需） |
+| Repository permissions → Contents | Read and write（推分支） |
+| Repository permissions → Pull requests | Read and write（建 PR、打标签、开 auto-merge） |
+| Repository permissions → Metadata | Read-only（自动勾选） |
+| Organization permissions | 不需要（个人仓库） |
+
+**Classic PAT**（Tokens (classic)）勾选：
+
+- `repo`（私有可见性与写内容；**账号必须是该仓库 admin**，否则改设置仍 403）
+- 可选 `workflow`（本次改动涉及 `.github/workflows/`，推这类文件时需要）
+- 不需要 `admin:org`（只有组织级 ruleset 才需要）
+
+> 提示：GitHub 对 classic PAT 的仓库设置接口只校验「账号是否 admin」，不单独给 scope；
+> 所以 403 时先确认 `https://github.com/kuiwa/TriageDeck/settings` 你能打开并保存。
+
+**自检**：
+
+```bash
+./scripts/apply-github-settings.sh --diagnose
+# 期望：login=kuiwa token=fine-grained|classic ... admin=true
+# admin=false → 权限没配够，按上表补；不要加 --skip-preflight 硬闯
+```
 
 ## 4. 服务端设置（必须由 admin 执行）
 
@@ -45,12 +79,16 @@ CD 未改动（`deploy_gate=keep`）。
 ```bash
 # 有 gh：
 gh auth login -s repo,admin:org
-# 没有 gh（PAT）：
-export GH_TOKEN=<classic PAT，repo scope；改 ruleset 需仓库 admin>
+# 没有 gh（PAT，权限见 §3.1）：
+export GH_TOKEN=<token>
 
-./scripts/apply-github-settings.sh --dry-run   # 先看请求体
+./scripts/apply-github-settings.sh --diagnose  # 先确认 admin=true
+./scripts/apply-github-settings.sh --dry-run   # 再看请求体（不调 API）
 ./scripts/apply-github-settings.sh
 ```
+
+脚本在动任何设置前会先做 admin 预检；不满足时直接退出并打印缺哪项权限，
+不会出现「改了 repo 设置、ruleset 却 403」的半成品状态（确需跳过用 `--skip-preflight`）。
 
 脚本做的事：
 
@@ -120,7 +158,9 @@ gh pr merge <number> --disable-auto
 | `Auto merge is not allowed` | 仓库未开启 Allow auto-merge（§4.2 第 2 步 / 脚本 PATCH 未生效） |
 | `No GitHub token found` | 未设置 `GH_TOKEN`，也没有 gh 登录态/`~/.config/triagedeck/github-token` |
 | `HTTP 401 Bad credentials` | PAT 过期或拼错；重新生成并 `export GH_TOKEN=...` |
-| `HTTP 403` 改 ruleset 失败 | PAT 用户不是仓库 admin，或 token 缺少 `repo` scope |
+| `HTTP 403 Resource not accessible by personal access token` | 典型是 **fine-grained PAT 没给 Administration: Read and write**，或账号不是仓库 admin。按 §3.1 重发 token；先用 `--diagnose` 看 `admin=true/false` |
+| `--diagnose` 显示 `admin=false` | token 有效但无管理权：fine-grained 补 Administration，classic 确认账号是 admin |
+| classic PAT 推送 `.github/workflows/**` 被拒 | 补 `workflow` scope |
 | 工作流没触发 | 只对**同仓库**分支生效；fork PR 不参与。检查 head repo 与标签 |
 | 分支落后导致检查不满足 | ruleset 开了 strict；`gh pr update-branch <number>` 或本地 rebase 后重推 |
 | 撤掉 `automerge` 标签还在自动合并 | 标签只是触发器；需 `gh pr merge <number> --disable-auto` |
