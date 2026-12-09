@@ -90,4 +90,4 @@
 
 - `c64c9b7` T-OPS-08(ci): 分支推送 + PR + label 门控 automerge [ai-generated]
 - T-OPS-09(ci): 无 gh 环境改用 curl + PAT（见修订记录，`6d4ee14`）
-- T-OPS-10(ci): PAT 权限诊断与 admin 预检
+- T-OPS-10(ci): PAT 权限诊断与 admin 预检（`5994846`）
