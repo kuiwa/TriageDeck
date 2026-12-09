@@ -193,6 +193,10 @@ realm 作用域控制台的权限判定用的是 **`realm-management` 客户端�
 推荐用法：登录 `/admin/`（即 master console），用左上角 realm 下拉框切到 `triagedeck`。
 master 的 `admin` 已经具备跨 realm 管理能力（实测 `GET /admin/realms/triagedeck` 返回 200）。
 
+控制台顶栏的「Keycloak Admin console」按钮也指向这个规范入口 `${serverBaseUrl}/admin/`
+（见 `frontend/src/auth/keycloakUrls.ts`），且只对业务角色 `admin` 显示：对
+operator/viewer/guest 显示只会跳到一个必然失败的页面。
+
 若确实想让某人只管理单个 realm，再单独授予客户端角色：
 
 ```bash

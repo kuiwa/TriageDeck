@@ -175,6 +175,11 @@
 - 负面：进 Admin Console 需多输一次 nginx 账号密码；运维需在服务器维护 htpasswd 文件；
   master 防爆破在遭遇持续攻击时会临时锁定 admin（最长 15 分钟）；`start` 模式首启更慢，
   部署窗口预计增加 1–3 分钟。
+- 管理入口收敛：统一用 `/admin/`（Keycloak 302 到 `/admin/master/console/`），控制台顶栏按钮
+  同步改为该地址并只对业务角色 `admin` 显示。原先把按钮拼成 `/admin/{realm}/console/`，
+  那是 realm 作用域控制台，要求 `realm-management` 客户端下的 `realm-admin`，本项目角色体系
+  并不提供，点进去必然失败。曾考虑让 nginx 把 master 控制台地址改写回 `/admin/`，但 Keycloak
+  管理控制台的 SPA 依赖 `/admin/{realm}/console/` 路径解析 realm，改写会破坏路由，故放弃。
 - 回滚：nginx 侧回退模板并重装（配置有备份）；Keycloak 侧必须**先恢复升级前 dump 再回退镜像**，
   不能只换 tag（旧版本不认识新 schema）。数据库恢复步骤见 `docs/ops/cd-deployment.md` §0.4。
 
