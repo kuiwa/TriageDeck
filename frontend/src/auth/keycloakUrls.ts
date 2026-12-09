@@ -11,7 +11,6 @@ import { userManager } from "./userManager";
  */
 
 const authority = (userManager.settings.authority ?? "").replace(/\/+$/, "");
-const realm = /\/realms\/([^/]+)$/.exec(authority)?.[1] ?? "triagedeck";
 const serverBaseUrl = authority.replace(/\/realms\/[^/]+$/, "") || window.location.origin;
 
 /** 账户中心首页 = 个人信息（firstName / lastName / email） */
@@ -20,5 +19,14 @@ export const KEYCLOAK_ACCOUNT_PROFILE_URL = `${authority}/account/`;
 /** 账户中心的「Signing in」页：修改密码 */
 export const KEYCLOAK_ACCOUNT_PASSWORD_URL = `${authority}/account/account-security/signing-in`;
 
-/** Keycloak 管理控制台（需要 realm 管理员权限，普通账号进去会被 Keycloak 拒绝） */
-export const KEYCLOAK_ADMIN_CONSOLE_URL = `${serverBaseUrl}/admin/${realm}/console/`;
+/**
+ * Keycloak 管理控制台。
+ *
+ * 用规范入口 `/admin/`：Keycloak 会 302 到 `/admin/master/console/`，用 master realm 的
+ * `admin` 登录后再用左上角 realm 下拉框切到 triagedeck。
+ *
+ * 不要拼成 `/admin/{realm}/console/`：那是 realm 作用域控制台，要求
+ * `realm-management` 客户端下的 `realm-admin` 角色；本项目的 admin/operator/viewer
+ * 是 Casbin 业务角色，与 Keycloak 管理权限无关，进去必然被拒。
+ */
+export const KEYCLOAK_ADMIN_CONSOLE_URL = `${serverBaseUrl}/admin/`;

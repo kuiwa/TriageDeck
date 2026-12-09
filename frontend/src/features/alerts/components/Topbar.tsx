@@ -16,6 +16,8 @@ interface TopbarProps {
 
 export function Topbar({ whoami }: TopbarProps) {
   const { t } = useI18n();
+  // Keycloak 管理后台只有管理员用得上；对 operator/viewer/guest 显示只会跳到失败的页面。
+  const isAdmin = whoami?.roles.includes("admin") ?? false;
 
   return (
     <nav className="topbar" aria-label={t("console.nav.aria")}>
@@ -53,14 +55,16 @@ export function Topbar({ whoami }: TopbarProps) {
           >
             {t("console.account.password")}
           </a>
-          <a
-            className="button button-secondary"
-            href={KEYCLOAK_ADMIN_CONSOLE_URL}
-            target="_blank"
-            rel="noreferrer"
-          >
-            {t("console.account.admin")}
-          </a>
+          {isAdmin && (
+            <a
+              className="button button-secondary"
+              href={KEYCLOAK_ADMIN_CONSOLE_URL}
+              target="_blank"
+              rel="noreferrer"
+            >
+              {t("console.account.admin")}
+            </a>
+          )}
         </div>
         <button
           onClick={() => void (isGuestSession() ? signOutGuest() : userManager.signoutRedirect())}

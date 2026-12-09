@@ -88,31 +88,53 @@ fi
 
 # 模板里的域名是字面量，按参数整体替换（含证书路径与 www. 前缀）。
 # /admin/ 的访问策略同时在这里渲染：@@ADMIN_ACCESS@@ 整行替换为 Basic Auth 或 deny all。
-admin_access_directives() {
+admin_mode() {
   case "$ADMIN_ACCESS" in
-    deny)
-      printf '        deny all;'
-      ;;
-    basic|auto)
-      if [[ -f $ADMIN_HTPASSWD ]]; then
-        printf '        auth_basic "TriageDeck Keycloak Admin";\n        auth_basic_user_file %s;' "$ADMIN_HTPASSWD"
-      else
-        printf '        deny all;'
-      fi
-      ;;
+    deny) echo deny ;;
+    *)    if [[ -f $ADMIN_HTPASSWD ]]; then echo basic; else echo deny; fi ;;
   esac
 }
 
+admin_access_directives() {
+  if [[ $(admin_mode) == deny ]]; then
+    printf '        deny all;'
+  else
+    # $td_admin_basic 由 admin_map_block 定义：带 Bearer 的请求为 off，其余要求 Basic。
+    printf '        auth_basic $td_admin_basic;\n        auth_basic_user_file %s;' "$ADMIN_HTPASSWD"
+  fi
+}
+
+# Admin Console 的 SPA 用 Authorization: Bearer 调 /admin/realms/**，而 Bearer 会顶掉
+# 浏览器缓存的 Basic 凭据。若那里也强制 Basic，登录成功后所有 REST 调用都被 nginx 401，
+# 控制台就反复跳回登录页（ADR-0030 记录的实测现象）。
+# 这里用 map 放行 Bearer 请求，令牌由 Keycloak 自己校验；其余请求照旧要 Basic。
+admin_map_block() {
+  if [[ $(admin_mode) == deny ]]; then
+    printf '    # /admin/ 全禁（--no-admin-access），无需 Basic Auth 例外'
+    return
+  fi
+  cat <<MAP
+    map \$http_authorization \$td_admin_basic {
+        default       "TriageDeck Keycloak Admin";
+        "~*^Bearer "  "off";
+    }
+MAP
+}
+
 render_conf() {
-  local directives rendered
+  local directives map_block rendered
   directives="$(admin_access_directives)"
-  # 用环境变量传多行替换值：awk -v 不接受含换行的字符串。
-  # 只匹配「整行就是占位符」的那一行，避免把注释里提到的标记也替换掉
-  # （否则 auth_basic 会被插到 server 作用域，整站都要求登录）。
-  rendered="$(sed "s/app\.kevivian\.com/${DOMAIN//./\\.}/g" "$SRC_CONF" \
-    | ADMIN_ACCESS_DIRECTIVES="$directives" \
-      awk '{ if ($0 ~ /^[[:space:]]*@@ADMIN_ACCESS@@[[:space:]]*$/) print ENVIRON["ADMIN_ACCESS_DIRECTIVES"]; else print }')"
-  if grep -q '@@ADMIN_ACCESS@@' <<<"$rendered"; then
+  map_block="$(admin_map_block)"
+  # 多行替换值只能走环境变量（awk -v 不接受换行）；只匹配「整行就是占位符」，
+  # 避免把注释里提到的标记也替换掉（否则 auth_basic 会被插到 server 作用域，整站都要求登录）。
+  rendered="$(
+    sed "s/app\\.kevivian\\.com/${DOMAIN//./\\.}/g" "$SRC_CONF" \
+      | ADMIN_VA="$directives" \
+        awk '{ if ($0 ~ /^[[:space:]]*@@ADMIN_ACCESS@@[[:space:]]*$/) print ENVIRON["ADMIN_VA"]; else print }' \
+      | ADMIN_VM="$map_block" \
+        awk '{ if ($0 ~ /^[[:space:]]*@@ADMIN_MAP@@[[:space:]]*$/) print ENVIRON["ADMIN_VM"]; else print }' \
+  )"
+  if grep -q '@@ADMIN_' <<<"$rendered"; then
     echo "internal error: /admin/ 访问策略占位未被替换" >&2
     return 1
   fi

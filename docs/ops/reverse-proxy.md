@@ -94,8 +94,23 @@ Keycloak 用 `KC_PROXY_HEADERS=xforwarded` 读取 `X-Forwarded-Proto/Host`，
 
 | 模式 | 渲染结果 | 触发方式 |
 |---|---|---|
-| Basic Auth | `auth_basic` + `auth_basic_user_file` | 凭据文件存在 + `--admin-basic-auth`（或默认 `auto`） |
+| Basic Auth | `auth_basic $td_admin_basic` + `auth_basic_user_file` | 凭据文件存在 + `--admin-basic-auth`（或默认 `auto`） |
 | 全禁 | `deny all` → 403 | `--no-admin-access`，或 `auto` 且凭据文件不存在 |
+
+模板顶部还会渲染一个 `map`：
+
+```nginx
+map $http_authorization $td_admin_basic {
+    default       "TriageDeck Keycloak Admin";
+    "~*^Bearer "  "off";
+}
+```
+
+**为什么需要它**：Admin Console 的 SPA 用 `Authorization: Bearer <token>` 调
+`/admin/serverinfo` 与 `/admin/realms/**`。HTTP 的 `Authorization` 头只有一个，SPA 设了
+Bearer 就顶掉了浏览器缓存的 Basic 凭据；如果 `/admin/` 一律强制 Basic，这些 XHR 全部
+401，表现为**登录看似成功、页面立刻弹回登录页、再登录一直循环**。有了 `map`，带 Bearer
+的请求跳过 Basic，令牌交给 Keycloak 自己校验；不带任何凭据的请求仍是 401。
 
 凭据文件固定在服务器 `/etc/nginx/triagedeck-admin.htpasswd`，**不进仓库、不写进脚本**：
 
@@ -110,6 +125,39 @@ sudo ./scripts/install-reverse-proxy.sh --admin-basic-auth
 访问 `https://app.kevivian.com/admin/` 会先弹浏览器原生登录框（这一层是 nginx），
 通过后才进入 Keycloak 管理员登录页。改密码用 `sudo htpasswd <文件> <用户>`
 （不带 `-c`，否则会清空其它用户），改完 `sudo systemctl reload nginx`。
+
+**这里有两道完全独立的登录，凭据不能混用：**
+
+| 顺序 | 界面特征 | 账号 | 密码来源 |
+|---|---|---|---|
+| 1 | 浏览器原生灰色弹框，标题 `TriageDeck Keycloak Admin` | htpasswd 里的用户（如 `nginx_keycloak`） | 服务器 `/etc/nginx/triagedeck-admin.htpasswd` |
+| 2 | Keycloak 自己的登录页（Username or email） | master realm 的 `admin` | 服务器 `/opt/triagedeck/.env` 的 `KEYCLOAK_ADMIN_PASSWORD` |
+
+第 1 道通过后浏览器会缓存 Basic 凭据，刷新时不再弹框，容易误以为「只有一道登录」，
+把 nginx 账号填进 Keycloak 表单就会得到 `Invalid username or password`。要看 Keycloak 的
+管理员密码（只读，不要写进仓库/文档）：
+
+```bash
+sudo grep '^KEYCLOAK_ADMIN_PASSWORD=' /opt/triagedeck/.env
+```
+
+注意 Keycloak 管理控制台登录的是 **master realm**，用户必须叫 `admin`；控制台里
+`triagedeck` realm 的同名 `admin` 用户是业务演示账号（`KC_DEMO_ADMIN_PASSWORD`），
+不能用来登录管理控制台。
+
+服务器 `.env` 里几个容易混淆的密码键（见 `/opt/triagedeck/.env`）：
+
+| 键 | 用途 |
+|---|---|
+| `KEYCLOAK_ADMIN_PASSWORD` | **管理控制台 master realm 的 `admin` 密码**，就是这个 |
+| `KC_DEMO_ADMIN_PASSWORD` | `triagedeck` realm 的演示用户 `admin`，登不了控制台 |
+| `KC_DEMO_OPERATOR_PASSWORD` / `KC_DEMO_VIEWER_PASSWORD` | 其余演示账号 |
+
+只取管理密码、不打印其它键：
+
+```bash
+sudo sed -n 's/^KEYCLOAK_ADMIN_PASSWORD=//p' /opt/triagedeck/.env
+```
 
 > `/realms/` 与 `/resources/` 必须保持公开：前者是 OIDC 发现/令牌/登录页，后者是登录页静态资源。
 > `/realms/master/` 也不能封——Admin Console 的登录端点就在 master realm 下。
@@ -127,6 +175,36 @@ curl -I  https://app.kevivian.com/   → 正常（SNI 匹配）
 
 两个 HTTPS 站点另外加了 `server_tokens off;`（不暴露 nginx 版本）与
 `Strict-Transport-Security: max-age=31536000`（不含 `includeSubDomains`）。
+
+### 2.4 管理控制台的入口与 realm 作用域
+
+| 地址 | 结果 | 说明 |
+|---|---|---|
+| `/admin/` | **302 → `/admin/master/console/`** | 规范入口，不用手敲 master 路径 |
+| `/admin/master/console/` | 200 | 用 master realm 的 `admin` 登录，可管理所有 realm |
+| `/admin/triagedeck/console/` | 200，但登录被拒 | 只允许**该 realm 的**管理员，见下 |
+| `/admin/triage/console/` | 404 | 没有叫 `triage` 的 realm（注意是 `triagedeck`） |
+
+realm 作用域控制台的权限判定用的是 **`realm-management` 客户端下的 `realm-admin` 客户端角色**，
+不是本项目的业务 `admin` 角色。本项目 `triagedeck` realm 里的 `admin/operator/viewer` 是 Casbin
+业务角色（控制台页面用），与 Keycloak 管理权限无关；目前也没有任何用户被授予
+`realm-admin`，所以 `/admin/triagedeck/console/` 一定登录失败——这是预期行为，不是故障。
+
+推荐用法：登录 `/admin/`（即 master console），用左上角 realm 下拉框切到 `triagedeck`。
+master 的 `admin` 已经具备跨 realm 管理能力（实测 `GET /admin/realms/triagedeck` 返回 200）。
+
+控制台顶栏的「Keycloak Admin console」按钮也指向这个规范入口 `${serverBaseUrl}/admin/`
+（见 `frontend/src/auth/keycloakUrls.ts`），且只对业务角色 `admin` 显示：对
+operator/viewer/guest 显示只会跳到一个必然失败的页面。
+
+若确实想让某人只管理单个 realm，再单独授予客户端角色：
+
+```bash
+kcadm=/opt/keycloak/bin/kcadm.sh
+# 在容器内执行：docker compose -f compose.server.yml exec keycloak $kcadm ...
+$kcadm config credentials --server http://127.0.0.1:8080 --realm master --user admin --password "$KEYCLOAK_ADMIN_PASSWORD"
+$kcadm add-roles -r triagedeck --uusername <user> --cclientid realm-management --rolename realm-admin
+```
 
 ## 3. 仓库里的文件
 
@@ -322,9 +400,47 @@ sudo docker compose -f compose.server.yml up -d --wait
 
 CD 的健康检查走 `127.0.0.1:8080`，收紧后仍然通过。
 
+## 7.1 配置清单：哪些在仓库、哪些只在服务器
+
+`nginx -s reload` / `systemctl restart nginx` / 重启服务器都**不会**丢配置——它们只是重新读
+`/etc/nginx` 下的文件。需要担心的是**换机器或 `/etc` 被重建**，那时要看下面这张表补什么。
+
+| 文件 | 来源 | 仓库里有没有 |
+|---|---|---|
+| `/etc/nginx/sites-available/triagedeck` | `install-reverse-proxy.sh` 渲染 `deploy/nginx/triagedeck.conf` | ✅ 模板在仓库，渲染结果与模板一一对应 |
+| `/etc/nginx/sites-available/triagedeck-ip` | 直接拷贝 `deploy/nginx/triagedeck-ip.conf` | ✅ 逐字节相同 |
+| `/etc/nginx/sites-available/triagedeck-landing` | 直接拷贝 `deploy/nginx/triagedeck-landing.conf` | ✅ 逐字节相同 |
+| `/etc/nginx/snippets/triagedeck-proxy.conf` | 直接拷贝 `deploy/nginx/triagedeck-proxy.conf` | ✅ 逐字节相同 |
+| `/etc/nginx/sites-enabled/*` | 脚本创建的软链 | ❌ 由脚本重建 |
+| `/etc/nginx/triagedeck-admin.htpasswd` | `htpasswd -c` 手工生成 | ❌ **刻意不入库**（口令），换机要重建 |
+| `/etc/letsencrypt/{live,options-ssl-nginx.conf,ssl-dhparams.pem}` | certbot 申请/生成 | ❌ 由 certbot 重建（脚本带 `--email` 会自动申请） |
+| `/etc/nginx/nginx.conf` | Ubuntu 软件包默认，**未改动** | ❌ 不需要 |
+| `/etc/nginx/sites-available/default` | Ubuntu 软件包默认，**未启用** | ❌ 不需要 |
+
+核实方法（服务器上执行，输出应与仓库一致）：
+
+```bash
+cd /opt/triagedeck
+git status --short deploy/nginx scripts/install-reverse-proxy.sh   # 期望为空
+sudo diff <(sudo cat /etc/nginx/sites-available/triagedeck) /dev/null >/dev/null || true
+sudo nginx -t
+```
+
+换机器/重建 `/etc` 后的恢复顺序：
+
+```bash
+cd /opt/triagedeck
+sudo apt-get install -y nginx apache2-utils
+sudo htpasswd -c /etc/nginx/triagedeck-admin.htpasswd nginx_keycloak   # 重设 /admin/ 口令
+sudo ./scripts/install-reverse-proxy.sh --admin-basic-auth --email you@example.com
+```
+
+不跑脚本也不会「配置丢失」：已写入磁盘的站点文件一直在，`nginx -t` 通过就能 reload。
+
 ## 8. 变更记录
 
 | 日期 | 变更 |
 |---|---|
 | 2026-12-03 | 新建。服务器已落地 nginx + Let's Encrypt，`KEYCLOAK_PUBLIC_URL` 切到 `https://app.kevivian.com`，登录链路实测通过 |
+| 2026-12-09 | `/admin/` 加 nginx 访问控制（Basic Auth / deny all）；Bearer 请求跳过 Basic（修 Admin Console 登录循环）；新增 443 `default_server` + `ssl_reject_handshake`；`server_tokens off` + HSTS；补配置清单与恢复步骤（§7.1） |
 | 2026-12-07 | 增加官网首页入口：根域 `kevivian.com` 反代到 app 的 `/landing/index.html` + `/assets/`（同一镜像，Vite 第二入口），`www` 301；新增 `triagedeck-landing.conf`，安装脚本支持 `--landing-domain` / `--no-landing` 与含 www SAN 的证书 |

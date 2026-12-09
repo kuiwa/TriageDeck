@@ -56,10 +56,17 @@
 `/admin/` 是 Keycloak 管理后台，普通用户完全用不到，但没有它运维就进不去后台。取舍是
 **保留路径、加锁**，而不是删掉：
 
-- `deploy/nginx/triagedeck.conf` 留 `@@ADMIN_ACCESS@@` 占位，由
+- `deploy/nginx/triagedeck.conf` 留 `@@ADMIN_ACCESS@@` / `@@ADMIN_MAP@@` 占位，由
   `scripts/install-reverse-proxy.sh` 渲染：
   - 凭据文件存在（或显式 `--admin-basic-auth`）→ `auth_basic` + `auth_basic_user_file`；
   - 没有凭据文件且未显式开启（`--no-admin-access`，或默认 `auto`）→ `deny all`（失败关闭）。
+- **Bearer 放行（关键）**：Admin Console 的 SPA 用 `Authorization: Bearer <token>` 调
+  `/admin/serverinfo`、`/admin/realms/**`。`Authorization` 只有一个，SPA 设置 Bearer 后
+  浏览器缓存的 Basic 凭据就被顶掉，nginx 于是对每个 XHR 返回 401，控制台登录成功后立刻
+  跳回登录页（实测现象：登录「成功」后弹回、再登录一直循环）。因此 Basic 的 realm 名改为
+  变量：`map $http_authorization $td_admin_basic { default "…"; "~*^Bearer " "off"; }`，
+  带 Bearer 的请求跳过 Basic 交给 Keycloak 校验令牌，其余请求仍要 Basic。
+  未携带任何凭据的请求仍是 401，扫描器拿不到管理面。
 - 凭据文件固定在服务器 `/etc/nginx/triagedeck-admin.htpasswd`，**不进仓库**；
   脚本在 `--admin-basic-auth` 但文件缺失时直接报错并给出 `htpasswd -c` 命令。
 - `/realms/`、`/resources/` 保持公开：前者是 OIDC 发现/令牌/登录页，后者是登录页静态资源。
@@ -168,6 +175,11 @@
 - 负面：进 Admin Console 需多输一次 nginx 账号密码；运维需在服务器维护 htpasswd 文件；
   master 防爆破在遭遇持续攻击时会临时锁定 admin（最长 15 分钟）；`start` 模式首启更慢，
   部署窗口预计增加 1–3 分钟。
+- 管理入口收敛：统一用 `/admin/`（Keycloak 302 到 `/admin/master/console/`），控制台顶栏按钮
+  同步改为该地址并只对业务角色 `admin` 显示。原先把按钮拼成 `/admin/{realm}/console/`，
+  那是 realm 作用域控制台，要求 `realm-management` 客户端下的 `realm-admin`，本项目角色体系
+  并不提供，点进去必然失败。曾考虑让 nginx 把 master 控制台地址改写回 `/admin/`，但 Keycloak
+  管理控制台的 SPA 依赖 `/admin/{realm}/console/` 路径解析 realm，改写会破坏路由，故放弃。
 - 回滚：nginx 侧回退模板并重装（配置有备份）；Keycloak 侧必须**先恢复升级前 dump 再回退镜像**，
   不能只换 tag（旧版本不认识新 schema）。数据库恢复步骤见 `docs/ops/cd-deployment.md` §0.4。
 
