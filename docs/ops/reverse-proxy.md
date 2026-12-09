@@ -3,14 +3,16 @@
 > 结论：由服务器上的 nginx 终结 TLS，对外提供两个域名：
 >
 > - `https://app.kevivian.com` → app（8080）：`/` 是控制台 SPA 与 `/api`，
->   `/realms/`、`/resources/`、`/admin/` 转给 Keycloak（8081）；
+>   `/realms/`、`/resources/` 转给 Keycloak（8081）；`/admin/` 受访问控制保护
+>   （Basic Auth 或 `deny all`，见 §2.2）；
 > - `https://kevivian.com` → 同一个 app 里的**官网首页**（`/landing/index.html` 与 `/assets/`），
 >   `www.kevivian.com` 301 到根域，根域只暴露公开页面白名单。
 >
 > Compose 里的 `KEYCLOAK_PUBLIC_URL` 必须等于 `https://app.kevivian.com`。
 > `kevivian.com` 备案已通过（2026-12-08），官网与控制台都用域名访问；
 > 用 IP 访问会被 301 到 `https://app.kevivian.com`，见 §2.1 与 ADR-0024。
-> 更新时间：2026-12-08。
+> 直接用 IP 打 443（SNI 不匹配）会在 TLS 握手被拒，见 §2.3 与 ADR-0030。
+> 更新时间：2026-12-09。
 
 ## 1. 为什么需要这一层
 
@@ -42,7 +44,7 @@ nginx（宿主机）
   ├─ /            → 127.0.0.1:8080  app（Spring Boot + SPA + /api）
   ├─ /realms/     → 127.0.0.1:8081  keycloak（discovery / token / 登录页）
   ├─ /resources/  → 127.0.0.1:8081  keycloak（登录页静态资源）
-  └─ /admin/      → 127.0.0.1:8081  keycloak（admin console）
+  └─ /admin/      → 127.0.0.1:8081  keycloak（admin console，需先过 nginx 访问控制）
 
 容器内部：app → http://keycloak:8080（读 JWKS，不走公网）
 ```
@@ -84,15 +86,57 @@ IP 上不再终止 OIDC（口令明文过公网），也不再有「IP issuer �
 Keycloak 用 `KC_PROXY_HEADERS=xforwarded` 读取 `X-Forwarded-Proto/Host`，
 但 issuer 以 `KC_HOSTNAME` 为准，所以 `KC_HOSTNAME` 必须是完整公网地址。
 
+### 2.2 `/admin/` 访问控制（Keycloak 管理后台）
+
+`/admin/` 是 Keycloak Admin Console 与 Admin REST，公网裸奔等于把管理员登录页交给全网
+（腾讯云高危通知的暴露面之一，ADR-0030）。模板里留 `@@ADMIN_ACCESS@@` 占位，
+由 `install-reverse-proxy.sh` 渲染成两种形态之一：
+
+| 模式 | 渲染结果 | 触发方式 |
+|---|---|---|
+| Basic Auth | `auth_basic` + `auth_basic_user_file` | 凭据文件存在 + `--admin-basic-auth`（或默认 `auto`） |
+| 全禁 | `deny all` → 403 | `--no-admin-access`，或 `auto` 且凭据文件不存在 |
+
+凭据文件固定在服务器 `/etc/nginx/triagedeck-admin.htpasswd`，**不进仓库、不写进脚本**：
+
+```bash
+sudo apt-get install -y apache2-utils
+sudo htpasswd -c /etc/nginx/triagedeck-admin.htpasswd nginx_keycloak
+sudo chown root:www-data /etc/nginx/triagedeck-admin.htpasswd
+sudo chmod 640 /etc/nginx/triagedeck-admin.htpasswd
+sudo ./scripts/install-reverse-proxy.sh --admin-basic-auth
+```
+
+访问 `https://app.kevivian.com/admin/` 会先弹浏览器原生登录框（这一层是 nginx），
+通过后才进入 Keycloak 管理员登录页。改密码用 `sudo htpasswd <文件> <用户>`
+（不带 `-c`，否则会清空其它用户），改完 `sudo systemctl reload nginx`。
+
+> `/realms/` 与 `/resources/` 必须保持公开：前者是 OIDC 发现/令牌/登录页，后者是登录页静态资源。
+> `/realms/master/` 也不能封——Admin Console 的登录端点就在 master realm 下。
+
+### 2.3 443 兜底：拒绝无 SNI 握手
+
+`deploy/nginx/triagedeck-ip.conf` 额外提供 `listen 443 ssl default_server` +
+`ssl_reject_handshake on;`：用 IP 直接打 443、或 SNI 不匹配任何已配置域名时，TLS 握手
+在证书交换前就被中止，扫描器拿不到 Keycloak 指纹，也不会被判定为「Keycloak 暴露在 443」。
+
+```text
+curl -kI https://<服务器IP>/          → 握手失败（不是 200/301/403）
+curl -I  https://app.kevivian.com/   → 正常（SNI 匹配）
+```
+
+两个 HTTPS 站点另外加了 `server_tokens off;`（不暴露 nginx 版本）与
+`Strict-Transport-Security: max-age=31536000`（不含 `includeSubDomains`）。
+
 ## 3. 仓库里的文件
 
 | 文件 | 服务器落点 |
 |---|---|
 | [`deploy/nginx/triagedeck.conf`](../deploy/nginx/triagedeck.conf) | `/etc/nginx/sites-available/triagedeck` → `sites-enabled/` |
 | [`deploy/nginx/triagedeck-landing.conf`](../deploy/nginx/triagedeck-landing.conf) | `/etc/nginx/sites-available/triagedeck-landing` → `sites-enabled/` |
-| [`deploy/nginx/triagedeck-ip.conf`](../deploy/nginx/triagedeck-ip.conf) | `/etc/nginx/sites-available/triagedeck-ip` → `sites-enabled/`（80 default_server，301 到控制台域名） |
+| [`deploy/nginx/triagedeck-ip.conf`](../deploy/nginx/triagedeck-ip.conf) | `/etc/nginx/sites-available/triagedeck-ip` → `sites-enabled/`（80 default_server 301 到控制台域名 + 443 default_server 拒绝握手） |
 | [`deploy/nginx/triagedeck-proxy.conf`](../deploy/nginx/triagedeck-proxy.conf) | `/etc/nginx/snippets/triagedeck-proxy.conf` |
-| [`scripts/install-reverse-proxy.sh`](../scripts/install-reverse-proxy.sh) | 安装脚本（幂等）；`--landing-domain` / `--no-landing` 控制官网 site，`--ip-entry` / `--no-ip-entry` 控制 IP 跳转站点 |
+| [`scripts/install-reverse-proxy.sh`](../scripts/install-reverse-proxy.sh) | 安装脚本（幂等）；`--landing-domain` / `--no-landing` 控制官网 site，`--ip-entry` / `--no-ip-entry` 控制 IP 跳转站点，`--admin-basic-auth` / `--no-admin-access` 控制 `/admin/` 访问策略 |
 
 ## 4. 首次部署顺序
 

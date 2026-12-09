@@ -115,6 +115,9 @@ curl -s localhost:8080/actuator/health   # {"status":"UP"}
 | localhost:5432 | PostgreSQL（`triagedeck/triagedeck`） |
 | localhost:19092 | Kafka 对外监听（容器内为 `kafka:9092`） |
 
+> 以上端口在 compose 里都只绑定 `127.0.0.1`（ADR-0030），局域网/公网不可达；
+> 需要远程访问时用 SSH 隧道，不要把绑定改成 `0.0.0.0`（服务器的 `deploy-server.sh` 会直接拒绝）。
+
 > Keycloak 默认发布在宿主机 `8081`。若该端口已被占用（远程容器 / VS Code 端口转发很常见），
 > compose 会把容器 8081 转发到你本机的其它端口（例如 `8082`），此时访问 `http://localhost:8081`
 > 会拿到浏览器级错误（无状态码、无错误体）。处理方式：
@@ -128,7 +131,9 @@ curl -s localhost:8080/actuator/health   # {"status":"UP"}
 > [docs/ops/cd-deployment.md](./docs/ops/cd-deployment.md) §0。
 >
 > 服务器公网入口是 **`https://app.kevivian.com`**：nginx 终结 TLS，`/` 转 app（8080），
-> `/realms/` `/resources/` `/admin/` 转 Keycloak（8081），因此 OIDC issuer 与前端同源。
+> `/realms/` `/resources/` 转 Keycloak（8081），因此 OIDC issuer 与前端同源。
+> `/admin/`（Keycloak 管理后台）**默认不开放**：需先在服务器创建 htpasswd 并用
+> `install-reverse-proxy.sh --admin-basic-auth` 安装，否则 nginx 直接 `deny all`（ADR-0030）。
 > `.env` 的 `KEYCLOAK_PUBLIC_URL` 必须等于这个域名。
 >
 > **`https://kevivian.com`** 是官网首页（同一镜像里的 `/landing/index.html` 与 `/assets/`），

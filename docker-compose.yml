@@ -24,7 +24,8 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required, see .env.example}
       POSTGRES_DB: triagedeck
     ports:
-      - "5432:5432"
+      # 只绑回环：本地开发不需要把数据库暴露到局域网/公网（ADR-0030）。
+      - "127.0.0.1:5432:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U triagedeck -d triagedeck"]
       interval: 5s
@@ -53,7 +54,7 @@ services:
       KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
     ports:
       # 只暴露 EXTERNAL 监听器；宿主 9092 留给 Homebrew Kafka，两者不再抢端口
-      - "19092:19092"
+      - "127.0.0.1:19092:19092"
     healthcheck:
       # 注意：不要用 /opt/kafka/bin/kafka-broker-api-versions.sh 做健康检查。
       # 该脚本每次都会冷启动一个 JVM，本地实测单次耗时约 30s，远超 timeout，
@@ -94,9 +95,16 @@ services:
         exit 1
 
   keycloak:
-    image: quay.io/keycloak/keycloak:26.0
+    # 26.8.x 是 26 系列最新安全补丁线（ADR-0030）。升级跨 minor 会做不可逆的
+    # DB schema 迁移：deploy-server.sh 在升级前会自动 pg_dump keycloak 库。
+    image: quay.io/keycloak/keycloak:26.8.2
     environment:
       KC_HEALTH_ENABLED: "true"
+      # 生产模式：TLS 由宿主机 nginx 终止，容器内只跑 HTTP（反代模式必需）。
+      # start-dev 会在启动时跳过缓存/构建与安全默认值，不能用于公网环境。
+      KC_HTTP_ENABLED: "true"
+      # 单节点部署，用 local 缓存而不是尝试组播发现集群。
+      KC_CACHE: local
       # 浏览器访问 Keycloak 的基址。JWT 的 iss 由它生成，app 用同一个值校验，
       # 不一致就是登录后 401 循环。本机默认跟随 KEYCLOAK_HOST_PORT（换端口不用改这里），
       # 要换域名/公网地址就设 .env 的 KEYCLOAK_PUBLIC_URL 覆盖
@@ -109,8 +117,9 @@ services:
       KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
       KC_DB_USERNAME: triagedeck
       KC_DB_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required, see .env.example}
-      KEYCLOAK_ADMIN: admin
-      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?KEYCLOAK_ADMIN_PASSWORD is required, see .env.example}
+      # 26.x 起 KEYCLOAK_ADMIN* 已废弃，改用 KC_BOOTSTRAP_ADMIN_*（仅在 admin 尚不存在时生效）。
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?KEYCLOAK_ADMIN_PASSWORD is required, see .env.example}
       # realm 导入时的占位符（${VAR}）由此解析，避免把演示密码/密钥写进 realm-export.json
       KC_DEMO_ADMIN_PASSWORD: ${KC_DEMO_ADMIN_PASSWORD:?KC_DEMO_ADMIN_PASSWORD is required, see .env.example}
       KC_DEMO_OPERATOR_PASSWORD: ${KC_DEMO_OPERATOR_PASSWORD:?KC_DEMO_OPERATOR_PASSWORD is required, see .env.example}
@@ -119,30 +128,35 @@ services:
       # 只用于隔离的 guest 账号，不要复用真人 viewer 的密码。
       KC_DEMO_GUEST_PASSWORD: ${KC_DEMO_GUEST_PASSWORD:-change-me-guest}
       KC_COLLECTOR_SECRET: ${KC_COLLECTOR_SECRET:?KC_COLLECTOR_SECRET is required, see .env.example}
-    command: ["start-dev", "--import-realm"]
+    # 生产模式：首启要构建 provider 并执行 DB 迁移，start-dev 换成 start 后启动更慢。
+    command: ["start", "--import-realm"]
     depends_on:
       postgres:
         condition: service_healthy
     ports:
-      - "${KEYCLOAK_HOST_PORT:-8081}:8080"
+      # 只绑回环：公网入口统一走宿主机 nginx 443（ADR-0030）。
+      - "127.0.0.1:${KEYCLOAK_HOST_PORT:-8081}:8080"
     healthcheck:
       test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9000; printf 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3; IFS= read -r status <&3; [[ \"$$status\" == *\" 200 \"* ]]"]
       interval: 10s
       timeout: 5s
       retries: 20
+      # 生产模式首启（provider 构建 + schema 迁移）可能超过 1 分钟；
+      # 不设 start_period 会被 docker compose up --wait 误判为 unhealthy。
+      start_period: 180s
     volumes:
       - ./keycloak/realm-export.json:/opt/keycloak/data/import/realm-export.json:ro
 
   # 一次性：把 keycloak/triagedeck-spa-client.patch.json 幂等同步到运行中的 realm。
   #
-  # 为什么需要：`start-dev --import-realm` 只在 realm 不存在时导入；改了 realm-export.json
+  # 为什么需要：`start --import-realm` 只在 realm 不存在时导入；改了 realm-export.json
   # 不会更新已有 realm，客户端的回调地址与属性会静默落后（表现为 redirect_uri 400、
   # 登出报 invalid redirect、PKCE 未强制）。
   #
   # 为什么不进默认 up：`up -d --wait` 会把「一次性容器退出(0)」判为启动失败，
   # 所以用 profile 隔离，由 scripts/sync-keycloak-client.sh 或 deploy-server.sh 显式执行。
   keycloak-init:
-    image: quay.io/keycloak/keycloak:26.0
+    image: quay.io/keycloak/keycloak:26.8.2
     profiles: ["init"]
     depends_on:
       keycloak:
@@ -215,11 +229,27 @@ services:
         else
           echo "guest user password not configured; guest login stays unavailable" >&2
         fi
+        # realm 安全基线（ADR-0030）：导出的 realm-export.json 只在建库时生效，
+        # 已存在的 realm 必须显式同步，否则公网可继续用 http 访问 token 端点。
+        $$kcadm update realms/"$$KEYCLOAK_INIT_REALM" -s sslRequired=external
+        echo "realm $$KEYCLOAK_INIT_REALM sslRequired=external"
+        # master realm 是管理后台的入口：开防爆破，避免公网无限次猜测 admin 密码。
+        # 非永久锁定，最长 15 分钟自解；重启 keycloak 可立即解除。
+        $$kcadm update realms/master \
+          -s bruteForceProtected=true \
+          -s permanentLockout=false \
+          -s failureFactor=10 \
+          -s waitIncrementSeconds=60 \
+          -s maxFailureWaitSeconds=900 \
+          -s minimumQuickLoginWaitSeconds=60 \
+          -s quickLoginCheckMilliSeconds=1000 \
+          -s maxDeltaTimeSeconds=43200
+        echo "master realm brute-force protection enabled"
 
   redis:
     image: redis:7-alpine
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -269,7 +299,7 @@ services:
       # 不会跳到线上；服务器由 compose.server.yml 注入根域。
       APP_HOME_URL: ${APP_HOME_URL:-}
     ports:
-      - "0.0.0.0:8080:8080"
+      - "127.0.0.1:8080:8080"
     volumes:
       - ${CASBIN_POLICY_HOST_DIR:-./security/src/main/resources/casbin}:/etc/triagedeck/casbin:ro
       # 挂目录而不是单个文件：目录不存在时 Docker 可以安全创建；目录里没有规则文件时，

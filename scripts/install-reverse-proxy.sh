@@ -7,6 +7,8 @@
 #   sudo ./scripts/install-reverse-proxy.sh --no-landing           # 只装控制台
 #   sudo ./scripts/install-reverse-proxy.sh --prune-legacy         # 顺带删除历史遗留 site
 #   sudo ./scripts/install-reverse-proxy.sh --no-ip-entry           # 不装 IP 跳转站点
+#   sudo ./scripts/install-reverse-proxy.sh --admin-basic-auth      # /admin/ 走 Basic Auth
+#   sudo ./scripts/install-reverse-proxy.sh --no-admin-access       # /admin/ 直接 deny all
 #
 # 做的事：
 #   1. 把 deploy/nginx/triagedeck-proxy.conf 装到 /etc/nginx/snippets/
@@ -15,10 +17,12 @@
 #   3. 把 deploy/nginx/triagedeck-landing.conf 按 --landing-domain 替换后装到
 #      /etc/nginx/sites-available/triagedeck-landing 并启用（--no-landing 时移除）
 #   4. 把 deploy/nginx/triagedeck-ip.conf 装成 80 default_server 的 IP 跳转站点
+#      + 443 default_server（SSL 握手直接拒绝，IP 扫描拿不到指纹）
 #      （301 到 https://<domain>；--no-ip-entry 时移除）
-#   5. 证书不存在时（给了 --email）：临时放一个 80 端口配置 + certbot webroot 申请
+#   5. 渲染 /admin/ 访问策略（默认 auto：htpasswd 存在则 Basic Auth，否则 deny all）
+#   6. 证书不存在时（给了 --email）：临时放一个 80 端口配置 + certbot webroot 申请
 #      （控制台一个 lineage；官网一个 lineage，SAN 含 www.<landing-domain>）
-#   6. nginx -t 通过后 reload
+#   7. nginx -t 通过后 reload
 #
 # 为什么必须由 nginx 统一入口：见 docs/ops/reverse-proxy.md。
 set -euo pipefail
@@ -28,10 +32,13 @@ LANDING_DOMAIN="kevivian.com"
 EMAIL=""
 PRUNE_LEGACY=0
 IP_ENTRY=1
+# auto | basic | deny：/admin/（Keycloak 管理后台）的访问策略，默认失败关闭。
+ADMIN_ACCESS="auto"
+ADMIN_HTPASSWD="/etc/nginx/triagedeck-admin.htpasswd"
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 usage() {
-  sed -n '2,20p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+  sed -n '2,24p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
   exit "${1:-0}"
 }
 
@@ -44,6 +51,8 @@ while [[ $# -gt 0 ]]; do
     --prune-legacy)     PRUNE_LEGACY=1; shift ;;
     --ip-entry)         IP_ENTRY=1; shift ;;
     --no-ip-entry)      IP_ENTRY=0; shift ;;
+    --admin-basic-auth) ADMIN_ACCESS="basic"; shift ;;
+    --no-admin-access)  ADMIN_ACCESS="deny"; shift ;;
     -h|--help)          usage 0 ;;
     *) echo "unknown argument: $1" >&2; usage 1 ;;
   esac
@@ -65,10 +74,42 @@ SRC_SNIPPET="$REPO_ROOT/deploy/nginx/triagedeck-proxy.conf"
 SRC_IP_CONF="$REPO_ROOT/deploy/nginx/triagedeck-ip.conf"
 [[ -f $SRC_CONF && -f $SRC_SNIPPET ]] || { echo "找不到 deploy/nginx/ 下的模板文件" >&2; exit 1; }
 [[ -z $LANDING_DOMAIN || -f $SRC_LANDING_CONF ]] || { echo "找不到 deploy/nginx/triagedeck-landing.conf" >&2; exit 1; }
+if [[ $ADMIN_ACCESS == basic && ! -f $ADMIN_HTPASSWD ]]; then
+  cat >&2 <<EOF
+[admin] 指定了 --admin-basic-auth，但凭据文件不存在：$ADMIN_HTPASSWD
+        先创建（不要把密码写进仓库/脚本）：
+          sudo apt-get install -y apache2-utils
+          sudo htpasswd -c $ADMIN_HTPASSWD <user>
+        然后重跑本脚本。
+EOF
+  exit 1
+fi
+
 
 # 模板里的域名是字面量，按参数整体替换（含证书路径与 www. 前缀）。
+# /admin/ 的访问策略同时在这里渲染：@@ADMIN_ACCESS@@ 整行替换为 Basic Auth 或 deny all。
+admin_access_directives() {
+  case "$ADMIN_ACCESS" in
+    deny)
+      printf '        deny all;'
+      ;;
+    basic|auto)
+      if [[ -f $ADMIN_HTPASSWD ]]; then
+        printf '        auth_basic "TriageDeck Keycloak Admin";\n        auth_basic_user_file %s;' "$ADMIN_HTPASSWD"
+      else
+        printf '        deny all;'
+      fi
+      ;;
+  esac
+}
+
 render_conf() {
-  sed "s/app\.kevivian\.com/${DOMAIN//./\\.}/g" "$SRC_CONF"
+  local directives
+  directives="$(admin_access_directives)"
+  # 用环境变量传多行替换值：awk -v 不接受含换行的字符串。
+  sed "s/app\.kevivian\.com/${DOMAIN//./\\.}/g" "$SRC_CONF" \
+    | ADMIN_ACCESS_DIRECTIVES="$directives" \
+      awk '{ if ($0 ~ /@@ADMIN_ACCESS@@/) print ENVIRON["ADMIN_ACCESS_DIRECTIVES"]; else print }'
 }
 
 render_landing_conf() {
@@ -240,6 +281,8 @@ cat <<EOF
   curl -sS https://$DOMAIN/actuator/health
   curl -sS https://$DOMAIN/runtime-config.js
   curl -sS https://$DOMAIN/realms/triagedeck/.well-known/openid-configuration
+  curl -sI https://$DOMAIN/admin/                # 期望 401（或 403，取决于策略）
+  curl -sI -u <user>:<pass> https://$DOMAIN/admin/  # 期望 302/200，且 admin console 能打开
 EOF
 
 if [[ -n $LANDING_DOMAIN ]]; then
@@ -250,6 +293,13 @@ EOF
 fi
 
 cat <<EOF
+
+/admin/ 访问策略：$ADMIN_ACCESS
+  auto  = 凭据文件存在则 Basic Auth，否则 deny all
+  basic = 强制 Basic Auth（文件缺失会直接报错）
+  deny  = 一律 403
+  凭据文件：$ADMIN_HTPASSWD（在服务器上生成，不进仓库）
+  改密码：sudo htpasswd $ADMIN_HTPASSWD <user> && sudo systemctl reload nginx
 
 注意：Keycloak 的 issuer 由 /opt/triagedeck/.env 的 KEYCLOAK_PUBLIC_URL 决定，
 必须等于 https://$DOMAIN，否则登录后 401 循环（改完重建 keycloak 与 app）。

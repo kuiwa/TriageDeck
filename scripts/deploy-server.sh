@@ -142,6 +142,23 @@ if [[ "$tag_count" != "1" ]]; then
   exit 1
 fi
 
+# 容器端口绑到 0.0.0.0 / :: 会让 8080、8081 直接对公网开放，绕过 nginx 的 /admin/
+# 访问控制（ADR-0030）。默认只允许回环，排障也不能用「全网开放」的方式。
+for bind_key in TRIAGEDECK_APP_HOST_BIND TRIAGEDECK_KEYCLOAK_HOST_BIND; do
+  bind_value="$(sed -n "s/^${bind_key}=//p" "$env_file" | tail -n 1)"
+  case "$bind_value" in
+    ""|127.0.0.1|localhost) ;;
+    0.0.0.0|::|"[::]"|'[::]')
+      echo "Deployment aborted: ${bind_key}=${bind_value} would expose the container to the internet." >&2
+      echo "Use ${bind_key}=127.0.0.1 and route public traffic through nginx (ADR-0030)." >&2
+      exit 1
+      ;;
+    *)
+      echo "WARNING: ${bind_key}=${bind_value} is not loopback; make sure the cloud firewall blocks it." >&2
+      ;;
+  esac
+done
+
 # 天气规则：仓库只在镜像里提供默认配置（classpath:weather-alert-rules.json）。
 # 服务器独有配置放在部署目录自己的 weather/ 子目录，不放进仓库工作树，也不由 CD 下发；
 # 该目录为空时应用会用默认配置生成一份，因此缺自定义配置不会导致启动失败。
@@ -485,6 +502,45 @@ use_previous_compose_files() {
   active_compose_files=("${files[@]}")
 }
 
+# Keycloak 升级会执行不可逆的 DB schema 迁移，而自动回滚只回镜像、不回数据库。
+# 因此升级前先做一次逻辑备份；失败只告警不阻断（恢复步骤见 docs/ops/cd-deployment.md）。
+keycloak_backup_dir="$deploy_dir/backups"
+keycloak_backup_keep=10
+
+backup_keycloak_db() {
+  local stamp target partial
+  local -a stale
+  if [[ -z "$(compose ps -q postgres 2>/dev/null)" ]]; then
+    echo "[backup] postgres container is not running; skipping Keycloak database backup." >&2
+    return 0
+  fi
+  if ! mkdir -p -- "$keycloak_backup_dir"; then
+    echo "[backup] WARN: cannot create $keycloak_backup_dir; Keycloak database backup skipped." >&2
+    return 0
+  fi
+  stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+  target="$keycloak_backup_dir/keycloak-$stamp.dump"
+  partial="$target.part"
+  if ! compose exec -T postgres pg_dump -U triagedeck -Fc keycloak >"$partial" 2>/dev/null; then
+    echo "[backup] WARN: pg_dump failed; continuing without a Keycloak database backup." >&2
+    rm -f -- "$partial"
+    return 0
+  fi
+  if [[ ! -s "$partial" ]]; then
+    echo "[backup] WARN: pg_dump produced an empty file; continuing without a backup." >&2
+    rm -f -- "$partial"
+    return 0
+  fi
+  chmod 600 -- "$partial"
+  mv -f -- "$partial" "$target"
+  echo "[backup] Keycloak database dumped to $target"
+  mapfile -t stale < <(ls -1t -- "$keycloak_backup_dir"/keycloak-*.dump 2>/dev/null || true)
+  for old in "${stale[@]:$keycloak_backup_keep}"; do
+    rm -f -- "$old"
+  done
+  return 0
+}
+
 restore_previous_state() {
   local file
   for file in "${managed_files[@]}"; do
@@ -561,6 +617,7 @@ else
   verify_published_digest || exit 1
 fi
 ensure_app_image || exit 1
+backup_keycloak_db
 compose up -d --wait --wait-timeout 420 postgres keycloak kafka redis app
 compose run --rm kafka-init
 # 客户端回调/属性以 keycloak/triagedeck-spa-client.patch.json 为准：
