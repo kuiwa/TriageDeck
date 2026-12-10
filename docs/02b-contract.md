@@ -181,6 +181,41 @@
 | `limit`（AI 查询返回条数） | 1..50，默认 20 | 400 |
 | 导出最大行数 | 50000 | 422 `EXPORT_TOO_LARGE` |
 | 留言 `content` | 必填；strip 后 1..1000 字符 | 400 `VALIDATION_FAILED` |
+| 学习档案 `displayName` | 必填；strip 后 1..128 | 400 `VALIDATION_FAILED` |
+| 学习档案 `role` | 必填；`PARENT` / `TEACHER` / `STUDENT` | 400 `VALIDATION_FAILED` |
+| 孩子 `name` | 必填；strip 后 1..64 | 400 `VALIDATION_FAILED` |
+| 孩子年级 `grade` / `subject` | 必填；1..16 / 1..32 | 400 `VALIDATION_FAILED` |
+| 试卷图片 | 仅 `image/jpeg`、`image/png`、`image/webp`；单张 ≤8MB；每任务 ≤9 张 | 400 `VALIDATION_FAILED` |
+| 标注框 | `x,y ≥ 0`、`w,h > 0`、`x+w ≤ 1`、`y+h ≤ 1`（相对图片宽高的归一化值） | 400 `VALIDATION_FAILED` |
+| 标注 `label` | 必填；strip 后 1..200 | 400 `VALIDATION_FAILED` |
+| 标注 `errorType` | 可选；`计算错误` / `概念错误` / `审题错误` / `书写错误` / `其他`，缺省归为 `其他` | 自动归一 |
+| 教材导入请求体 | ≤2MB（`app.learn.max-textbook-bytes`）；单条切片 ≤2000 字（超出按长度切分） | 400（超限）/ 自动切分 |
+| 阶段汇总时间窗 | `from ≤ to` 且跨度 ≤366 天 | 400 `VALIDATION_FAILED` |
+| 任务图片名 | 去掉路径分隔符与控制字符，最长 200 | 自动清洗 |
+
+### 1.7 学习中心字典
+
+**任务状态**（`learn_upload_task.status`）：
+
+| 状态 | 含义 | 允许的下一步 |
+|---|---|---|
+| `PENDING` | 已建任务/图片有变更，等待分析 | `ANALYZING` |
+| `ANALYZING` | 视觉模型识别中（`progress` 0..100） | `ANALYZED` / `FAILED` |
+| `ANALYZED` | 标注已产出，可编辑、可总结 | `SUMMARIZED` / `ANALYZING` |
+| `SUMMARIZED` | 已生成单任务总结 | — |
+| `FAILED` | 分析失败（含服务重启中断） | `ANALYZING` |
+
+- 上传/删除图片会把任务重置为 `PENDING`（已有标注结果不再代表当前图片）。
+- 服务启动时把停留超过 `app.learn.stale-analysis-after`（默认 15 分钟）的 `ANALYZING` 置为 `FAILED`。
+
+**其它字典**：
+
+| 字典 | 取值 |
+|---|---|
+| `LearnerRole`（档案自述身份） | `PARENT`、`TEACHER`、`STUDENT` |
+| `AnnotationSource` | `MODEL`（模型识别）、`MANUAL`（用户新增或修改后） |
+| `TextbookSource` | `BUILTIN`（随镜像发布的示例教材）、`UPLOADED`（管理员导入） |
+| 任务标题 | 可选；缺省 `作业 <业务日期>`；最大 200 |
 
 ## 2. 表结构逐列
 
@@ -375,6 +410,172 @@
 | `created_at` | `timestamptz` | 否 | `now()` | 写入时间 |
 
 索引：`idx_guestbook_message_created (created_at DESC, id)`（管理员分页倒序）。不建用户外键、不存 IP/UA（ADR-0035）。
+
+### 2.12 `learn_profile`（学习中心档案）
+
+| 列 | 类型 | 可空 | 默认 | 说明 |
+|---|---|---|---|---|
+| `subject` | `varchar(128)` | 否 | — | JWT `sub`，PK |
+| `display_name` | `varchar(128)` | 否 | — | 自述昵称 |
+| `role` | `varchar(16)` | 否 | — | `ck_learn_profile_role`：PARENT/TEACHER/STUDENT |
+| `created_at` | `timestamptz` | 否 | `now()` | — |
+| `updated_at` | `timestamptz` | 否 | `now()` | 每次保存更新 |
+
+主键 `pk_learn_profile (subject)`。身份与业务角色仍来自 Keycloak，本表只存自述信息（ADR-0037 §1）。
+
+### 2.13 `learn_child`（孩子）
+
+| 列 | 类型 | 可空 | 默认 | 说明 |
+|---|---|---|---|---|
+| `id` | `uuid` | 否 | — | PK |
+| `owner_subject` | `varchar(128)` | 否 | — | 归属用户的 JWT `sub` |
+| `name` | `varchar(64)` | 否 | — | `ck_learn_child_name` 1..64 |
+| `created_at` | `timestamptz` | 否 | `now()` | — |
+
+索引 `idx_learn_child_owner (owner_subject, created_at)`；删除孩子级联删除年级、任务、标注与总结。
+
+### 2.14 `learn_child_grade`（孩子的年级/教材绑定）
+
+| 列 | 类型 | 可空 | 默认 | 说明 |
+|---|---|---|---|---|
+| `id` | `uuid` | 否 | — | PK |
+| `child_id` | `uuid` | 否 | — | → `learn_child`，级联删除 |
+| `grade` | `varchar(16)` | 否 | — | 如 `三年级` |
+| `subject` | `varchar(32)` | 否 | — | 如 `数学` |
+| `publisher` | `varchar(64)` | 否 | `''` | 教材出版社 |
+| `edition` | `varchar(32)` | 否 | `''` | 教材版本 |
+| `effective` | `boolean` | 否 | `false` | 同一孩子同时只有一个 true |
+| `created_at` | `timestamptz` | 否 | `now()` | — |
+
+唯一索引：`uq_learn_child_grade_effective (child_id) WHERE effective`（部分唯一）、`uq_learn_child_grade_key (child_id, grade, subject, publisher, edition)`。
+
+### 2.15 `learn_textbook`（教材元数据）
+
+| 列 | 类型 | 可空 | 默认 | 说明 |
+|---|---|---|---|---|
+| `id` | `uuid` | 否 | — | PK |
+| `subject` / `grade` | `varchar(32)` / `varchar(16)` | 否 | — | 学科、年级 |
+| `publisher` / `edition` | `varchar(64)` / `varchar(32)` | 否 | `''` | 版本标识 |
+| `title` | `varchar(200)` | 否 | — | 展示名 |
+| `source` | `varchar(16)` | 否 | — | `ck_learn_textbook_source`：BUILTIN/UPLOADED |
+| `created_by` | `varchar(128)` | 否 | `''` | 导入者 subject（内置为 `system`） |
+| `created_at` | `timestamptz` | 否 | `now()` | — |
+
+唯一索引 `uq_learn_textbook_key (subject, grade, publisher, edition)`。
+
+### 2.16 `learn_textbook_chapter`（章节树）
+
+| 列 | 类型 | 可空 | 默认 | 说明 |
+|---|---|---|---|---|
+| `id` | `uuid` | 否 | — | PK |
+| `textbook_id` | `uuid` | 否 | — | → `learn_textbook`，级联删除 |
+| `parent_id` | `uuid` | 是 | — | 自引用，级联删除 |
+| `ordinal` | `int` | 否 | `0` | 同级顺序 |
+| `title` | `varchar(200)` | 否 | — | 章节标题 |
+| `path` | `varchar(500)` | 否 | — | 物化路径，如 `第一单元 小数乘法 / 1.1 小数乘整数` |
+| `created_at` | `timestamptz` | 否 | `now()` | — |
+
+索引 `idx_learn_chapter_textbook (textbook_id, ordinal)`。
+
+### 2.17 `learn_knowledge_point`（知识点）
+
+| 列 | 类型 | 可空 | 默认 | 说明 |
+|---|---|---|---|---|
+| `id` | `uuid` | 否 | — | PK |
+| `chapter_id` | `uuid` | 否 | — | → 章节，级联删除 |
+| `code` | `varchar(64)` | 否 | — | 教材内编码 |
+| `name` | `varchar(200)` | 否 | — | 知识点名 |
+| `description` | `varchar(1000)` | 否 | `''` | 说明 |
+
+唯一索引 `uq_learn_knowledge_point_code (chapter_id, code)`。
+
+### 2.18 `learn_textbook_chunk`（RAG 切片）
+
+| 列 | 类型 | 可空 | 默认 | 说明 |
+|---|---|---|---|---|
+| `id` | `uuid` | 否 | — | PK |
+| `textbook_id` / `chapter_id` | `uuid` | 否 | — | 级联删除 |
+| `knowledge_point_id` | `uuid` | 是 | — | `on delete set null` |
+| `ordinal` | `int` | 否 | `0` | 章节内顺序 |
+| `content` | `text` | 否 | — | 切片原文或合成说明 |
+| `char_count` | `int` | 否 | — | `ck_learn_textbook_chunk_len` 1..2000 |
+
+索引：`idx_learn_chunk_textbook (textbook_id)`、`idx_learn_chunk_trgm USING gin (content gin_trgm_ops)`。
+检索用 `similarity(content, :q)` 加关键词命中加权排序，不引入 pgvector（ADR-0037 §2）。
+
+### 2.19 `learn_upload_task`（上传/分析任务）
+
+| 列 | 类型 | 可空 | 默认 | 说明 |
+|---|---|---|---|---|
+| `id` | `uuid` | 否 | — | PK |
+| `owner_subject` | `varchar(128)` | 否 | — | 归属用户 |
+| `child_id` | `uuid` | 否 | — | → `learn_child`，级联删除 |
+| `grade_id` | `uuid` | 是 | — | → `learn_child_grade`，`on delete set null` |
+| `title` | `varchar(200)` | 否 | `''` | 展示名 |
+| `status` | `varchar(16)` | 否 | — | 见 §1.7 |
+| `progress` | `int` | 否 | `0` | `ck_learn_upload_task_progress` 0..100 |
+| `image_count` | `int` | 否 | `0` | 冗余计数，便于限额判断 |
+| `error_message` | `varchar(500)` | 否 | `''` | 失败原因（不含图片内容） |
+| `created_at` / `updated_at` | `timestamptz` | 否 | `now()` | — |
+
+索引 `idx_learn_upload_task_owner (owner_subject, created_at DESC)`。
+
+### 2.20 `learn_task_image`（任务图片）
+
+| 列 | 类型 | 可空 | 默认 | 说明 |
+|---|---|---|---|---|
+| `id` | `uuid` | 否 | — | PK |
+| `task_id` | `uuid` | 否 | — | 级联删除 |
+| `ordinal` | `int` | 否 | — | 任务内顺序，唯一 |
+| `file_name` | `varchar(200)` | 否 | — | 客户端文件名（已清洗） |
+| `content_type` | `varchar(64)` | 否 | — | jpeg/png/webp |
+| `byte_size` | `bigint` | 否 | — | >0 |
+| `storage_path` | `varchar(500)` | 否 | — | 相对 `app.learn.upload-dir` 的路径，不对外 |
+| `created_at` | `timestamptz` | 否 | `now()` | — |
+
+唯一索引 `uq_learn_task_image_ordinal (task_id, ordinal)`。图片二进制不在数据库里（ADR-0037 §5）。
+
+### 2.21 `learn_annotation`（错题标注）
+
+| 列 | 类型 | 可空 | 默认 | 说明 |
+|---|---|---|---|---|
+| `id` | `uuid` | 否 | — | PK |
+| `task_id` / `image_id` | `uuid` | 否 | — | 级联删除 |
+| `x` / `y` / `w` / `h` | `numeric(6,5)` | 否 | — | 归一化坐标，`ck_learn_annotation_box` 约束在 0..1 内 |
+| `label` | `varchar(200)` | 否 | — | 错题描述 |
+| `error_type` | `varchar(32)` | 否 | `''` | 见 §1.6 |
+| `chapter_id` | `uuid` | 是 | — | `on delete set null` |
+| `knowledge_point_id` | `uuid` | 是 | — | `on delete set null` |
+| `confidence` | `numeric(4,3)` | 否 | `0` | 0..1，手工标注为 1 |
+| `source` | `varchar(8)` | 否 | — | MODEL / MANUAL |
+| `created_at` / `updated_at` | `timestamptz` | 否 | `now()` | — |
+
+索引 `idx_learn_annotation_task (task_id)`、`idx_learn_annotation_image (image_id)`。
+
+### 2.22 `learn_summary`（单任务总结）
+
+| 列 | 类型 | 可空 | 默认 | 说明 |
+|---|---|---|---|---|
+| `task_id` | `uuid` | 否 | — | PK，级联删除 |
+| `content` | `text` | 否 | — | Markdown |
+| `degraded` | `boolean` | 否 | `false` | true = 模板降级，非模型生成 |
+| `model` | `varchar(64)` | 否 | `''` | 生成用模型名；降级为空 |
+| `created_at` / `updated_at` | `timestamptz` | 否 | `now()` | 重新总结覆盖同一行 |
+
+### 2.23 `learn_stage_report` / `learn_stage_report_task`（阶段汇总）
+
+| 列 | 类型 | 可空 | 默认 | 说明 |
+|---|---|---|---|---|
+| `id` | `uuid` | 否 | — | PK |
+| `owner_subject` | `varchar(128)` | 否 | — | 归属用户 |
+| `child_id` | `uuid` | 否 | — | 级联删除 |
+| `from_date` / `to_date` | `date` | 否 | — | `ck_learn_stage_report_range`：`from ≤ to` |
+| `task_count` | `int` | 否 | `0` | 参与汇总的任务数 |
+| `content` | `text` | 否 | — | Markdown |
+| `degraded` | `boolean` | 否 | `false` | 同上 |
+| `created_at` | `timestamptz` | 否 | `now()` | — |
+
+`learn_stage_report_task (report_id, task_id)` 复合主键，记录被选中的任务。索引 `idx_learn_stage_report_owner (owner_subject, child_id, created_at DESC)`。
 
 ## 3. 路径契约
 
@@ -747,6 +948,209 @@
 
 按 `created_at DESC, id DESC` 排序；集合为空返回 `items: []`。错误：400、401、403。
 
+### #24 `GET /api/learn/profile`
+
+权限 `learn:read`。返回当前用户档案；未设置时 `configured=false`：
+
+```json
+{ "displayName": "小明妈妈", "role": "PARENT", "configured": true }
+```
+
+错误：401、403。
+
+### #25 `PUT /api/learn/profile`
+
+权限 `learn:write`。请求体 `{"displayName":"小明妈妈","role":"PARENT"}`，`role` ∈ `PARENT/TEACHER/STUDENT`。
+返回同 `#24`（`configured=true`）。错误：400、401、403。
+
+### #26 `GET /api/learn/children`
+
+权限 `learn:read`。返回当前用户的孩子及其年级列表（空集合返回 `[]`）：
+
+```json
+[{ "id": "uuid", "name": "小明", "createdAt": "…",
+   "grades": [{ "id": "uuid", "grade": "三年级", "subject": "数学",
+                "publisher": "示例出版社", "edition": "示例版", "effective": true }] }]
+```
+
+### #27 `POST /api/learn/children`
+
+权限 `learn:write`。请求体 `{"name":"小明"}`，返回 `201`-语义的 `LearnChildView`（HTTP 200）。
+错误：400（空名/超长）、401、403。
+
+### #28 `DELETE /api/learn/children/{childId}`
+
+权限 `learn:write`。只能删自己的孩子。级联删除该孩子的年级、任务、标注与总结。错误：401、403、404。
+
+### #29 `POST /api/learn/children/{childId}/grades`
+
+权限 `learn:write`。请求体：
+
+```json
+{ "grade": "三年级", "subject": "数学", "publisher": "示例出版社", "edition": "示例版", "effective": true }
+```
+
+- 该孩子还没有生效年级时，本次自动生效。
+- `effective=true` 时同一孩子其它年级自动取消生效（部分唯一索引保证）。
+错误：400、401、403、404。
+
+### #30 `POST /api/learn/children/{childId}/grades/{gradeId}/effective`
+
+权限 `learn:write`。把指定年级设为唯一生效年级，返回更新后的 `LearnGradeView`。错误：401、403、404。
+
+### #31 `DELETE /api/learn/children/{childId}/grades/{gradeId}`
+
+权限 `learn:write`。错误：401、403、404。
+
+### #32 `GET /api/learn/textbooks?subject&grade`
+
+权限 `learn:read`。教材目录（全局共享，不属于某个用户）；`subject`/`grade` 为空表示不过滤：
+
+```json
+[{ "id": "uuid", "subject": "数学", "grade": "三年级", "publisher": "示例出版社",
+   "edition": "示例版", "title": "三年级数学（自编示例教材）", "source": "BUILTIN",
+   "chapterCount": 3, "knowledgePointCount": 8, "chunkCount": 9 }]
+```
+
+### #33 `GET /api/learn/textbooks/{id}`
+
+权限 `learn:read`。返回教材元数据 + 章节树（`chapters` 含 `parentId`、`path` 与 `knowledgePoints`）。错误：404。
+
+### #34 `POST /api/learn/textbooks/import`
+
+权限 `learn:curate`（仅 admin）。请求体：
+
+```json
+{ "textbook": { "subject": "数学", "grade": "三年级", "publisher": "…", "edition": "…", "title": "…" },
+  "chapters": [ { "title": "第一单元 小数乘法", "knowledgePoints": [ { "code": "M3-1-0", "name": "小数乘法的意义", "description": "…" } ],
+                  "children": [ { "title": "1.1 小数乘整数", "content": "…",
+                                  "knowledgePoints": [ { "code": "M3-1-1-1", "name": "…" } ] } ] } ] }
+```
+
+- 按 `(subject, grade, publisher, edition)` 幂等：已存在的 UPLOADED 教材整体替换章节。
+- 内置示例教材（`source=BUILTIN`）不可被导入覆盖。
+- `content` 为空时用「章节路径 + 知识点」合成切片；超过 2000 字自动切分。
+- 请求体上限 `app.learn.max-textbook-bytes`（默认 2MB）。
+错误：400、401、403。
+
+### #35 `DELETE /api/learn/textbooks/{id}`
+
+权限 `learn:curate`。内置示例教材不可删除。错误：400（BUILTIN）、401、403、404。
+
+### #36 `POST /api/learn/tasks`
+
+权限 `learn:write`。请求体 `{"childId":"uuid","gradeId":"uuid（可选）","title":"单元测验"}`。
+`gradeId` 缺省取该孩子当前生效年级；没有生效年级则 400。返回 `LearnTaskView`（`status=PENDING`）。
+错误：400、401、403、404。
+
+### #37 `GET /api/learn/tasks?childId&page&size`
+
+权限 `learn:read`。只返回当前用户的任务，按 `created_at DESC, id DESC`。
+`items` 为 `LearnTaskSummaryView`（不含图片二进制），分页规则见 §0.2。错误：400、401、403。
+
+### #38 `GET /api/learn/tasks/{taskId}`
+
+权限 `learn:read`。返回：
+
+```json
+{ "id": "uuid", "childId": "uuid", "gradeId": "uuid", "title": "单元测验",
+  "status": "ANALYZED", "progress": 100, "imageCount": 2, "errorMessage": "",
+  "createdAt": "…", "updatedAt": "…",
+  "images": [{ "id": "uuid", "ordinal": 1, "fileName": "p1.jpg", "contentType": "image/jpeg", "byteSize": 12345 }],
+  "annotations": [ { "id": "uuid", "imageId": "uuid", "x": 0.1, "y": 0.2, "w": 0.3, "h": 0.1,
+                     "label": "积的小数点位置错误", "errorType": "计算错误",
+                     "chapterId": "uuid", "chapterPath": "第一单元 小数乘法 / 1.1 小数乘整数",
+                     "knowledgePointId": "uuid", "knowledgePointName": "积中小数点定位",
+                     "confidence": 0.8, "source": "MODEL" } ],
+  "hasSummary": false }
+```
+
+错误：401、403、404（含「不是你的任务」）。
+
+### #39 `DELETE /api/learn/tasks/{taskId}`
+
+权限 `learn:write`。删除任务、图片文件与级联数据。错误：401、403、404。
+
+### #40 `POST /api/learn/tasks/{taskId}/images`（multipart）
+
+权限 `learn:write`。part 名 `file`；仅 jpeg/png/webp，单张 ≤8MB，每任务 ≤9 张。
+返回 `LearnImageView`。上传成功后任务回到 `PENDING`（旧分析结果不再代表新图）。
+错误：400（类型/大小/数量/空文件）、401、403、404。
+
+### #41 `GET /api/learn/tasks/{taskId}/images/{imageId}`
+
+权限 `learn:read`。返回图片二进制（`Content-Type` 为原类型，`Cache-Control: no-store`）。
+必须带 Bearer，不提供可猜的静态 URL。错误：401、403、404。
+
+### #42 `DELETE /api/learn/tasks/{taskId}/images/{imageId}`
+
+权限 `learn:write`。任务回到 `PENDING`。错误：401、403、404。
+
+### #43 `POST /api/learn/tasks/{taskId}/analyze`
+
+权限 `learn:write`。异步触发视觉识别，立即返回 `status=ANALYZING`；前端轮询 `#38` 的 `progress`。
+已在 `ANALYZING` 时幂等返回当前状态。无图片、状态不允许（`SUMMARIZED`）返回 400。
+未配置 `app.ai.vision-model` 时不报错：任务仍进入 `ANALYZED`，但无模型标注，`errorMessage` 提示需人工标注。
+错误：400、401、403、404。
+
+### #44 `POST /api/learn/tasks/{taskId}/annotations`
+
+权限 `learn:write`。请求体：
+
+```json
+{ "imageId": "uuid", "x": 0.1, "y": 0.2, "w": 0.3, "h": 0.1, "label": "积的小数点位置错误",
+  "errorType": "计算错误", "chapterId": "uuid（可选）", "knowledgePointId": "uuid（可选）" }
+```
+
+- 坐标必须归一化在 0..1 内且 `w,h > 0`。
+- `knowledgePointId` 存在时以其所属章节为准；与显式 `chapterId` 冲突则 400。
+返回 `LearnAnnotationView`（`source=MANUAL`、`confidence=1`）。错误：400、401、403、404。
+
+### #45 `PATCH /api/learn/tasks/{taskId}/annotations/{annotationId}`
+
+权限 `learn:write`。字段同 `#44`。不允许把标注改到另一张图片（`imageId` 必须与原标注一致），否则 400。
+修改后 `source` 置为 `MANUAL`。错误：400、401、403、404。
+
+### #46 `DELETE /api/learn/tasks/{taskId}/annotations/{annotationId}`
+
+权限 `learn:write`。错误：401、403、404。
+
+### #47 `POST /api/learn/tasks/{taskId}/summary`
+
+权限 `learn:write`。要求状态为 `ANALYZED` 或 `SUMMARIZED`，否则 400。生成后任务置 `SUMMARIZED`。返回：
+
+```json
+{ "taskId": "uuid", "content": "## 错题概览\n…", "degraded": false, "model": "gpt-4o-mini", "createdAt": "…" }
+```
+
+- 模型只能引用召回候选里的章节/知识点；未配置模型或调用失败时返回模板总结，`degraded=true`、`model=""`。
+- 重复调用覆盖同一行（`learn_summary` 以 `task_id` 为主键）。
+错误：400、401、403、404。
+
+### #48 `GET /api/learn/tasks/{taskId}/summary`
+
+权限 `learn:read`。返回 `#47` 的结构；还没有总结返回 404。错误：401、403、404。
+
+### #49 `POST /api/learn/stage-reports`
+
+权限 `learn:write`。请求体：
+
+```json
+{ "childId": "uuid", "from": "2026-12-01", "to": "2026-12-10", "taskIds": ["uuid"] }
+```
+
+- `taskIds` 为空时取该孩子在该窗口内创建、状态为 `ANALYZED/SUMMARIZED` 的任务；显式传入时只接受属于该孩子且状态合法的任务。
+- 窗口 `from ≤ to` 且跨度 ≤366 天；没有可用任务返回 400。
+返回 `LearnStageReportView`（`content` 为 Markdown，`degraded` 语义同 `#47`）。错误：400、401、403、404。
+
+### #50 `GET /api/learn/stage-reports?childId&page&size`
+
+权限 `learn:read`。当前用户的阶段汇总，按 `created_at DESC` 分页（§0.2）。错误：400、401、403。
+
+### #51 `GET /api/learn/stage-reports/{id}`
+
+权限 `learn:read`。错误：401、403、404。
+
 ### 天气分级规则与日报告警
 
 `app.weather.rules-file` JSON 结构（v2）：
@@ -810,6 +1214,7 @@
 | `_perm` | 权限调试端点 | `check` |
 | `guestbook` | 登录用户留言 | `read`、`write` |
 | `weather` | 天气配置 | `configure` |
+| `learn` | 学习中心（教材/任务/标注/总结） | `read`、`write`、`curate` |
 
 ### 5.2 `model.conf`
 
@@ -860,6 +1265,11 @@ p, admin,    guestbook, read
 p, admin,    guestbook, write
 p, operator, guestbook, write
 p, viewer,   guestbook, write
+p, admin,    learn,   read
+p, admin,    learn,   write
+p, admin,    learn,   curate
+p, learner,  learn,   read
+p, learner,  learn,   write
 ```
 
 - `service` 角色供设备/外部系统用：Keycloak confidential client `ingest-service` 的 service account 持有它。
@@ -867,6 +1277,8 @@ p, viewer,   guestbook, write
 - `casbin:reload`：仅 admin 可调用 `POST /api/admin/casbin/reload` 重载外部策略文件。
 - `weather:configure`：仅 admin；前端的天气门限与手动采集入口依赖它。
 - `guestbook:read`：仅 admin；`guestbook:write`：admin / operator / viewer（guest 的 realm 角色就是 viewer）。这是 guest「只读」的唯一例外，范围仅限 append-only 留言表（ADR-0035）。
+- `learn:read` / `learn:write`：`learner`（自助注册的默认角色）与 admin；**guest/viewer 无 learn 权限**，游客不能进入学习中心。
+  `learn:curate`（教材导入/删除）仅 admin（ADR-0037 §1）。
 - 新增 obj / act 必须同时改 `PermissionService.ACTIONS` 白名单，否则即使策略文件允许也会被判 403。
 - `viewer` 无 `alert:clear`、无 `audit:export`（US-A3/US-C4 的最小权限解释）。
 - 演示「改配置即改行为」（US-A5）：给 `viewer` 加 `p, viewer, alert, clear` 后重启，`#12` 由 `false` 变 `true`，`#4` 由 403 变 200。

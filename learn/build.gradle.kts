@@ -1,0 +1,32 @@
+import org.gradle.api.tasks.testing.Test
+
+plugins {
+    id("java-library")
+}
+
+group = "com.triagedeck"
+version = "0.1.0"
+
+dependencies {
+    implementation(libs.spring.boot.web)
+    implementation(libs.spring.boot.validation)
+    implementation(libs.spring.boot.data.jpa)
+    implementation(libs.spring.boot.security)
+    // 教材检索用 NamedParameterJdbcTemplate（spring-jdbc 随 data-jpa 传递引入）
+    implementation(project(":platform"))
+    implementation(project(":security"))
+    testImplementation(libs.spring.boot.test)
+    testImplementation(libs.archunit)
+    testRuntimeOnly(libs.junit.platform.launcher)
+}
+
+tasks.withType<Test>().configureEach {
+    useJUnitPlatform()
+    include("**/*Test.class", "**/*IT.class")
+}
+
+sourceSets {
+    test {
+        resources.srcDir("../app/src/main/resources/db/migration")
+    }
+}

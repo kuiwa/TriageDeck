@@ -1,0 +1,21 @@
+package com.triagedeck.learn.api;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+
+public record LearnTaskView(
+        UUID id,
+        UUID childId,
+        UUID gradeId,
+        String title,
+        String status,
+        int progress,
+        int imageCount,
+        String errorMessage,
+        Instant createdAt,
+        Instant updatedAt,
+        List<LearnImageView> images,
+        List<LearnAnnotationView> annotations,
+        boolean hasSummary) {
+}

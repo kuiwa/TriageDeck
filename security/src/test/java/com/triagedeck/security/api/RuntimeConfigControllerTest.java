@@ -16,8 +16,12 @@ class RuntimeConfigControllerTest {
     }
 
     private static String body(boolean enabled, String password, String homeUrl) {
+        return body(enabled, password, homeUrl, "");
+    }
+
+    private static String body(boolean enabled, String password, String homeUrl, String learnUrl) {
         return new RuntimeConfigController(ISSUER, enabled,
-                "triagedeck-guest", "guest", password, homeUrl)
+                "triagedeck-guest", "guest", password, homeUrl, learnUrl)
                 .runtimeConfig().getBody();
     }
 
@@ -29,6 +33,13 @@ class RuntimeConfigControllerTest {
         assertThat(body).contains("\"clientId\":\"triagedeck-guest\"");
         assertThat(body).contains("\"username\":\"guest\"");
         assertThat(body).contains("\"password\":\"change-me-guest\"");
+    }
+
+    @Test
+    void should_expose_learn_url_only_when_configured() {
+        assertThat(body(true, "p", "", "https://learn.kevivian.com/"))
+                .contains("\"learnUrl\":\"https://learn.kevivian.com\"");
+        assertThat(body(true, "p", "")).doesNotContain("learnUrl");
     }
 
     @Test

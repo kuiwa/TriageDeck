@@ -1,0 +1,189 @@
+package com.triagedeck.learn.service;
+
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+
+import com.triagedeck.learn.api.LearnChapterView;
+import com.triagedeck.learn.api.LearnTextbookDetailView;
+import com.triagedeck.learn.api.LearnTextbookImportRequest;
+import com.triagedeck.learn.api.LearnTextbookView;
+import com.triagedeck.learn.config.LearnProperties;
+import com.triagedeck.learn.domain.TextbookSource;
+import com.triagedeck.learn.repo.LearnTextbookRepository;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+
+/**
+ * 教材目录与 RAG 切片导入。
+ *
+ * <p>仓库只内置自编示例教材（{@link TextbookSource#BUILTIN}），真实教材由管理员通过导入接口
+ * 上传已获授权的内容（{@link TextbookSource#UPLOADED}）——不内置任何受版权保护的教材原文。</p>
+ */
+@Service
+public class LearnTextbookService {
+
+    private final LearnTextbookRepository repository;
+    private final LearnProperties properties;
+
+    public LearnTextbookService(LearnTextbookRepository repository, LearnProperties properties) {
+        this.repository = repository;
+        this.properties = properties;
+    }
+
+    @Transactional(readOnly = true)
+    public List<LearnTextbookView> list(String subject, String grade) {
+        return repository.findTextbooks(normalize(subject), normalize(grade));
+    }
+
+    @Transactional(readOnly = true)
+    public LearnTextbookDetailView detail(UUID id) {
+        return repository.findTextbook(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+    }
+
+    @Transactional
+    public LearnTextbookDetailView importTextbook(String createdBy, LearnTextbookImportRequest request,
+                                                  TextbookSource source) {
+        LearnTextbookImportRequest.Textbook meta = request.textbook();
+        String subject = normalize(meta.subject());
+        String grade = normalize(meta.grade());
+        String publisher = normalize(meta.publisher());
+        String edition = normalize(meta.edition());
+        String title = normalize(meta.title());
+        if (subject.isEmpty() || grade.isEmpty() || title.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        }
+        if (title.length() > 200 || subject.length() > 32 || grade.length() > 16) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        }
+        repository.findIdByKey(subject, grade, publisher, edition).ifPresent(existingId -> {
+            LearnTextbookDetailView existing = repository.findTextbook(existingId).orElse(null);
+            if (existing != null && TextbookSource.BUILTIN.name().equals(existing.source())
+                    && source == TextbookSource.UPLOADED) {
+                // 内置示例只由镜像维护，管理员导入不得覆盖（ADR-0037 §4）
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+            }
+            repository.deleteTextbook(existingId);
+        });
+
+        UUID textbookId = UUID.randomUUID();
+        Instant now = Instant.now();
+        repository.insertTextbook(textbookId, subject, grade, publisher, edition, title,
+                source.name(), createdBy, now);
+        for (int i = 0; i < request.chapters().size(); i++) {
+            insertChapter(textbookId, null, "", i + 1, request.chapters().get(i), now);
+        }
+        return repository.findTextbook(textbookId)
+                .orElseThrow(() -> new IllegalStateException("textbook vanished after insert"));
+    }
+
+    @Transactional
+    public void delete(UUID id) {
+        LearnTextbookDetailView existing = repository.findTextbook(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        if (TextbookSource.BUILTIN.name().equals(existing.source())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        }
+        repository.deleteTextbook(id);
+    }
+
+    /** 递归写入章节、知识点与切片；path 用「 / 」拼层级，供检索结果定位。 */
+    private void insertChapter(UUID textbookId, UUID parentId, String parentPath, int ordinal,
+                               LearnTextbookImportRequest.Chapter chapter, Instant now) {
+        String title = normalize(chapter.title());
+        if (title.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        }
+        String path = parentPath.isEmpty() ? title : parentPath + " / " + title;
+        if (path.length() > 500) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        }
+        UUID chapterId = UUID.randomUUID();
+        repository.insertChapter(chapterId, textbookId, parentId, ordinal, title, path, now);
+
+        List<UUID> pointIds = new ArrayList<>();
+        List<String> pointNames = new ArrayList<>();
+        List<String> pointDescriptions = new ArrayList<>();
+        if (chapter.knowledgePoints() != null) {
+            for (LearnTextbookImportRequest.KnowledgePoint point : chapter.knowledgePoints()) {
+                String code = normalize(point.code());
+                String name = normalize(point.name());
+                if (code.isEmpty() || name.isEmpty()) {
+                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+                }
+                UUID pointId = UUID.randomUUID();
+                repository.insertKnowledgePoint(pointId, chapterId, code, name,
+                        normalize(point.description()));
+                pointIds.add(pointId);
+                pointNames.add(name);
+                pointDescriptions.add(normalize(point.description()));
+            }
+        }
+        insertContentChunks(textbookId, chapterId, path, chapter.content(),
+                pointIds, pointNames, pointDescriptions);
+
+        List<LearnTextbookImportRequest.Chapter> children = chapter.children();
+        if (children != null) {
+            for (int i = 0; i < children.size(); i++) {
+                insertChapter(textbookId, chapterId, path, i + 1, children.get(i), now);
+            }
+        }
+    }
+
+    private void insertContentChunks(UUID textbookId, UUID chapterId, String path, String content,
+                                     List<UUID> pointIds, List<String> pointNames,
+                                     List<String> pointDescriptions) {
+        String body = content == null ? "" : content.strip();
+        if (body.isEmpty()) {
+            // 没有原文时用「章节路径 + 知识点」合成切片，保证检索至少能按知识点名称命中
+            StringBuilder synthesized = new StringBuilder("章节：").append(path);
+            for (int i = 0; i < pointNames.size(); i++) {
+                synthesized.append('\n').append("知识点：").append(pointNames.get(i));
+                if (!pointDescriptions.get(i).isEmpty()) {
+                    synthesized.append('：').append(pointDescriptions.get(i));
+                }
+            }
+            body = synthesized.toString();
+        }
+        int max = properties.getMaxChunkChars();
+        int ordinal = 0;
+        for (String piece : split(body, max)) {
+            UUID pointId = pointIds.isEmpty() ? null : pointIds.get(Math.min(ordinal, pointIds.size() - 1));
+            repository.insertChunk(UUID.randomUUID(), textbookId, chapterId, pointId, ordinal,
+                    piece, piece.length());
+            ordinal++;
+        }
+    }
+
+    private static List<String> split(String text, int max) {
+        List<String> pieces = new ArrayList<>();
+        String remaining = text;
+        while (remaining.length() > max) {
+            int cut = remaining.lastIndexOf('\n', max);
+            if (cut <= 0) {
+                cut = max;
+            }
+            pieces.add(remaining.substring(0, cut));
+            remaining = remaining.substring(cut).stripLeading();
+        }
+        if (!remaining.isEmpty()) {
+            pieces.add(remaining);
+        }
+        return pieces;
+    }
+
+    /** 供检索服务按学科/年级召回；返回章节树里的全部知识点 id 便于校验。 */
+    @Transactional(readOnly = true)
+    public List<LearnChapterView> chaptersOf(UUID textbookId) {
+        return repository.chapters(textbookId);
+    }
+
+    private static String normalize(String value) {
+        return value == null ? "" : value.strip();
+    }
+}

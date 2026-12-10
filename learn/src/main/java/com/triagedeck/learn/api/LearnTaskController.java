@@ -1,0 +1,102 @@
+package com.triagedeck.learn.api;
+
+import java.util.UUID;
+
+import com.triagedeck.learn.service.LearnTaskService;
+import com.triagedeck.platform.security.RequirePermission;
+import com.triagedeck.security.auth.CurrentActor;
+
+import org.springframework.http.CacheControl;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RequestPart;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
+
+import jakarta.validation.Valid;
+
+/** 上传任务与图片（契约 #36–#43）。 */
+@RestController
+public class LearnTaskController {
+
+    private final LearnTaskService service;
+
+    public LearnTaskController(LearnTaskService service) {
+        this.service = service;
+    }
+
+    @PostMapping("/api/learn/tasks")
+    @RequirePermission(obj = "learn", act = "write")
+    public LearnTaskView create(@AuthenticationPrincipal CurrentActor actor,
+                                @Valid @RequestBody LearnTaskCreateRequest request) {
+        return service.create(actor, request);
+    }
+
+    @GetMapping("/api/learn/tasks")
+    @RequirePermission(obj = "learn", act = "read")
+    public LearnTaskPage list(@AuthenticationPrincipal CurrentActor actor,
+                              @RequestParam(required = false) UUID childId,
+                              @RequestParam(defaultValue = "0") int page,
+                              @RequestParam(defaultValue = "20") int size) {
+        return service.list(actor, childId, page, size);
+    }
+
+    @GetMapping("/api/learn/tasks/{taskId}")
+    @RequirePermission(obj = "learn", act = "read")
+    public LearnTaskView detail(@AuthenticationPrincipal CurrentActor actor,
+                                @PathVariable UUID taskId) {
+        return service.detail(actor, taskId);
+    }
+
+    @DeleteMapping("/api/learn/tasks/{taskId}")
+    @RequirePermission(obj = "learn", act = "write")
+    public void delete(@AuthenticationPrincipal CurrentActor actor, @PathVariable UUID taskId) {
+        service.deleteTask(actor, taskId);
+    }
+
+    @PostMapping(value = "/api/learn/tasks/{taskId}/images", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @RequirePermission(obj = "learn", act = "write")
+    public LearnImageView upload(@AuthenticationPrincipal CurrentActor actor,
+                                 @PathVariable UUID taskId,
+                                 @RequestPart("file") MultipartFile file) {
+        return service.addImage(actor, taskId, file);
+    }
+
+    /** 图片必须带 Bearer 才能读：不暴露可猜的静态 URL。 */
+    @GetMapping("/api/learn/tasks/{taskId}/images/{imageId}")
+    @RequirePermission(obj = "learn", act = "read")
+    public ResponseEntity<byte[]> image(@AuthenticationPrincipal CurrentActor actor,
+                                        @PathVariable UUID taskId,
+                                        @PathVariable UUID imageId) {
+        LearnTaskService.ImageContent content = service.openImage(actor, taskId, imageId);
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(content.contentType()))
+                .cacheControl(CacheControl.noStore())
+                .header(HttpHeaders.CONTENT_DISPOSITION,
+                        "inline; filename=\"" + content.fileName().replace("\"", "") + "\"")
+                .body(content.bytes());
+    }
+
+    @DeleteMapping("/api/learn/tasks/{taskId}/images/{imageId}")
+    @RequirePermission(obj = "learn", act = "write")
+    public void deleteImage(@AuthenticationPrincipal CurrentActor actor,
+                            @PathVariable UUID taskId,
+                            @PathVariable UUID imageId) {
+        service.deleteImage(actor, taskId, imageId);
+    }
+
+    @PostMapping("/api/learn/tasks/{taskId}/analyze")
+    @RequirePermission(obj = "learn", act = "write")
+    public LearnTaskView analyze(@AuthenticationPrincipal CurrentActor actor,
+                                 @PathVariable UUID taskId) {
+        return service.startAnalysis(actor, taskId);
+    }
+}

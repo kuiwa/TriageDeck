@@ -21,6 +21,7 @@ tags:
   - name: weather
   - name: site
   - name: guestbook
+  - name: learn
 
 paths:
   /api/alerts/active:
@@ -480,6 +481,496 @@ paths:
         '400': { $ref: '#/components/responses/ValidationFailed' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/learn/profile:
+    get:
+      tags: [learn]
+      operationId: getLearnProfile
+      summary: 学习中心档案（#24，权限 learn:read）
+      responses:
+        '200':
+          description: 未设置时 configured=false
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LearnProfileView' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    put:
+      tags: [learn]
+      operationId: saveLearnProfile
+      summary: 保存学习中心档案（#25，权限 learn:write）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LearnProfileRequest' }
+      responses:
+        '200':
+          description: 已保存
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LearnProfileView' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/learn/children:
+    get:
+      tags: [learn]
+      operationId: listLearnChildren
+      summary: 孩子与年级列表（#26，权限 learn:read）
+      responses:
+        '200':
+          description: 空集合返回 []
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/LearnChildView' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [learn]
+      operationId: createLearnChild
+      summary: 新增孩子（#27，权限 learn:write）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LearnChildRequest' }
+      responses:
+        '200':
+          description: 已创建
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LearnChildView' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/learn/children/{childId}:
+    delete:
+      tags: [learn]
+      operationId: deleteLearnChild
+      summary: 删除孩子及级联数据（#28，权限 learn:write）
+      parameters:
+        - { name: childId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '204': { description: 已删除 }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/learn/children/{childId}/grades:
+    post:
+      tags: [learn]
+      operationId: addLearnGrade
+      summary: 给孩子加年级/教材（#29，权限 learn:write）
+      parameters:
+        - { name: childId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LearnGradeRequest' }
+      responses:
+        '200':
+          description: 已添加
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LearnGradeView' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/learn/children/{childId}/grades/{gradeId}:
+    delete:
+      tags: [learn]
+      operationId: deleteLearnGrade
+      summary: 删除年级（#31，权限 learn:write）
+      parameters:
+        - { name: childId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: gradeId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '204': { description: 已删除 }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/learn/children/{childId}/grades/{gradeId}/effective:
+    post:
+      tags: [learn]
+      operationId: markLearnGradeEffective
+      summary: 设为唯一生效年级（#30，权限 learn:write）
+      parameters:
+        - { name: childId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: gradeId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: 已生效
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LearnGradeView' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/learn/textbooks:
+    get:
+      tags: [learn]
+      operationId: listLearnTextbooks
+      summary: 教材目录（#32，权限 learn:read）
+      parameters:
+        - { name: subject, in: query, required: false, schema: { type: string } }
+        - { name: grade, in: query, required: false, schema: { type: string } }
+      responses:
+        '200':
+          description: 教材列表
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/LearnTextbookView' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/learn/textbooks/import:
+    post:
+      tags: [learn]
+      operationId: importLearnTextbook
+      summary: 导入教材（#34，权限 learn:curate；仅 admin）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LearnTextbookImportRequest' }
+      responses:
+        '200':
+          description: 导入后的教材与章节树
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LearnTextbookDetailView' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/learn/textbooks/{id}:
+    get:
+      tags: [learn]
+      operationId: getLearnTextbook
+      summary: 教材详情与章节树（#33，权限 learn:read）
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: 教材详情
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LearnTextbookDetailView' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [learn]
+      operationId: deleteLearnTextbook
+      summary: 删除导入的教材（#35，权限 learn:curate；BUILTIN 不可删）
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '204': { description: 已删除 }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/learn/tasks:
+    get:
+      tags: [learn]
+      operationId: listLearnTasks
+      summary: 我的任务列表（#37，权限 learn:read）
+      parameters:
+        - { name: childId, in: query, required: false, schema: { type: string, format: uuid } }
+        - { name: page, in: query, required: false, schema: { type: integer, minimum: 0, default: 0 } }
+        - { name: size, in: query, required: false, schema: { type: integer, minimum: 1, default: 20, description: 超过 100 按 100 返回 } }
+      responses:
+        '200':
+          description: 按 created_at 倒序
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LearnTaskPage' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [learn]
+      operationId: createLearnTask
+      summary: 新建上传任务（#36，权限 learn:write）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LearnTaskCreateRequest' }
+      responses:
+        '200':
+          description: 已创建（status=PENDING）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LearnTaskView' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/learn/tasks/{taskId}:
+    get:
+      tags: [learn]
+      operationId: getLearnTask
+      summary: 任务详情（#38，权限 learn:read）
+      parameters:
+        - { name: taskId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: 任务详情（含图片与标注）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LearnTaskView' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [learn]
+      operationId: deleteLearnTask
+      summary: 删除任务（#39，权限 learn:write）
+      parameters:
+        - { name: taskId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '204': { description: 已删除 }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/learn/tasks/{taskId}/images:
+    post:
+      tags: [learn]
+      operationId: uploadLearnTaskImage
+      summary: 上传试卷图片（#40，权限 learn:write；≤8MB/张，≤9 张/任务）
+      parameters:
+        - { name: taskId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary }
+      responses:
+        '200':
+          description: 已上传（任务回到 PENDING）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LearnImageView' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/learn/tasks/{taskId}/images/{imageId}:
+    get:
+      tags: [learn]
+      operationId: getLearnTaskImage
+      summary: 读取图片二进制（#41，权限 learn:read；必须带 Bearer）
+      parameters:
+        - { name: taskId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: imageId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: 图片二进制
+          content:
+            image/jpeg: { schema: { type: string, format: binary } }
+            image/png: { schema: { type: string, format: binary } }
+            image/webp: { schema: { type: string, format: binary } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [learn]
+      operationId: deleteLearnTaskImage
+      summary: 删除图片（#42，权限 learn:write）
+      parameters:
+        - { name: taskId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: imageId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '204': { description: 已删除 }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/learn/tasks/{taskId}/analyze:
+    post:
+      tags: [learn]
+      operationId: analyzeLearnTask
+      summary: 异步识别错题（#43，权限 learn:write）
+      parameters:
+        - { name: taskId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: 已进入 ANALYZING（或幂等返回当前状态）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LearnTaskView' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/learn/tasks/{taskId}/annotations:
+    post:
+      tags: [learn]
+      operationId: createLearnAnnotation
+      summary: 新增标注（#44，权限 learn:write）
+      parameters:
+        - { name: taskId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LearnAnnotationRequest' }
+      responses:
+        '200':
+          description: 已创建（source=MANUAL）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LearnAnnotationView' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/learn/tasks/{taskId}/annotations/{annotationId}:
+    patch:
+      tags: [learn]
+      operationId: updateLearnAnnotation
+      summary: 修改标注（#45，权限 learn:write；不允许换图）
+      parameters:
+        - { name: taskId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: annotationId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LearnAnnotationRequest' }
+      responses:
+        '200':
+          description: 已更新（source=MANUAL）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LearnAnnotationView' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [learn]
+      operationId: deleteLearnAnnotation
+      summary: 删除标注（#46，权限 learn:write）
+      parameters:
+        - { name: taskId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: annotationId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '204': { description: 已删除 }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/learn/tasks/{taskId}/summary:
+    get:
+      tags: [learn]
+      operationId: getLearnSummary
+      summary: 读取任务总结（#48，权限 learn:read）
+      parameters:
+        - { name: taskId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: 总结内容
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LearnSummaryView' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [learn]
+      operationId: generateLearnSummary
+      summary: 生成任务总结（#47，权限 learn:write）
+      parameters:
+        - { name: taskId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: 已生成（任务置 SUMMARIZED）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LearnSummaryView' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/learn/stage-reports:
+    get:
+      tags: [learn]
+      operationId: listLearnStageReports
+      summary: 阶段汇总列表（#50，权限 learn:read）
+      parameters:
+        - { name: childId, in: query, required: false, schema: { type: string, format: uuid } }
+        - { name: page, in: query, required: false, schema: { type: integer, minimum: 0, default: 0 } }
+        - { name: size, in: query, required: false, schema: { type: integer, minimum: 1, default: 20 } }
+      responses:
+        '200':
+          description: 按 created_at 倒序
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LearnStageReportPage' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [learn]
+      operationId: createLearnStageReport
+      summary: 生成阶段汇总（#49，权限 learn:write）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LearnStageReportRequest' }
+      responses:
+        '200':
+          description: 已生成
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LearnStageReportView' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/learn/stage-reports/{id}:
+    get:
+      tags: [learn]
+      operationId: getLearnStageReport
+      summary: 阶段汇总详情（#51，权限 learn:read）
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: 汇总内容
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LearnStageReportView' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
 
 components:
   securitySchemes:
@@ -1011,6 +1502,294 @@ components:
         page: { type: integer, minimum: 0 }
         size: { type: integer, minimum: 1, maximum: 100 }
 
+    LearnProfileView:
+      type: object
+      required: [displayName, role, configured]
+      properties:
+        displayName: { type: string }
+        role: { type: string, enum: [PARENT, TEACHER, STUDENT, ''] }
+        configured: { type: boolean }
+
+    LearnProfileRequest:
+      type: object
+      required: [displayName, role]
+      properties:
+        displayName: { type: string, minLength: 1, maxLength: 128 }
+        role: { type: string, enum: [PARENT, TEACHER, STUDENT] }
+
+    LearnGradeView:
+      type: object
+      required: [id, grade, subject, publisher, edition, effective]
+      properties:
+        id: { type: string, format: uuid }
+        grade: { type: string }
+        subject: { type: string }
+        publisher: { type: string }
+        edition: { type: string }
+        effective: { type: boolean }
+
+    LearnGradeRequest:
+      type: object
+      required: [grade, subject]
+      properties:
+        grade: { type: string, minLength: 1, maxLength: 16 }
+        subject: { type: string, minLength: 1, maxLength: 32 }
+        publisher: { type: string, maxLength: 64 }
+        edition: { type: string, maxLength: 32 }
+        effective: { type: boolean, default: false }
+
+    LearnChildView:
+      type: object
+      required: [id, name, createdAt, grades]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        createdAt: { type: string, format: date-time }
+        grades:
+          type: array
+          items: { $ref: '#/components/schemas/LearnGradeView' }
+
+    LearnChildRequest:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 64 }
+
+    LearnKnowledgePointView:
+      type: object
+      required: [id, code, name, description]
+      properties:
+        id: { type: string, format: uuid }
+        code: { type: string }
+        name: { type: string }
+        description: { type: string }
+
+    LearnChapterView:
+      type: object
+      required: [id, ordinal, title, path, knowledgePoints]
+      properties:
+        id: { type: string, format: uuid }
+        parentId: { type: string, format: uuid, nullable: true }
+        ordinal: { type: integer }
+        title: { type: string }
+        path: { type: string }
+        knowledgePoints:
+          type: array
+          items: { $ref: '#/components/schemas/LearnKnowledgePointView' }
+
+    LearnTextbookView:
+      type: object
+      required: [id, subject, grade, publisher, edition, title, source, chapterCount, knowledgePointCount, chunkCount]
+      properties:
+        id: { type: string, format: uuid }
+        subject: { type: string }
+        grade: { type: string }
+        publisher: { type: string }
+        edition: { type: string }
+        title: { type: string }
+        source: { type: string, enum: [BUILTIN, UPLOADED] }
+        chapterCount: { type: integer }
+        knowledgePointCount: { type: integer }
+        chunkCount: { type: integer }
+
+    LearnTextbookDetailView:
+      type: object
+      required: [id, subject, grade, publisher, edition, title, source, chapters]
+      properties:
+        id: { type: string, format: uuid }
+        subject: { type: string }
+        grade: { type: string }
+        publisher: { type: string }
+        edition: { type: string }
+        title: { type: string }
+        source: { type: string, enum: [BUILTIN, UPLOADED] }
+        chapters:
+          type: array
+          items: { $ref: '#/components/schemas/LearnChapterView' }
+
+    LearnTextbookImportRequest:
+      type: object
+      required: [textbook, chapters]
+      properties:
+        textbook:
+          type: object
+          required: [subject, grade, title]
+          properties:
+            subject: { type: string, maxLength: 32 }
+            grade: { type: string, maxLength: 16 }
+            publisher: { type: string, maxLength: 64 }
+            edition: { type: string, maxLength: 32 }
+            title: { type: string, maxLength: 200 }
+        chapters:
+          type: array
+          items: { $ref: '#/components/schemas/LearnChapterImport' }
+
+    LearnChapterImport:
+      type: object
+      required: [title]
+      properties:
+        title: { type: string, maxLength: 200 }
+        code: { type: string, maxLength: 64 }
+        description: { type: string, maxLength: 1000 }
+        content: { type: string, maxLength: 2000 }
+        knowledgePoints:
+          type: array
+          items: { $ref: '#/components/schemas/LearnKnowledgePointImport' }
+        children:
+          type: array
+          items: { $ref: '#/components/schemas/LearnChapterImport' }
+
+    LearnKnowledgePointImport:
+      type: object
+      required: [code, name]
+      properties:
+        code: { type: string, maxLength: 64 }
+        name: { type: string, maxLength: 200 }
+        description: { type: string, maxLength: 1000 }
+
+    LearnImageView:
+      type: object
+      required: [id, ordinal, fileName, contentType, byteSize]
+      properties:
+        id: { type: string, format: uuid }
+        ordinal: { type: integer }
+        fileName: { type: string }
+        contentType: { type: string, enum: [image/jpeg, image/png, image/webp] }
+        byteSize: { type: integer, format: int64 }
+
+    LearnAnnotationView:
+      type: object
+      required: [id, imageId, x, y, w, h, label, errorType, confidence, source]
+      properties:
+        id: { type: string, format: uuid }
+        imageId: { type: string, format: uuid }
+        x: { type: number, minimum: 0, maximum: 1 }
+        y: { type: number, minimum: 0, maximum: 1 }
+        w: { type: number, exclusiveMinimum: 0, maximum: 1 }
+        h: { type: number, exclusiveMinimum: 0, maximum: 1 }
+        label: { type: string }
+        errorType: { type: string }
+        chapterId: { type: string, format: uuid, nullable: true }
+        chapterPath: { type: string, nullable: true }
+        knowledgePointId: { type: string, format: uuid, nullable: true }
+        knowledgePointName: { type: string, nullable: true }
+        confidence: { type: number, minimum: 0, maximum: 1 }
+        source: { type: string, enum: [MODEL, MANUAL] }
+
+    LearnAnnotationRequest:
+      type: object
+      required: [imageId, x, y, w, h, label]
+      properties:
+        imageId: { type: string, format: uuid }
+        x: { type: number, minimum: 0, maximum: 1 }
+        y: { type: number, minimum: 0, maximum: 1 }
+        w: { type: number, exclusiveMinimum: 0, maximum: 1 }
+        h: { type: number, exclusiveMinimum: 0, maximum: 1 }
+        label: { type: string, minLength: 1, maxLength: 200 }
+        errorType: { type: string, maxLength: 32 }
+        chapterId: { type: string, format: uuid, nullable: true }
+        knowledgePointId: { type: string, format: uuid, nullable: true }
+
+    LearnTaskCreateRequest:
+      type: object
+      required: [childId]
+      properties:
+        childId: { type: string, format: uuid }
+        gradeId: { type: string, format: uuid, nullable: true }
+        title: { type: string, maxLength: 200 }
+
+    LearnTaskView:
+      type: object
+      required: [id, childId, title, status, progress, imageCount, createdAt, updatedAt, images, annotations, hasSummary]
+      properties:
+        id: { type: string, format: uuid }
+        childId: { type: string, format: uuid }
+        gradeId: { type: string, format: uuid, nullable: true }
+        title: { type: string }
+        status: { type: string, enum: [PENDING, ANALYZING, ANALYZED, SUMMARIZED, FAILED] }
+        progress: { type: integer, minimum: 0, maximum: 100 }
+        imageCount: { type: integer, minimum: 0 }
+        errorMessage: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        images:
+          type: array
+          items: { $ref: '#/components/schemas/LearnImageView' }
+        annotations:
+          type: array
+          items: { $ref: '#/components/schemas/LearnAnnotationView' }
+        hasSummary: { type: boolean }
+
+    LearnTaskSummaryView:
+      type: object
+      required: [id, childId, title, status, progress, imageCount, annotationCount, hasSummary, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        childId: { type: string, format: uuid }
+        title: { type: string }
+        status: { type: string, enum: [PENDING, ANALYZING, ANALYZED, SUMMARIZED, FAILED] }
+        progress: { type: integer }
+        imageCount: { type: integer }
+        annotationCount: { type: integer }
+        hasSummary: { type: boolean }
+        createdAt: { type: string, format: date-time }
+
+    LearnTaskPage:
+      type: object
+      required: [items, total, page, size]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/LearnTaskSummaryView' }
+        total: { type: integer, minimum: 0 }
+        page: { type: integer, minimum: 0 }
+        size: { type: integer, minimum: 1, maximum: 100 }
+
+    LearnSummaryView:
+      type: object
+      required: [taskId, content, degraded, model, createdAt]
+      properties:
+        taskId: { type: string, format: uuid }
+        content: { type: string }
+        degraded: { type: boolean }
+        model: { type: string }
+        createdAt: { type: string, format: date-time }
+
+    LearnStageReportRequest:
+      type: object
+      required: [childId, from, to]
+      properties:
+        childId: { type: string, format: uuid }
+        from: { type: string, format: date }
+        to: { type: string, format: date }
+        taskIds:
+          type: array
+          items: { type: string, format: uuid }
+
+    LearnStageReportView:
+      type: object
+      required: [id, childId, from, to, taskCount, content, degraded, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        childId: { type: string, format: uuid }
+        from: { type: string, format: date }
+        to: { type: string, format: date }
+        taskCount: { type: integer, minimum: 0 }
+        content: { type: string }
+        degraded: { type: boolean }
+        createdAt: { type: string, format: date-time }
+
+    LearnStageReportPage:
+      type: object
+      required: [items, total, page, size]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/LearnStageReportView' }
+        total: { type: integer, minimum: 0 }
+        page: { type: integer, minimum: 0 }
+        size: { type: integer, minimum: 1, maximum: 100 }
+
     Permission:
       type: object
       required: [obj, act]
@@ -1026,7 +1805,7 @@ components:
         subject: { type: string }
         roles:
           type: array
-          items: { type: string, enum: [admin, operator, viewer, service] }
+          items: { type: string, enum: [admin, operator, viewer, service, learner] }
         permissions:
           type: array
           items: { $ref: '#/components/schemas/Permission' }

@@ -3,6 +3,7 @@ package com.triagedeck.ai;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.triagedeck.alert.api.AlertView;
+import com.triagedeck.platform.model.ModelGateway;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -31,7 +32,7 @@ import java.util.Optional;
  * - 日志不打印 api-key / 请求体（AGENTS §2.1.12）。
  */
 @Component
-public class AiGateway {
+public class AiGateway implements ModelGateway {
 
     private static final Logger log = LoggerFactory.getLogger(AiGateway.class);
 
@@ -77,6 +78,7 @@ public class AiGateway {
     private final String baseUrl;
     private final String apiKey;
     private final String model;
+    private final String visionModel;
     private final String businessZone;
     private final Duration timeout;
     private final HttpClient httpClient;
@@ -88,6 +90,7 @@ public class AiGateway {
             @Value("${app.ai.base-url:}") String baseUrl,
             @Value("${app.ai.api-key:}") String apiKey,
             @Value("${app.ai.model:gpt-4o-mini}") String model,
+            @Value("${app.ai.vision-model:}") String visionModel,
             @Value("${app.business-zone:Asia/Shanghai}") String businessZone,
             @Value("${app.ai.timeout:60s}") Duration timeout) {
         this.objectMapper = objectMapper;
@@ -96,6 +99,7 @@ public class AiGateway {
         this.baseUrl = baseUrl == null ? "" : baseUrl.trim();
         this.apiKey = apiKey == null ? "" : apiKey.trim();
         this.model = model;
+        this.visionModel = visionModel == null ? "" : visionModel.trim();
         this.businessZone = businessZone == null || businessZone.isBlank() ? "Asia/Shanghai" : businessZone.trim();
         this.timeout = timeout;
         this.httpClient = HttpClient.newBuilder().connectTimeout(timeout).build();
@@ -106,16 +110,48 @@ public class AiGateway {
     }
 
     /** 模型是否真正可用（enabled 且非 mock、base-url 与 api-key 均已配置）。 */
+    @Override
     public boolean isConfigured() {
         return enabled && !mock && !baseUrl.isBlank() && !apiKey.isBlank();
     }
 
+    @Override
     public String modelName() {
         return model;
     }
 
-    /** 把自然语言问题转成受控 filter JSON；未配置/失败返回 empty。 */
-    /** 兼容旧调用：使用当前请求语言。 */
+    @Override
+    public String visionModelName() {
+        return visionModel;
+    }
+
+    @Override
+    public Optional<String> completeJson(String systemPrompt, String userPrompt) {
+        if (!isConfigured()) {
+            return Optional.empty();
+        }
+        return chat(model, systemPrompt, userPrompt);
+    }
+
+    /**
+     * 视觉理解：图片以 data URL 随消息发送（OpenAI 兼容的 image_url 结构）。
+     * 未配置 {@code app.ai.vision-model} 时返回 empty，调用方降级为人工标注。
+     */
+    @Override
+    public Optional<String> describeImage(String systemPrompt, String userPrompt,
+                                          byte[] image, String contentType) {
+        if (!isConfigured() || visionModel.isBlank() || image == null || image.length == 0) {
+            return Optional.empty();
+        }
+        String mime = contentType == null ? "image/jpeg" : contentType;
+        String dataUrl = "data:" + mime + ";base64," + java.util.Base64.getEncoder().encodeToString(image);
+        List<Map<String, Object>> parts = List.of(
+                Map.of("type", "text", "text", userPrompt),
+                Map.of("type", "image_url", "image_url", Map.of("url", dataUrl)));
+        return chat(visionModel, systemPrompt, parts);
+    }
+
+    /** 把自然语言问题转成受控 filter JSON；未配置/失败返回 empty。兼容旧调用：使用当前请求语言。 */
     public Optional<String> toFilterJson(String question) {
         return toFilterJson(question, LocaleContextHolder.getLocale());
     }
@@ -153,13 +189,17 @@ public class AiGateway {
     }
 
     private Optional<String> chat(String system, String user) {
+        return chat(model, system, user);
+    }
+
+    private Optional<String> chat(String targetModel, String system, Object userContent) {
         try {
             Map<String, Object> body = new LinkedHashMap<>();
-            body.put("model", model);
+            body.put("model", targetModel);
             body.put("temperature", 0);
             body.put("messages", List.of(
                     Map.of("role", "system", "content", system),
-                    Map.of("role", "user", "content", user)));
+                    Map.of("role", "user", "content", userContent)));
             body.put("response_format", Map.of("type", "json_object"));
 
             HttpRequest request = HttpRequest.newBuilder()
@@ -176,19 +216,19 @@ public class AiGateway {
 
             if (response.statusCode() / 100 != 2) {
                 log.warn("action=ai_gateway_non_2xx status={} model={}",
-                        response.statusCode(), model);
+                        response.statusCode(), targetModel);
                 return Optional.empty();
             }
 
             JsonNode root = objectMapper.readTree(response.body());
             JsonNode content = root.path("choices").path(0).path("message").path("content");
             if (content.isMissingNode() || content.asText().isBlank()) {
-                log.warn("action=ai_gateway_empty_content model={}", model);
+                log.warn("action=ai_gateway_empty_content model={}", targetModel);
                 return Optional.empty();
             }
             return Optional.of(content.asText());
         } catch (Exception e) {
-            log.warn("action=ai_gateway_failed model={} reason={}", model,
+            log.warn("action=ai_gateway_failed model={} reason={}", targetModel,
                     e.getClass().getSimpleName());
             return Optional.empty();
         }

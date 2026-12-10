@@ -12,7 +12,12 @@ class AiGatewayTest {
 
     private static AiGateway gateway(boolean enabled, boolean mock, String baseUrl, String apiKey) {
         return new AiGateway(new ObjectMapper(), enabled, mock, baseUrl, apiKey,
-                "gpt-4o-mini", "Asia/Shanghai", Duration.ofSeconds(1));
+                "gpt-4o-mini", "", "Asia/Shanghai", Duration.ofSeconds(1));
+    }
+
+    @Test
+    void should_report_vision_model_unavailable_by_default() {
+        assertTrue(gateway(true, false, "http://model", "key").visionModelName().isEmpty());
     }
 
     @Test

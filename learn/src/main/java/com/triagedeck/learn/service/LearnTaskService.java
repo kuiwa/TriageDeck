@@ -1,0 +1,345 @@
+package com.triagedeck.learn.service;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Path;
+import java.time.Instant;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+import com.triagedeck.learn.api.LearnAnnotationRequest;
+import com.triagedeck.learn.api.LearnAnnotationView;
+import com.triagedeck.learn.api.LearnGradeView;
+import com.triagedeck.learn.api.LearnImageView;
+import com.triagedeck.learn.api.LearnTaskCreateRequest;
+import com.triagedeck.learn.api.LearnTaskPage;
+import com.triagedeck.learn.api.LearnTaskSummaryView;
+import com.triagedeck.learn.api.LearnTaskView;
+import com.triagedeck.learn.config.LearnProperties;
+import com.triagedeck.learn.domain.AnnotationSource;
+import com.triagedeck.learn.domain.LearnTaskStatus;
+import com.triagedeck.learn.repo.LearnSummaryRepository;
+import com.triagedeck.learn.repo.LearnTaskRepository;
+import com.triagedeck.learn.repo.LearnTextbookRepository;
+import com.triagedeck.security.auth.CurrentActor;
+
+import jakarta.annotation.PreDestroy;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.context.event.EventListener;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.server.ResponseStatusException;
+
+/**
+ * 上传任务（一次试卷/作业）与标注。
+ *
+ * <p>任务所有权一律按 JWT subject 校验；图片存磁盘，数据库只存相对路径。
+ * 分析在虚拟线程上异步执行，进度写入 {@code learn_upload_task.progress}，前端轮询。</p>
+ */
+@Service
+public class LearnTaskService {
+
+    private static final Logger log = LoggerFactory.getLogger(LearnTaskService.class);
+
+    private static final Set<String> ALLOWED_TYPES = Set.of("image/jpeg", "image/png", "image/webp");
+    private static final int MAX_PAGE_SIZE = 100;
+
+    private final LearnTaskRepository taskRepository;
+    private final LearnSummaryRepository summaryRepository;
+    private final LearnTextbookRepository textbookRepository;
+    private final LearnProfileService profileService;
+    private final LearnUploadStore uploadStore;
+    private final LearnAnalysisService analysisService;
+    private final LearnProperties properties;
+    private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
+
+    public LearnTaskService(LearnTaskRepository taskRepository,
+                            LearnSummaryRepository summaryRepository,
+                            LearnTextbookRepository textbookRepository,
+                            LearnProfileService profileService,
+                            LearnUploadStore uploadStore,
+                            LearnAnalysisService analysisService,
+                            LearnProperties properties) {
+        this.taskRepository = taskRepository;
+        this.summaryRepository = summaryRepository;
+        this.textbookRepository = textbookRepository;
+        this.profileService = profileService;
+        this.uploadStore = uploadStore;
+        this.analysisService = analysisService;
+        this.properties = properties;
+    }
+
+    @PreDestroy
+    void shutdown() {
+        executor.shutdownNow();
+    }
+
+    /** 服务重启后把卡在 ANALYZING 的任务置为 FAILED（否则前端会一直轮询）。 */
+    @EventListener(ApplicationReadyEvent.class)
+    public void recoverStaleTasks() {
+        Instant cutoff = Instant.now().minus(properties.getStaleAnalysisAfter());
+        int failed = taskRepository.failStaleAnalyzing(cutoff);
+        if (failed > 0) {
+            log.info("action=learn_stale_analysis_recovered count={}", failed);
+        }
+    }
+
+    @Transactional
+    public LearnTaskView create(CurrentActor actor, LearnTaskCreateRequest request) {
+        profileService.requireChild(actor, request.childId());
+        LearnGradeView grade = request.gradeId() != null
+                ? profileService.findGrade(request.childId(), request.gradeId())
+                        .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST))
+                : profileService.requireEffectiveGrade(actor, request.childId());
+        String title = request.title() == null || request.title().isBlank()
+                ? "作业 " + java.time.LocalDate.now()
+                : request.title().strip();
+        if (title.length() > 200) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        }
+        UUID id = UUID.randomUUID();
+        taskRepository.insertTask(id, actor.subject(), request.childId(), grade.id(), title, Instant.now());
+        return detail(actor, id);
+    }
+
+    @Transactional(readOnly = true)
+    public LearnTaskView detail(CurrentActor actor, UUID taskId) {
+        LearnTaskRepository.TaskRow task = requireTask(actor, taskId);
+        return new LearnTaskView(
+                task.id(), task.childId(), task.gradeId(), task.title(), task.status(),
+                task.progress(), task.imageCount(), task.errorMessage(),
+                task.createdAt(), task.updatedAt(),
+                taskRepository.findImages(taskId).stream()
+                        .map(image -> new LearnImageView(image.id(), image.ordinal(), image.fileName(),
+                                image.contentType(), image.byteSize()))
+                        .toList(),
+                taskRepository.findAnnotations(taskId),
+                summaryRepository.existsSummary(taskId));
+    }
+
+    @Transactional(readOnly = true)
+    public LearnTaskPage list(CurrentActor actor, UUID childId, int page, int size) {
+        if (page < 0 || size < 1) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        }
+        int effectiveSize = Math.min(size, MAX_PAGE_SIZE);
+        long total = taskRepository.countPage(actor.subject(), childId);
+        List<LearnTaskSummaryView> items =
+                taskRepository.findPage(actor.subject(), childId, effectiveSize, page * effectiveSize);
+        return new LearnTaskPage(items, total, page, effectiveSize);
+    }
+
+    @Transactional
+    public LearnImageView addImage(CurrentActor actor, UUID taskId, MultipartFile file) {
+        LearnTaskRepository.TaskRow task = requireTask(actor, taskId);
+        if (task.imageCount() >= properties.getMaxImagesPerTask()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        }
+        if (file == null || file.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        }
+        String contentType = file.getContentType() == null
+                ? "" : file.getContentType().toLowerCase(Locale.ROOT);
+        if (!ALLOWED_TYPES.contains(contentType)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        }
+        if (file.getSize() > properties.getMaxImageBytes()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        }
+        byte[] bytes;
+        try {
+            bytes = file.getBytes();
+        } catch (IOException e) {
+            throw new UncheckedIOException("Cannot read upload", e);
+        }
+        int ordinal = taskRepository.findImages(taskId).size() + 1;
+        UUID imageId = UUID.randomUUID();
+        String relative = uploadStore.save(taskId, ordinal, contentType, bytes);
+        taskRepository.insertImage(imageId, taskId, ordinal,
+                safeFileName(file.getOriginalFilename()), contentType, bytes.length, relative, Instant.now());
+        taskRepository.incrementImageCount(taskId, 1, Instant.now());
+        // 图片变化后已有分析结果失效，需要重新分析
+        taskRepository.updateState(taskId, LearnTaskStatus.PENDING.name(), 0, "", Instant.now());
+        return new LearnImageView(imageId, ordinal, safeFileName(file.getOriginalFilename()),
+                contentType, bytes.length);
+    }
+
+    /** 鉴权后返回图片文件：调用方负责把内容写回响应。 */
+    @Transactional(readOnly = true)
+    public ImageContent openImage(CurrentActor actor, UUID taskId, UUID imageId) {
+        requireTask(actor, taskId);
+        LearnTaskRepository.ImageRow image = taskRepository.findImage(taskId, imageId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        Path path;
+        try {
+            path = uploadStore.resolve(image.storagePath());
+        } catch (RuntimeException e) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+        try {
+            return new ImageContent(java.nio.file.Files.readAllBytes(path), image.contentType(), image.fileName());
+        } catch (IOException e) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+    }
+
+    public record ImageContent(byte[] bytes, String contentType, String fileName) {
+    }
+
+    @Transactional
+    public void deleteImage(CurrentActor actor, UUID taskId, UUID imageId) {
+        requireTask(actor, taskId);
+        if (!taskRepository.deleteImage(taskId, imageId)) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+        taskRepository.incrementImageCount(taskId, -1, Instant.now());
+        taskRepository.updateState(taskId, LearnTaskStatus.PENDING.name(), 0, "", Instant.now());
+    }
+
+    @Transactional
+    public void deleteTask(CurrentActor actor, UUID taskId) {
+        requireTask(actor, taskId);
+        taskRepository.deleteTask(taskId, actor.subject());
+        uploadStore.deleteTask(taskId);
+    }
+
+    /** 触发异步分析，立即返回 ANALYZING；重复触发按幂等处理（已在分析中则直接返回）。 */
+    @Transactional
+    public LearnTaskView startAnalysis(CurrentActor actor, UUID taskId) {
+        LearnTaskRepository.TaskRow task = requireTask(actor, taskId);
+        if (LearnTaskStatus.ANALYZING.name().equals(task.status())) {
+            return detail(actor, taskId);
+        }
+        if (!LearnTaskStatus.canAnalyze(LearnTaskStatus.valueOf(task.status()))) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        }
+        if (task.imageCount() == 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        }
+        LearnGradeView grade = task.gradeId() == null
+                ? profileService.requireEffectiveGrade(actor, task.childId())
+                : profileService.findGrade(task.childId(), task.gradeId())
+                        .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST));
+        taskRepository.updateState(taskId, LearnTaskStatus.ANALYZING.name(), 1, "", Instant.now());
+        String subject = grade.subject();
+        String gradeName = grade.grade();
+        executor.submit(() -> analysisService.analyze(taskId, subject, gradeName));
+        return detail(actor, taskId);
+    }
+
+    @Transactional
+    public LearnAnnotationView addAnnotation(CurrentActor actor, UUID taskId,
+                                             LearnAnnotationRequest request) {
+        LearnTaskRepository.TaskRow task = requireTask(actor, taskId);
+        UUID imageId = requireImage(taskId, request.imageId());
+        double[] box = validatedBox(request.x(), request.y(), request.w(), request.h());
+        Assignment assignment = resolveAssignment(request.chapterId(), request.knowledgePointId());
+        UUID id = UUID.randomUUID();
+        taskRepository.insertAnnotation(id, taskId, imageId, box[0], box[1], box[2], box[3],
+                truncate(request.label().strip(), 200), normalizeErrorType(request.errorType()),
+                assignment.chapterId(), assignment.knowledgePointId(), 1.0,
+                AnnotationSource.MANUAL.name(), Instant.now());
+        return taskRepository.findAnnotations(taskId).stream()
+                .filter(a -> a.id().equals(id)).findFirst()
+                .orElseThrow(() -> new IllegalStateException("annotation vanished"));
+    }
+
+    @Transactional
+    public LearnAnnotationView updateAnnotation(CurrentActor actor, UUID taskId, UUID annotationId,
+                                                LearnAnnotationRequest request) {
+        requireTask(actor, taskId);
+        UUID imageId = requireImage(taskId, request.imageId());
+        LearnAnnotationView existing = taskRepository.findAnnotations(taskId).stream()
+                .filter(a -> a.id().equals(annotationId))
+                .findFirst()
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        if (!existing.imageId().equals(imageId)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        }
+        double[] box = validatedBox(request.x(), request.y(), request.w(), request.h());
+        Assignment assignment = resolveAssignment(request.chapterId(), request.knowledgePointId());
+        boolean updated = taskRepository.updateAnnotation(taskId, annotationId, box[0], box[1], box[2], box[3],
+                truncate(request.label().strip(), 200), normalizeErrorType(request.errorType()),
+                assignment.chapterId(), assignment.knowledgePointId(), Instant.now());
+        if (!updated) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+        return taskRepository.findAnnotations(taskId).stream()
+                .filter(a -> a.id().equals(annotationId)).findFirst()
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+    }
+
+    @Transactional
+    public void deleteAnnotation(CurrentActor actor, UUID taskId, UUID annotationId) {
+        requireTask(actor, taskId);
+        if (!taskRepository.deleteAnnotation(taskId, annotationId)) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+    }
+
+    public LearnTaskRepository.TaskRow requireTask(CurrentActor actor, UUID taskId) {
+        return taskRepository.findTask(taskId, actor.subject())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+    }
+
+    private UUID requireImage(UUID taskId, UUID imageId) {
+        return taskRepository.findImage(taskId, imageId)
+                .map(LearnTaskRepository.ImageRow::id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST));
+    }
+
+    private Assignment resolveAssignment(UUID chapterId, UUID knowledgePointId) {
+        if (knowledgePointId != null) {
+            UUID resolvedChapter = textbookRepository.chapterIdOfKnowledgePoint(knowledgePointId)
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST));
+            if (chapterId != null && !chapterId.equals(resolvedChapter)) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+            }
+            return new Assignment(resolvedChapter, knowledgePointId);
+        }
+        if (chapterId != null && !textbookRepository.chapterExists(chapterId)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        }
+        return new Assignment(chapterId, null);
+    }
+
+    private record Assignment(UUID chapterId, UUID knowledgePointId) {
+    }
+
+    private static double[] validatedBox(Double x, Double y, Double w, Double h) {
+        if (x == null || y == null || w == null || h == null
+                || x < 0 || y < 0 || w <= 0 || h <= 0 || x + w > 1.00001 || y + h > 1.00001) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        }
+        return new double[] { x, y, w, h };
+    }
+
+    private static String normalizeErrorType(String value) {
+        String v = value == null ? "" : value.strip();
+        return switch (v) {
+            case "计算错误", "概念错误", "审题错误", "书写错误", "其他" -> v;
+            default -> "其他";
+        };
+    }
+
+    private static String safeFileName(String name) {
+        String value = name == null ? "image" : name.replaceAll("[\\r\\n\\\\/:*?\"<>|]", "_").strip();
+        if (value.isEmpty()) {
+            value = "image";
+        }
+        return value.length() <= 200 ? value : value.substring(0, 200);
+    }
+
+    private static String truncate(String value, int max) {
+        return value.length() <= max ? value : value.substring(0, max);
+    }
+}

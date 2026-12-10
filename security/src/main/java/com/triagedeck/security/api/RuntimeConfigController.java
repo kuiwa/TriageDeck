@@ -22,6 +22,9 @@ import org.springframework.web.bind.annotation.RestController;
  * 官网地址（{@code homeUrl}）由 {@code APP_HOME_URL} 决定：控制台与官网不同源，
  * 由部署环境下发才能让同一个镜像既在本地栈回落到同源 {@code /landing/index.html}，
  * 又在线上指向根域。为空时不下发，前端自行回退。
+ * <p>
+ * 学习中心地址（{@code learnUrl}）同理：只有部署环境知道 {@code learn.<域名>}，
+ * 留空时官网不显示「学习中心」入口（而不是给一个必然 404 的链接）。
  */
 @RestController
 public class RuntimeConfigController {
@@ -32,6 +35,7 @@ public class RuntimeConfigController {
     private final String guestUsername;
     private final String guestPassword;
     private final String homeUrl;
+    private final String learnUrl;
 
     public RuntimeConfigController(
             @Value("${spring.security.oauth2.resourceserver.jwt.issuer-uri}") String keycloakIssuerUri,
@@ -39,13 +43,15 @@ public class RuntimeConfigController {
             @Value("${app.guest.client-id:triagedeck-guest}") String guestClientId,
             @Value("${app.guest.username:guest}") String guestUsername,
             @Value("${app.guest.password:}") String guestPassword,
-            @Value("${app.home-url:}") String homeUrl) {
+            @Value("${app.home-url:}") String homeUrl,
+            @Value("${app.learn.site-url:}") String learnUrl) {
         this.keycloakIssuerUri = stripTrailingSlash(keycloakIssuerUri);
         this.guestEnabled = guestEnabled;
         this.guestClientId = guestClientId;
         this.guestUsername = guestUsername;
         this.guestPassword = guestPassword == null ? "" : guestPassword;
         this.homeUrl = homeUrl == null ? "" : stripTrailingSlash(homeUrl.strip());
+        this.learnUrl = learnUrl == null ? "" : stripTrailingSlash(learnUrl.strip());
     }
 
     @GetMapping(value = "/runtime-config.js", produces = "application/javascript;charset=UTF-8")
@@ -54,6 +60,9 @@ public class RuntimeConfigController {
                 .append("{\"keycloakUrl\":").append(quote(keycloakUrl()));
         if (!homeUrl.isEmpty()) {
             body.append(",\"homeUrl\":").append(quote(homeUrl));
+        }
+        if (!learnUrl.isEmpty()) {
+            body.append(",\"learnUrl\":").append(quote(learnUrl));
         }
         if (guestAvailable()) {
             body.append(",\"guest\":{")
