@@ -26,6 +26,7 @@ public class PermissionService {
             "ai", List.of("briefing", "query", "digest"),
             "whoami", List.of("read"),
             "_perm", List.of("check"),
+            "guestbook", List.of("read", "write"),
             "weather", List.of("configure"));
 
     private final String policyDir;

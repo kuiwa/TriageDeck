@@ -12,6 +12,7 @@ export const errors: { [K in ErrorsKey]: string } = {
     "The export exceeds the row limit; narrow the time range or add filters and retry.",
   "errors.AI_UNAVAILABLE": "The AI service is temporarily unavailable. Please retry later.",
   "errors.AI_UNPARSEABLE": "Could not parse the question; please rephrase it.",
+  "errors.RATE_LIMITED": "Too many requests; please retry later.",
   "errors.NO_TOKEN": "Not signed in or session expired. Please sign in again.",
   "errors.NO_ALERT_ID": "Missing alert ID.",
   "errors.UNKNOWN": "Something went wrong. Please retry later.",
@@ -29,5 +30,7 @@ export const errors: { [K in ErrorsKey]: string } = {
   "errors.weatherCollect": "Failed to trigger weather collection.",
   "errors.weatherLocations": "Failed to load or modify cities.",
   "errors.weatherObservations": "Failed to load the weather observation curve.",
+  "errors.guestbookPost": "Failed to submit the message.",
+  "errors.guestbookList": "Failed to load messages.",
 };
 

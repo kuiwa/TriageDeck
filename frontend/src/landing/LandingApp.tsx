@@ -1,9 +1,14 @@
 import { useEffect, useState } from "react";
 import { useI18n, type MessageKey } from "../shared/i18n";
 import { LanguageSwitcher } from "../shared/components/LanguageSwitcher";
+import { recordSiteVisit, type SiteVisitView } from "../shared/api/apiClient";
 import { buildAppLoginUrl, buildGuestLoginUrl, guestLoginAvailable } from "./appLink";
+import { ContactDialog } from "./ContactDialog";
 import { StackDetailDialog } from "./StackDetailDialog";
 import { stackDetailOf } from "./stackDetails";
+
+// StrictMode 下 effect 会执行两次；一次页面加载只上报一次，刷新才算新访问。
+let visitRecorded = false;
 
 const FEATURES: ReadonlyArray<{ title: MessageKey; body: MessageKey }> = [
   { title: "landing.feature.triage.title", body: "landing.feature.triage.body" },
@@ -33,12 +38,21 @@ export function LandingApp() {
   const guestUrl = buildGuestLoginUrl(locale);
   const guestAvailable = guestLoginAvailable();
   const [activeStack, setActiveStack] = useState<string | null>(null);
+  const [contactOpen, setContactOpen] = useState(false);
+  const [visits, setVisits] = useState<SiteVisitView | null>(null);
 
   useEffect(() => {
     document.title = t("landing.meta.title");
     const description = document.querySelector('meta[name="description"]');
     if (description) description.setAttribute("content", t("landing.meta.description"));
   }, [locale, t]);
+
+  useEffect(() => {
+    if (visitRecorded) return;
+    visitRecorded = true;
+    // 计数失败不影响首页展示，静默忽略。
+    recordSiteVisit().then(setVisits).catch(() => undefined);
+  }, []);
 
   return (
     <div className="landing">
@@ -57,6 +71,14 @@ export function LandingApp() {
 
         <div className="landing-header-actions">
           <LanguageSwitcher className="landing-lang" />
+          <button
+            type="button"
+            className="landing-button landing-button-secondary"
+            onClick={() => setContactOpen(true)}
+            aria-haspopup="dialog"
+          >
+            {t("landing.contact.button")}
+          </button>
           <a className="landing-button landing-button-primary" href={loginUrl}>
             {t("common.action.login")}
           </a>
@@ -140,9 +162,24 @@ export function LandingApp() {
         />
       )}
 
+      {contactOpen && <ContactDialog onClose={() => setContactOpen(false)} />}
+
       <footer className="landing-footer">
         <p>{t("landing.footer.note")}</p>
-        <p>{t("landing.footer.rights", { year: new Date().getFullYear() })}</p>
+        <div className="landing-footer-meta">
+          {visits && (
+            <span>{t("landing.footer.visits", { total: visits.total, today: visits.today })}</span>
+          )}
+          <button
+            type="button"
+            className="landing-footer-link"
+            onClick={() => setContactOpen(true)}
+            aria-haspopup="dialog"
+          >
+            {t("landing.contact.button")}
+          </button>
+          <span>{t("landing.footer.rights", { year: new Date().getFullYear() })}</span>
+        </div>
       </footer>
     </div>
   );

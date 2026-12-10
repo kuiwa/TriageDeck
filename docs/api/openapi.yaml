@@ -4,7 +4,7 @@ info:
   version: 1.0.0
   description: |
     告警分诊台 + 统一审计。字段语义以 docs/02b-contract.md 为准，本文件是机器可读镜像。
-    除 /actuator/health 与静态资源外，所有路径要求 Bearer 认证（NFR-05）。
+    除 /actuator/health、/runtime-config.js、/api/site/visits 与静态资源外，所有路径要求 Bearer 认证（NFR-05）。
     错误响应统一为 {code, message, traceId}。
     注意：#10 GET /api/ai/digest 属二期（本期不实现，请求 404），故本文件不含该路径；
     其契约位见 02b-contract.md §3 #10。
@@ -19,6 +19,8 @@ tags:
   - name: ai
   - name: auth
   - name: weather
+  - name: site
+  - name: guestbook
 
 paths:
   /api/alerts/active:
@@ -414,6 +416,71 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
 
+  /api/site/visits:
+    post:
+      tags: [site]
+      operationId: recordSiteVisit
+      security: []
+      summary: 记录一次官网访问（#20，匿名；每次页面刷新计一次）
+      responses:
+        '200':
+          description: 最新计数（今日按业务时区）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SiteVisitView' }
+    get:
+      tags: [site]
+      operationId: getSiteVisits
+      security: []
+      summary: 查询访问计数（#21，匿名；不增加计数）
+      responses:
+        '200':
+          description: 当前计数
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SiteVisitView' }
+
+  /api/guestbook/messages:
+    post:
+      tags: [guestbook]
+      operationId: postGuestbookMessage
+      summary: 提交留言（#22，权限 guestbook:write；登录用户含 guest）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/GuestbookMessageRequest' }
+      responses:
+        '200':
+          description: 留言已保存
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GuestbookMessageView' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429':
+          description: RATE_LIMITED
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiError' }
+    get:
+      tags: [guestbook]
+      operationId: listGuestbookMessages
+      summary: 管理员分页查看留言（#23，权限 guestbook:read）
+      parameters:
+        - { name: page, in: query, required: false, schema: { type: integer, minimum: 0, default: 0 } }
+        - { name: size, in: query, required: false, schema: { type: integer, minimum: 1, default: 20, description: 超过 100 按 100 返回 } }
+      responses:
+        '200':
+          description: 按 created_at 倒序
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GuestbookMessagePage' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
 components:
   securitySchemes:
     bearerAuth:
@@ -467,6 +534,7 @@ components:
             - AI_UNAVAILABLE
             - INTERNAL_ERROR
             - METHOD_NOT_ALLOWED
+            - RATE_LIMITED
         message: { type: string }
         traceId: { type: string }
 
@@ -909,6 +977,39 @@ components:
         summary:
           type: string
           description: 仅 degraded=true 时出现
+
+    SiteVisitView:
+      type: object
+      required: [today, total]
+      properties:
+        today: { type: integer, minimum: 0 }
+        total: { type: integer, minimum: 0 }
+
+    GuestbookMessageRequest:
+      type: object
+      required: [content]
+      properties:
+        content: { type: string, minLength: 1, maxLength: 1000 }
+
+    GuestbookMessageView:
+      type: object
+      required: [id, author, content, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        author: { type: string }
+        content: { type: string }
+        createdAt: { type: string, format: date-time }
+
+    GuestbookMessagePage:
+      type: object
+      required: [items, total, page, size]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/GuestbookMessageView' }
+        total: { type: integer, minimum: 0 }
+        page: { type: integer, minimum: 0 }
+        size: { type: integer, minimum: 1, maximum: 100 }
 
     Permission:
       type: object

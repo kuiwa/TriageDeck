@@ -7,6 +7,12 @@ export const landing = {
   "landing.nav.features": "核心能力",
   "landing.nav.stack": "技术栈",
 
+  "landing.contact.button": "联系我",
+  "landing.contact.title": "联系我",
+  "landing.contact.hint": "扫码添加微信，备注 TriageDeck。",
+  "landing.contact.qrAlt": "微信二维码",
+  "landing.contact.close": "关闭",
+
   "landing.hero.eyebrow": "告警分诊 · 统一审计",
   "landing.hero.title": "把告警变成可追溯的处置流程",
   "landing.hero.description":
@@ -115,5 +121,6 @@ export const landing = {
   "landing.stack.preview.generic.caption":
     "构建、运行与配置三段式接入，具体细节以代码片段为准。",
   "landing.footer.note": "TriageDeck 内部系统，仅授权账号可用。",
+  "landing.footer.visits": "访问次数：{total}（今日 {today}）",
   "landing.footer.rights": "© {year} TriageDeck",
 } as const;

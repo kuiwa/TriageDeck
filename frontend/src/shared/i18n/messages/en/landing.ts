@@ -10,6 +10,12 @@ export const landing: { [K in LandingKey]: string } = {
   "landing.nav.features": "Features",
   "landing.nav.stack": "Stack",
 
+  "landing.contact.button": "Contact me",
+  "landing.contact.title": "Contact me",
+  "landing.contact.hint": "Scan the QR code to add me on WeChat; mention TriageDeck.",
+  "landing.contact.qrAlt": "WeChat QR code",
+  "landing.contact.close": "Close",
+
   "landing.hero.eyebrow": "Alert triage · unified audit",
   "landing.hero.title": "Turn alerts into an auditable response process",
   "landing.hero.description":
@@ -119,5 +125,6 @@ export const landing: { [K in LandingKey]: string } = {
   "landing.stack.preview.generic.caption":
     "Build, runtime and configuration wiring; see the snippet for concrete details.",
   "landing.footer.note": "TriageDeck is an internal system; access is limited to authorized accounts.",
+  "landing.footer.visits": "Visits: {total} (today: {today})",
   "landing.footer.rights": "© {year} TriageDeck",
 };

@@ -19,6 +19,7 @@ export const console: { [K in ConsoleKey]: string } = {
   "console.tabs.ai": "AI query",
   "console.tabs.ingest": "Report alert",
   "console.tabs.weather": "Weather",
+  "console.tabs.guestbook": "Guestbook",
 
   "console.eyebrow.alerts": "Alert operations",
   "console.eyebrow.live": "Live overview",

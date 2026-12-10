@@ -23,3 +23,7 @@ p, viewer, audit, read_masked
 p, admin, casbin, reload
 p, admin, weather, configure
 
+p, admin, guestbook, read
+p, admin, guestbook, write
+p, operator, guestbook, write
+p, viewer, guestbook, write

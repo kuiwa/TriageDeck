@@ -12,6 +12,7 @@ const ERROR_MESSAGE_KEYS: Record<string, MessageKey> = {
   EXPORT_TOO_LARGE: "errors.EXPORT_TOO_LARGE",
   AI_UNAVAILABLE: "errors.AI_UNAVAILABLE",
   AI_UNPARSEABLE: "errors.AI_UNPARSEABLE",
+  RATE_LIMITED: "errors.RATE_LIMITED",
   NO_TOKEN: "errors.NO_TOKEN",
   NO_ALERT_ID: "errors.NO_ALERT_ID",
 };

@@ -32,6 +32,13 @@ export async function toApiRequestError(
 /** 手动采集结果，直接取自 openapi 生成类型（含逐城市失败原因）。 */
 export type WeatherCollectResult = components["schemas"]["WeatherCollectResponse"];
 
+/** 官网访问计数（今日/累计）。 */
+export type SiteVisitView = components["schemas"]["SiteVisitView"];
+
+/** 留言板返回结构，直接取自 openapi 生成类型。 */
+export type GuestbookMessageView = components["schemas"]["GuestbookMessageView"];
+export type GuestbookMessagePage = components["schemas"]["GuestbookMessagePage"];
+
 export interface WhoAmI {
   username: string;
   subject: string;
@@ -358,4 +365,46 @@ export async function collectWeather(): Promise<WeatherCollectResult> {
   if (response.status === 403) throw await toApiRequestError(response, "ACCESS_DENIED");
   if (!response.ok) throw await weatherRequestError(response, "COLLECT_WEATHER_FAILED");
   return response.json() as Promise<WeatherCollectResult>;
+}
+
+/** 官网访问 +1；匿名接口，不携带 token，失败由调用方静默处理。 */
+export async function recordSiteVisit(): Promise<SiteVisitView> {
+  const response = await apiFetch(
+    "/api/site/visits",
+    { method: "POST" },
+    { auth: false, retryOn401: false },
+  );
+  if (!response.ok) throw await toApiRequestError(response, "RECORD_SITE_VISIT_FAILED");
+  return response.json() as Promise<SiteVisitView>;
+}
+
+/** 提交留言；作者由后端从 JWT 取。 */
+export async function postGuestbookMessage(content: string): Promise<GuestbookMessageView> {
+  const response = await apiFetch("/api/guestbook/messages", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ content }),
+  });
+  if (response.status === 400) throw await toApiRequestError(response, "VALIDATION_FAILED");
+  if (response.status === 401) throw await toApiRequestError(response, "UNAUTHORIZED");
+  if (response.status === 403) throw await toApiRequestError(response, "ACCESS_DENIED");
+  if (response.status === 429) throw await toApiRequestError(response, "RATE_LIMITED");
+  if (!response.ok) throw await toApiRequestError(response, "POST_GUESTBOOK_FAILED");
+  return response.json() as Promise<GuestbookMessageView>;
+}
+
+/** 管理员分页查看留言。 */
+export async function getGuestbookMessages(
+  page: number,
+  size: number,
+): Promise<GuestbookMessagePage> {
+  const searchParams = new URLSearchParams({
+    page: String(page),
+    size: String(size),
+  });
+  const response = await apiFetch(`/api/guestbook/messages?${searchParams}`);
+  if (response.status === 401) throw await toApiRequestError(response, "UNAUTHORIZED");
+  if (response.status === 403) throw await toApiRequestError(response, "ACCESS_DENIED");
+  if (!response.ok) throw await toApiRequestError(response, "FETCH_GUESTBOOK_FAILED");
+  return response.json() as Promise<GuestbookMessagePage>;
 }

@@ -15,6 +15,7 @@ include("alert")
 include("audit")
 include("ai")
 include("notify")
+include("site")
 include("app")
 
 include(":device-simulator")

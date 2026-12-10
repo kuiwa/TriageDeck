@@ -59,6 +59,7 @@ nginx（宿主机）
   ├─ /                     → 127.0.0.1:8080/landing/index.html
   ├─ /assets/              → 127.0.0.1:8080（Vite 产物，与控制台共用）
   ├─ /runtime-config.js    → 127.0.0.1:8080（首页据此显示「游客登录」）
+  ├─ /api/site/visits      → 127.0.0.1:8080（官网访问计数，匿名；ADR-0034）
   ├─ /favicon.ico          → 127.0.0.1:8080
   └─ 其它路径               → 404（白名单，避免把 /api、/realms 暴露到根域）
 
@@ -335,6 +336,7 @@ curl -sSk  --resolve $LANDING:443:127.0.0.1 https://$LANDING/runtime-config.js
 | `https://www.kevivian.com/` | `301 https://kevivian.com/` |
 | `http://kevivian.com/` | `301 https://kevivian.com/` |
 | `https://kevivian.com/api/whoami` | `404`（根域白名单，不代理 API） |
+| `https://kevivian.com/api/site/visits` | `200`（匿名计数；ADR-0034，只精确放行这一个 `/api` 路径） |
 | 登录按钮 | 中文（默认语言）跳到 `https://app.kevivian.com/`（不带查询参数）；英文暂跳 `https://app.kevivian.com/?lang=en`，随后进入 Keycloak 登录页 |
 | 游客登录按钮 | 上面 `/runtime-config.js` 含 `guest` 时才显示；点击进入 `https://app.kevivian.com/?guest=1` 的只读会话。返回 `404` 时按钮必然消失 |
 

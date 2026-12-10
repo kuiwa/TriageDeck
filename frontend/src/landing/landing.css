@@ -1425,3 +1425,98 @@ body {
     padding: 16px;
   }
 }
+
+/* ---------- 联系我 ---------- */
+
+.landing-button-secondary {
+  border: 1px solid var(--color-border);
+  background: #fff;
+  color: var(--color-brand-strong);
+}
+
+.landing-button-secondary:hover {
+  border-color: var(--color-brand);
+  color: var(--color-brand);
+  transform: translateY(-1px);
+}
+
+.landing-footer-meta {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+}
+
+.landing-footer-link {
+  border: 0;
+  padding: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.landing-footer-link:hover {
+  color: var(--color-brand);
+}
+
+.contact-dialog-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgb(16 44 77 / 45%);
+}
+
+.contact-dialog {
+  width: min(90vw, 360px);
+  max-height: min(86vh, 560px);
+  overflow: auto;
+  border-radius: 18px;
+  background: #fff;
+  box-shadow: 0 30px 80px rgb(16 44 77 / 30%);
+}
+
+.contact-dialog-header {
+  position: sticky;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 18px 22px;
+  border-bottom: 1px solid var(--color-border);
+  background: #fff;
+}
+
+.contact-dialog-header h3 {
+  margin: 0;
+  color: var(--color-brand-strong);
+  font-size: 18px;
+}
+
+.contact-dialog-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 20px 22px 26px;
+  text-align: center;
+}
+
+.contact-qr {
+  width: min(100%, 260px);
+  height: auto;
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+}
+
+@media (max-width: 520px) {
+  .contact-dialog-overlay {
+    padding: 12px;
+  }
+}

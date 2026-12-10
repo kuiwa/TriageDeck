@@ -42,7 +42,10 @@ public class SecurityConfig {
                         .requestMatchers("/landing/**").permitAll()
                         // 前端运行期配置：登录前就要读，必须公开
                         .requestMatchers("/runtime-config.js").permitAll()
+                        // 官网访问计数：匿名上报与读取，无权限语义（ADR-0034）
+                        .requestMatchers("/api/site/visits").permitAll()
                         .requestMatchers("/api/whoami", "/api/_perm/check").authenticated()
+                        .requestMatchers("/api/guestbook/**").authenticated()
                         .requestMatchers("/api/alerts/**").authenticated()
                         .requestMatchers("/api/audit/**").authenticated()
                         .requestMatchers("/api/ai/**").authenticated()

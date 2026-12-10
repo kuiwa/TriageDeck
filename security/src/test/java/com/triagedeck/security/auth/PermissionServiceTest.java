@@ -92,6 +92,22 @@ class PermissionServiceTest {
     }
 
     @Test
+    void should_allow_guestbook_read_only_for_admin() {
+        assertThat(permissionService.isAllowed(Set.of("admin"), "guestbook", "read")).isTrue();
+        assertThat(permissionService.isAllowed(Set.of("operator"), "guestbook", "read")).isFalse();
+        assertThat(permissionService.isAllowed(Set.of("viewer"), "guestbook", "read")).isFalse();
+        assertThat(permissionService.isAllowed(Set.of("service"), "guestbook", "read")).isFalse();
+    }
+
+    @Test
+    void should_allow_guestbook_write_for_admin_operator_and_viewer() {
+        assertThat(permissionService.isAllowed(Set.of("admin"), "guestbook", "write")).isTrue();
+        assertThat(permissionService.isAllowed(Set.of("operator"), "guestbook", "write")).isTrue();
+        assertThat(permissionService.isAllowed(Set.of("viewer"), "guestbook", "write")).isTrue();
+        assertThat(permissionService.isAllowed(Set.of("service"), "guestbook", "write")).isFalse();
+    }
+
+    @Test
     void should_reload_policy_from_external_directory(@TempDir Path tempDir) throws IOException {
         Files.writeString(tempDir.resolve("model.conf"), modelConf());
         Path policy = tempDir.resolve("policy.csv");
