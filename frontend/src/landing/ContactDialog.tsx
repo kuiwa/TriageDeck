@@ -6,7 +6,7 @@ interface ContactDialogProps {
   onClose: () => void;
 }
 
-/** 联系我：显示微信二维码。当前为占位图，替换 assets/wechat-qr.svg 即可。 */
+/** 联系我：显示微信二维码（真实图片，直接替换 assets/wechat-qr.jpeg 即可）。 */
 export function ContactDialog({ onClose }: ContactDialogProps) {
   const { t } = useI18n();
 

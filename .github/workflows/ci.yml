@@ -87,6 +87,9 @@ jobs:
             echo "compose.server.yml must not build the app image." >&2
             exit 1
           fi
+      - name: Validate Dockerfile copies every Gradle module
+        # 漏 COPY 时镜像仍能构建成功，但模块是空的（线上 404）。ADR-0034 §部署。
+        run: ./scripts/check-dockerfile-modules.sh
       - name: Set up Java
         uses: actions/setup-java@v5
         with:

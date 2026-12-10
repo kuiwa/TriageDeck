@@ -17,6 +17,7 @@ COPY --chown=gradle:gradle alert alert
 COPY --chown=gradle:gradle audit audit
 COPY --chown=gradle:gradle ai ai
 COPY --chown=gradle:gradle notify notify
+COPY --chown=gradle:gradle site site
 COPY --chown=gradle:gradle app app
 COPY --chown=gradle:gradle tools tools
 RUN rm -rf app/src/main/resources/static && mkdir -p app/src/main/resources/static

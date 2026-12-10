@@ -122,6 +122,8 @@ location = /api/site/visits {
 | `docs/api/openapi.yaml` | 两个 path + `SiteVisitView` schema |
 | `app/src/main/resources/db/migration/V3__site_visit.sql` | 建表（唯一 SQL 副本） |
 | `settings.gradle.kts`、`site/build.gradle.kts`、`app/build.gradle.kts` | 新模块与装配 |
+| `Dockerfile` | **构建阶段 `COPY site site`**：白名单式 COPY 漏一行，镜像仍能构建成功但模块是空的（见 §部署事故） |
+| `scripts/check-dockerfile-modules.sh`、`.github/workflows/ci.yml` | CI 校验「每个 Gradle 模块目录都被 COPY」，防止同样的漏行再次上线 |
 | `site/src/main/java/com/triagedeck/site/api/SiteVisitController.java` | 两个端点 |
 | `site/src/main/java/com/triagedeck/site/service/SiteVisitService.java` | 原子 upsert、今日/总量 |
 | `site/src/main/java/com/triagedeck/site/repo/SiteVisitRepository.java` | JDBC 实现 |
@@ -145,6 +147,8 @@ location = /api/site/visits {
 3. `./gradlew build`：全量编译与单测。
 4. `cd frontend && npm run typecheck && npm run build`：类型与两入口构建。
 5. 容器内 `nginx -t`（本机无 nginx，作为部署前人工步骤）。
+5b. `./scripts/check-dockerfile-modules.sh`：断言 `settings.gradle.kts` 里每个模块目录都被 Dockerfile COPY
+   （删掉 `COPY ... site site` 时应失败退出）。
 6. 本地手工：`curl -s -X POST localhost:8080/api/site/visits` 连续两次，`total` 递增；
    打开 `/landing/index.html` 刷新两次，页脚数字 +2；断网/500 时页脚不显示且页面正常。
 7. 线上（重装 site 后）：`curl -s -X POST https://kevivian.com/api/site/visits` 应 200；
@@ -173,6 +177,30 @@ location = /api/site/visits {
 ```bash
 sudo ./scripts/install-reverse-proxy.sh --landing-domain kevivian.com
 ```
+
+### 部署事故：Dockerfile 漏 `COPY site site`（2026-12-10 线上发现）
+
+首次上线后 `POST /api/site/visits` 返回 `{"code":"NOT_FOUND"}`，而同批次的
+`GET /api/guestbook/messages` 正常返回 401。两者组合是决定性证据：
+
+- `security` 的新放行规则生效（该路径匿名可达，所以能走到 MVC 而不是 401）；
+- 但 `site` 模块的 controller 不存在（否则不会是 404）。
+
+根因：`Dockerfile` 是白名单式 COPY，列出 platform…tools 却没有 `site`。
+Gradle 8.x（镜像用 `gradle:8.14.1-jdk21`）对「`include` 了但目录不存在」的模块只告警不失败，
+根 `build.gradle.kts` 的 `subprojects { apply(java-library) }` 又给 `:site` 补上 jar 任务，
+于是 `:app:bootJar` 成功、`BOOT-INF/lib/site-0.1.0.jar` 是个空 jar。
+本地 `./gradlew build` 用的是仓库里真实存在的 `site/`，所以测试全绿——问题只在镜像内暴露。
+
+修复与防回归：
+
+1. `Dockerfile` 构建阶段补 `COPY --chown=gradle:gradle site site`；
+2. 新增 `scripts/check-dockerfile-modules.sh`，由 CI 在测试前执行：解析 `settings.gradle.kts`
+   的 `include(...)`（含 `projectDir` 重映射，如 `:device-simulator → tools/`），
+   逐个断言对应目录已被 COPY，缺失即失败；
+3. 复核方式：`docker compose exec app sh -c 'unzip -l /app/app.jar | grep site-'` 应能看到
+   `BOOT-INF/lib/site-0.1.0.jar`，且
+   `curl -s -o /dev/null -w '%{http_code}\n' -X POST localhost:8080/api/site/visits` 为 200。
 
 ## 提交记录
 
