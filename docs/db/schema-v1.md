@@ -1,7 +1,7 @@
 # 数据库说明 v1（schema-v1）
 
 > 状态：v0.9 待评审。**逐列定义见 `02b-contract.md §2`**，本文件只做 ER、索引用途、造数与校验清单。
-> SQL 唯一副本：`app/src/main/resources/db/migration/V1__init.sql`（T01 落地，按契约 §2 逐列生成）；后续为 `V2__weather_observation.sql`、`V3__site_visit.sql`、`V4__guestbook_message.sql`。
+> SQL 唯一副本：`app/src/main/resources/db/migration/V1__init.sql`（T01 落地，按契约 §2 逐列生成）；后续为 `V2__weather_observation.sql`、`V3__site_visit.sql`、`V4__guestbook_message.sql`、`V5__learn.sql`（学习中心，含唯一用到的扩展 `pg_trgm`）。
 
 ## 1. ER 概览
 
@@ -47,6 +47,38 @@ erDiagram
 
 > `audit_event }o--|| audit_event` 是为表达「同表时间线」，实际不建自关联外键。
 
+### 1.1 学习中心 ER（V5，ADR-0037）
+
+```mermaid
+erDiagram
+  learn_profile {
+    varchar subject PK
+    varchar role
+  }
+  learn_child ||--o{ learn_child_grade : "child_id"
+  learn_child ||--o{ learn_upload_task : "child_id"
+  learn_child_grade ||--o{ learn_upload_task : "grade_id（可空）"
+  learn_textbook ||--o{ learn_textbook_chapter : "textbook_id"
+  learn_textbook_chapter ||--o{ learn_textbook_chapter : "parent_id"
+  learn_textbook_chapter ||--o{ learn_knowledge_point : "chapter_id"
+  learn_textbook ||--o{ learn_textbook_chunk : "textbook_id"
+  learn_textbook_chapter ||--o{ learn_textbook_chunk : "chapter_id"
+  learn_knowledge_point ||--o{ learn_textbook_chunk : "knowledge_point_id（可空）"
+  learn_upload_task ||--o{ learn_task_image : "task_id"
+  learn_upload_task ||--o{ learn_annotation : "task_id"
+  learn_task_image ||--o{ learn_annotation : "image_id"
+  learn_textbook_chapter ||--o{ learn_annotation : "chapter_id（可空）"
+  learn_knowledge_point ||--o{ learn_annotation : "knowledge_point_id（可空）"
+  learn_upload_task ||--o| learn_summary : "task_id"
+  learn_child ||--o{ learn_stage_report : "child_id"
+  learn_stage_report ||--o{ learn_stage_report_task : "report_id"
+  learn_upload_task ||--o{ learn_stage_report_task : "task_id"
+```
+
+- `learn_child_grade` 用部分唯一索引 `uq_learn_child_grade_effective (child_id) WHERE effective` 保证「同一孩子只有一个生效年级」。
+- 教材检索只用 `pg_trgm`（`idx_learn_chunk_trgm`），不引入 pgvector；切片表 `char_count` 限制 1..2000。
+- 图片二进制不入库：`learn_task_image.storage_path` 指向 `app.learn.upload-dir` 下的相对路径。
+
 ## 2. 表职责一览
 
 | 表 | 谁写 | 谁读 | 生命周期 |
@@ -61,6 +93,23 @@ erDiagram
 | `weather_observation` | alert（采集运行时写入） | alert（天气消费者幂等判定、恢复判断） | 按保留策略裁剪 |
 | `site_visit` | site（官网匿名上报） | site（首页展示） | 一天一行，只增 |
 | `guestbook_message` | site（登录用户） | site（admin 列表） | 只增不改 |
+
+### 2.1 学习中心表职责
+
+| 表 | 职责 | 关键索引 |
+|---|---|---|
+| `learn_profile` | 自述昵称与身份（家长/老师/学生） | PK `subject` |
+| `learn_child` | 一个用户多个孩子 | `idx_learn_child_owner` |
+| `learn_child_grade` | 孩子的年级/教材绑定，唯一生效 | `uq_learn_child_grade_effective`、`uq_learn_child_grade_key` |
+| `learn_textbook` | 教材元数据（BUILTIN / UPLOADED） | `uq_learn_textbook_key` |
+| `learn_textbook_chapter` | 章节树 + 物化 `path` | `idx_learn_chapter_textbook` |
+| `learn_knowledge_point` | 知识点 | `uq_learn_knowledge_point_code` |
+| `learn_textbook_chunk` | RAG 切片 | `idx_learn_chunk_trgm`（GIN trigram）、`idx_learn_chunk_textbook` |
+| `learn_upload_task` | 上传/分析任务与进度 | `idx_learn_upload_task_owner` |
+| `learn_task_image` | 图片元数据（不入库二进制） | `uq_learn_task_image_ordinal` |
+| `learn_annotation` | 归一化标注框 + 章节/知识点 | `idx_learn_annotation_task`、`idx_learn_annotation_image` |
+| `learn_summary` | 单任务总结（一任务一行） | PK `task_id` |
+| `learn_stage_report` / `learn_stage_report_task` | 阶段汇总与选中任务 | `idx_learn_stage_report_owner` |
 
 ## 3. 索引与查询对应
 

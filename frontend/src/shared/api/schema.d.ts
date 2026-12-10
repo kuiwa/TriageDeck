@@ -348,6 +348,338 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/learn/profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 学习中心档案（#24，权限 learn:read） */
+        get: operations["getLearnProfile"];
+        /** 保存学习中心档案（#25，权限 learn:write） */
+        put: operations["saveLearnProfile"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/learn/children": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 孩子与年级列表（#26，权限 learn:read） */
+        get: operations["listLearnChildren"];
+        put?: never;
+        /** 新增孩子（#27，权限 learn:write） */
+        post: operations["createLearnChild"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/learn/children/{childId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** 删除孩子及级联数据（#28，权限 learn:write） */
+        delete: operations["deleteLearnChild"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/learn/children/{childId}/grades": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 给孩子加年级/教材（#29，权限 learn:write） */
+        post: operations["addLearnGrade"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/learn/children/{childId}/grades/{gradeId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** 删除年级（#31，权限 learn:write） */
+        delete: operations["deleteLearnGrade"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/learn/children/{childId}/grades/{gradeId}/effective": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 设为唯一生效年级（#30，权限 learn:write） */
+        post: operations["markLearnGradeEffective"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/learn/textbooks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 教材目录（#32，权限 learn:read） */
+        get: operations["listLearnTextbooks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/learn/textbooks/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 导入教材（#34，权限 learn:curate；仅 admin） */
+        post: operations["importLearnTextbook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/learn/textbooks/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 教材详情与章节树（#33，权限 learn:read） */
+        get: operations["getLearnTextbook"];
+        put?: never;
+        post?: never;
+        /** 删除导入的教材（#35，权限 learn:curate；BUILTIN 不可删） */
+        delete: operations["deleteLearnTextbook"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/learn/tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 我的任务列表（#37，权限 learn:read） */
+        get: operations["listLearnTasks"];
+        put?: never;
+        /** 新建上传任务（#36，权限 learn:write） */
+        post: operations["createLearnTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/learn/tasks/{taskId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 任务详情（#38，权限 learn:read） */
+        get: operations["getLearnTask"];
+        put?: never;
+        post?: never;
+        /** 删除任务（#39，权限 learn:write） */
+        delete: operations["deleteLearnTask"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/learn/tasks/{taskId}/images": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 上传试卷图片（#40，权限 learn:write；≤8MB/张，≤9 张/任务） */
+        post: operations["uploadLearnTaskImage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/learn/tasks/{taskId}/images/{imageId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 读取图片二进制（#41，权限 learn:read；必须带 Bearer） */
+        get: operations["getLearnTaskImage"];
+        put?: never;
+        post?: never;
+        /** 删除图片（#42，权限 learn:write） */
+        delete: operations["deleteLearnTaskImage"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/learn/tasks/{taskId}/analyze": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 异步识别错题（#43，权限 learn:write） */
+        post: operations["analyzeLearnTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/learn/tasks/{taskId}/annotations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 新增标注（#44，权限 learn:write） */
+        post: operations["createLearnAnnotation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/learn/tasks/{taskId}/annotations/{annotationId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** 删除标注（#46，权限 learn:write） */
+        delete: operations["deleteLearnAnnotation"];
+        options?: never;
+        head?: never;
+        /** 修改标注（#45，权限 learn:write；不允许换图） */
+        patch: operations["updateLearnAnnotation"];
+        trace?: never;
+    };
+    "/api/learn/tasks/{taskId}/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 读取任务总结（#48，权限 learn:read） */
+        get: operations["getLearnSummary"];
+        put?: never;
+        /** 生成任务总结（#47，权限 learn:write） */
+        post: operations["generateLearnSummary"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/learn/stage-reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 阶段汇总列表（#50，权限 learn:read） */
+        get: operations["listLearnStageReports"];
+        put?: never;
+        /** 生成阶段汇总（#49，权限 learn:write） */
+        post: operations["createLearnStageReport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/learn/stage-reports/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 阶段汇总详情（#51，权限 learn:read） */
+        get: operations["getLearnStageReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -686,6 +1018,244 @@ export interface components {
             page: number;
             size: number;
         };
+        LearnProfileView: {
+            displayName: string;
+            /** @enum {string} */
+            role: "PARENT" | "TEACHER" | "STUDENT" | "";
+            configured: boolean;
+        };
+        LearnProfileRequest: {
+            displayName: string;
+            /** @enum {string} */
+            role: "PARENT" | "TEACHER" | "STUDENT";
+        };
+        LearnGradeView: {
+            /** Format: uuid */
+            id: string;
+            grade: string;
+            subject: string;
+            publisher: string;
+            edition: string;
+            effective: boolean;
+        };
+        LearnGradeRequest: {
+            grade: string;
+            subject: string;
+            publisher?: string;
+            edition?: string;
+            /** @default false */
+            effective: boolean;
+        };
+        LearnChildView: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** Format: date-time */
+            createdAt: string;
+            grades: components["schemas"]["LearnGradeView"][];
+        };
+        LearnChildRequest: {
+            name: string;
+        };
+        LearnKnowledgePointView: {
+            /** Format: uuid */
+            id: string;
+            code: string;
+            name: string;
+            description: string;
+        };
+        LearnChapterView: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            parentId?: string | null;
+            ordinal: number;
+            title: string;
+            path: string;
+            knowledgePoints: components["schemas"]["LearnKnowledgePointView"][];
+        };
+        LearnTextbookView: {
+            /** Format: uuid */
+            id: string;
+            subject: string;
+            grade: string;
+            publisher: string;
+            edition: string;
+            title: string;
+            /** @enum {string} */
+            source: "BUILTIN" | "UPLOADED";
+            chapterCount: number;
+            knowledgePointCount: number;
+            chunkCount: number;
+        };
+        LearnTextbookDetailView: {
+            /** Format: uuid */
+            id: string;
+            subject: string;
+            grade: string;
+            publisher: string;
+            edition: string;
+            title: string;
+            /** @enum {string} */
+            source: "BUILTIN" | "UPLOADED";
+            chapters: components["schemas"]["LearnChapterView"][];
+        };
+        LearnTextbookImportRequest: {
+            textbook: {
+                subject: string;
+                grade: string;
+                publisher?: string;
+                edition?: string;
+                title: string;
+            };
+            chapters: components["schemas"]["LearnChapterImport"][];
+        };
+        LearnChapterImport: {
+            title: string;
+            code?: string;
+            description?: string;
+            content?: string;
+            knowledgePoints?: components["schemas"]["LearnKnowledgePointImport"][];
+            children?: components["schemas"]["LearnChapterImport"][];
+        };
+        LearnKnowledgePointImport: {
+            code: string;
+            name: string;
+            description?: string;
+        };
+        LearnImageView: {
+            /** Format: uuid */
+            id: string;
+            ordinal: number;
+            fileName: string;
+            /** @enum {string} */
+            contentType: "image/jpeg" | "image/png" | "image/webp";
+            /** Format: int64 */
+            byteSize: number;
+        };
+        LearnAnnotationView: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            imageId: string;
+            x: number;
+            y: number;
+            w: number;
+            h: number;
+            label: string;
+            errorType: string;
+            /** Format: uuid */
+            chapterId?: string | null;
+            chapterPath?: string | null;
+            /** Format: uuid */
+            knowledgePointId?: string | null;
+            knowledgePointName?: string | null;
+            confidence: number;
+            /** @enum {string} */
+            source: "MODEL" | "MANUAL";
+        };
+        LearnAnnotationRequest: {
+            /** Format: uuid */
+            imageId: string;
+            x: number;
+            y: number;
+            w: number;
+            h: number;
+            label: string;
+            errorType?: string;
+            /** Format: uuid */
+            chapterId?: string | null;
+            /** Format: uuid */
+            knowledgePointId?: string | null;
+        };
+        LearnTaskCreateRequest: {
+            /** Format: uuid */
+            childId: string;
+            /** Format: uuid */
+            gradeId?: string | null;
+            title?: string;
+        };
+        LearnTaskView: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            childId: string;
+            /** Format: uuid */
+            gradeId?: string | null;
+            title: string;
+            /** @enum {string} */
+            status: "PENDING" | "ANALYZING" | "ANALYZED" | "SUMMARIZED" | "FAILED";
+            progress: number;
+            imageCount: number;
+            errorMessage?: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+            images: components["schemas"]["LearnImageView"][];
+            annotations: components["schemas"]["LearnAnnotationView"][];
+            hasSummary: boolean;
+        };
+        LearnTaskSummaryView: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            childId: string;
+            title: string;
+            /** @enum {string} */
+            status: "PENDING" | "ANALYZING" | "ANALYZED" | "SUMMARIZED" | "FAILED";
+            progress: number;
+            imageCount: number;
+            annotationCount: number;
+            hasSummary: boolean;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        LearnTaskPage: {
+            items: components["schemas"]["LearnTaskSummaryView"][];
+            total: number;
+            page: number;
+            size: number;
+        };
+        LearnSummaryView: {
+            /** Format: uuid */
+            taskId: string;
+            content: string;
+            degraded: boolean;
+            model: string;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        LearnStageReportRequest: {
+            /** Format: uuid */
+            childId: string;
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            to: string;
+            taskIds?: string[];
+        };
+        LearnStageReportView: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            childId: string;
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            to: string;
+            taskCount: number;
+            content: string;
+            degraded: boolean;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        LearnStageReportPage: {
+            items: components["schemas"]["LearnStageReportView"][];
+            total: number;
+            page: number;
+            size: number;
+        };
         Permission: {
             obj: string;
             act: string;
@@ -693,7 +1263,7 @@ export interface components {
         WhoAmI: {
             username: string;
             subject: string;
-            roles: ("admin" | "operator" | "viewer" | "service")[];
+            roles: ("admin" | "operator" | "viewer" | "service" | "learner")[];
             permissions: components["schemas"]["Permission"][];
         };
         PermCheck: {
@@ -1438,6 +2008,737 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
+        };
+    };
+    getLearnProfile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 未设置时 configured=false */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearnProfileView"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    saveLearnProfile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LearnProfileRequest"];
+            };
+        };
+        responses: {
+            /** @description 已保存 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearnProfileView"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    listLearnChildren: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 空集合返回 [] */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearnChildView"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    createLearnChild: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LearnChildRequest"];
+            };
+        };
+        responses: {
+            /** @description 已创建 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearnChildView"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    deleteLearnChild: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                childId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已删除 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    addLearnGrade: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                childId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LearnGradeRequest"];
+            };
+        };
+        responses: {
+            /** @description 已添加 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearnGradeView"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    deleteLearnGrade: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                childId: string;
+                gradeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已删除 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    markLearnGradeEffective: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                childId: string;
+                gradeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已生效 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearnGradeView"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listLearnTextbooks: {
+        parameters: {
+            query?: {
+                subject?: string;
+                grade?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 教材列表 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearnTextbookView"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    importLearnTextbook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LearnTextbookImportRequest"];
+            };
+        };
+        responses: {
+            /** @description 导入后的教材与章节树 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearnTextbookDetailView"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getLearnTextbook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 教材详情 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearnTextbookDetailView"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    deleteLearnTextbook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已删除 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listLearnTasks: {
+        parameters: {
+            query?: {
+                childId?: string;
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 按 created_at 倒序 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearnTaskPage"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    createLearnTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LearnTaskCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description 已创建（status=PENDING） */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearnTaskView"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getLearnTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                taskId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 任务详情（含图片与标注） */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearnTaskView"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    deleteLearnTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                taskId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已删除 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    uploadLearnTaskImage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                taskId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    file: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 已上传（任务回到 PENDING） */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearnImageView"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getLearnTaskImage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                taskId: string;
+                imageId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 图片二进制 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": string;
+                    "image/png": string;
+                    "image/webp": string;
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    deleteLearnTaskImage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                taskId: string;
+                imageId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已删除 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    analyzeLearnTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                taskId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已进入 ANALYZING（或幂等返回当前状态） */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearnTaskView"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    createLearnAnnotation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                taskId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LearnAnnotationRequest"];
+            };
+        };
+        responses: {
+            /** @description 已创建（source=MANUAL） */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearnAnnotationView"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    deleteLearnAnnotation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                taskId: string;
+                annotationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已删除 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    updateLearnAnnotation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                taskId: string;
+                annotationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LearnAnnotationRequest"];
+            };
+        };
+        responses: {
+            /** @description 已更新（source=MANUAL） */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearnAnnotationView"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getLearnSummary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                taskId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 总结内容 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearnSummaryView"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    generateLearnSummary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                taskId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已生成（任务置 SUMMARIZED） */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearnSummaryView"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listLearnStageReports: {
+        parameters: {
+            query?: {
+                childId?: string;
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 按 created_at 倒序 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearnStageReportPage"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    createLearnStageReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LearnStageReportRequest"];
+            };
+        };
+        responses: {
+            /** @description 已生成 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearnStageReportView"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getLearnStageReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 汇总内容 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearnStageReportView"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
 }

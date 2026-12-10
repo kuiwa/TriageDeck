@@ -1,0 +1,362 @@
+import { userManager } from "../auth/userManager";
+import { renewAccessToken } from "../auth/accessToken";
+import { ApiRequestError } from "../shared/api/apiError";
+
+/**
+ * 学习中心的接口封装。
+ *
+ * 认证复用控制台的 `triagedeck-spa` OIDC 客户端（同一 realm，多加一个 learn 回调地址），
+ * 因此这里不新建 UserManager；`redirect_uri` 仍然是 `${origin}/callback`。
+ * 401 时静默续期后重试一次，避免用户停在页面上被 token 过期打断。
+ */
+
+async function accessToken(): Promise<string> {
+  const user = await userManager.getUser();
+  if (user?.access_token && (!user.expires_at || user.expires_at - Date.now() / 1000 > 30)) {
+    return user.access_token;
+  }
+  const renewed = await renewAccessToken();
+  if (!renewed) throw new ApiRequestError("UNAUTHORIZED");
+  return renewed;
+}
+
+async function learnFetch(path: string, init: RequestInit = {}, retry = true): Promise<Response> {
+  const token = await accessToken();
+  const headers = new Headers(init.headers);
+  headers.set("Authorization", `Bearer ${token}`);
+  const response = await fetch(path, { ...init, headers });
+  if (response.status === 401 && retry) {
+    const renewed = await renewAccessToken();
+    if (renewed) {
+      const retryHeaders = new Headers(init.headers);
+      retryHeaders.set("Authorization", `Bearer ${renewed}`);
+      return fetch(path, { ...init, headers: retryHeaders });
+    }
+  }
+  return response;
+}
+
+async function json<T>(response: Response, fallbackCode: string): Promise<T> {
+  if (!response.ok) {
+    let code = fallbackCode;
+    let message = "";
+    try {
+      const body = (await response.json()) as { code?: string; message?: string };
+      code = body.code || fallbackCode;
+      message = body.message || "";
+    } catch {
+      // 非 JSON 错误体：保留 fallback code
+    }
+    throw new ApiRequestError(code, message);
+  }
+  return response.json() as Promise<T>;
+}
+
+function jsonInit(method: string, body: unknown): RequestInit {
+  return {
+    method,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  };
+}
+
+export interface Profile {
+  displayName: string;
+  role: string;
+  configured: boolean;
+}
+
+export interface Grade {
+  id: string;
+  grade: string;
+  subject: string;
+  publisher: string;
+  edition: string;
+  effective: boolean;
+}
+
+export interface Child {
+  id: string;
+  name: string;
+  createdAt: string;
+  grades: Grade[];
+}
+
+export interface KnowledgePoint {
+  id: string;
+  code: string;
+  name: string;
+  description: string;
+}
+
+export interface Chapter {
+  id: string;
+  parentId: string | null;
+  ordinal: number;
+  title: string;
+  path: string;
+  knowledgePoints: KnowledgePoint[];
+}
+
+export interface Textbook {
+  id: string;
+  subject: string;
+  grade: string;
+  publisher: string;
+  edition: string;
+  title: string;
+  source: string;
+  chapterCount: number;
+  knowledgePointCount: number;
+  chunkCount: number;
+}
+
+export interface TextbookDetail {
+  id: string;
+  subject: string;
+  grade: string;
+  publisher: string;
+  edition: string;
+  title: string;
+  source: string;
+  chapters: Chapter[];
+}
+
+export interface TaskImage {
+  id: string;
+  ordinal: number;
+  fileName: string;
+  contentType: string;
+  byteSize: number;
+}
+
+export type TaskStatus = "PENDING" | "ANALYZING" | "ANALYZED" | "SUMMARIZED" | "FAILED";
+
+export interface Annotation {
+  id: string;
+  imageId: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  label: string;
+  errorType: string;
+  chapterId: string | null;
+  chapterPath: string | null;
+  knowledgePointId: string | null;
+  knowledgePointName: string | null;
+  confidence: number;
+  source: "MODEL" | "MANUAL";
+}
+
+export interface Task {
+  id: string;
+  childId: string;
+  gradeId: string | null;
+  title: string;
+  status: TaskStatus;
+  progress: number;
+  imageCount: number;
+  errorMessage: string;
+  createdAt: string;
+  updatedAt: string;
+  images: TaskImage[];
+  annotations: Annotation[];
+  hasSummary: boolean;
+}
+
+export interface TaskSummary {
+  id: string;
+  childId: string;
+  title: string;
+  status: TaskStatus;
+  progress: number;
+  imageCount: number;
+  annotationCount: number;
+  hasSummary: boolean;
+  createdAt: string;
+}
+
+export interface Page<T> {
+  items: T[];
+  total: number;
+  page: number;
+  size: number;
+}
+
+export interface Summary {
+  taskId: string;
+  content: string;
+  degraded: boolean;
+  model: string;
+  createdAt: string;
+}
+
+export interface StageReport {
+  id: string;
+  childId: string;
+  from: string;
+  to: string;
+  taskCount: number;
+  content: string;
+  degraded: boolean;
+  createdAt: string;
+}
+
+export const learnApi = {
+  profile: () => learnFetch("/api/learn/profile").then(r => json<Profile>(r, "PROFILE_FAILED")),
+  saveProfile: (displayName: string, role: string) =>
+    learnFetch("/api/learn/profile", jsonInit("PUT", { displayName, role })).then(r =>
+      json<Profile>(r, "PROFILE_FAILED"),
+    ),
+
+  children: () => learnFetch("/api/learn/children").then(r => json<Child[]>(r, "CHILDREN_FAILED")),
+  addChild: (name: string) =>
+    learnFetch("/api/learn/children", jsonInit("POST", { name })).then(r => json<Child>(r, "CHILD_FAILED")),
+  deleteChild: (childId: string) =>
+    learnFetch(`/api/learn/children/${childId}`, { method: "DELETE" }).then(r =>
+      r.ok ? undefined : json<never>(r, "CHILD_FAILED"),
+    ),
+  addGrade: (childId: string, body: Omit<Grade, "id" | "effective"> & { effective: boolean }) =>
+    learnFetch(`/api/learn/children/${childId}/grades`, jsonInit("POST", body)).then(r =>
+      json<Grade>(r, "GRADE_FAILED"),
+    ),
+  markEffective: (childId: string, gradeId: string) =>
+    learnFetch(`/api/learn/children/${childId}/grades/${gradeId}/effective`, { method: "POST" }).then(r =>
+      json<Grade>(r, "GRADE_FAILED"),
+    ),
+  deleteGrade: (childId: string, gradeId: string) =>
+    learnFetch(`/api/learn/children/${childId}/grades/${gradeId}`, { method: "DELETE" }).then(r =>
+      r.ok ? undefined : json<never>(r, "GRADE_FAILED"),
+    ),
+
+  textbooks: (subject = "", grade = "") =>
+    learnFetch(`/api/learn/textbooks?subject=${encodeURIComponent(subject)}&grade=${encodeURIComponent(grade)}`)
+      .then(r => json<Textbook[]>(r, "TEXTBOOK_FAILED")),
+  textbook: (id: string) =>
+    learnFetch(`/api/learn/textbooks/${id}`).then(r => json<TextbookDetail>(r, "TEXTBOOK_FAILED")),
+
+  tasks: (childId?: string, page = 0, size = 20) => {
+    const params = new URLSearchParams({ page: String(page), size: String(size) });
+    if (childId) params.set("childId", childId);
+    return learnFetch(`/api/learn/tasks?${params.toString()}`).then(r =>
+      json<Page<TaskSummary>>(r, "TASKS_FAILED"),
+    );
+  },
+  createTask: (childId: string, gradeId: string | null, title: string) =>
+    learnFetch("/api/learn/tasks", jsonInit("POST", { childId, gradeId, title })).then(r =>
+      json<Task>(r, "TASK_FAILED"),
+    ),
+  task: (taskId: string) =>
+    learnFetch(`/api/learn/tasks/${taskId}`).then(r => json<Task>(r, "TASK_FAILED")),
+  deleteTask: (taskId: string) =>
+    learnFetch(`/api/learn/tasks/${taskId}`, { method: "DELETE" }).then(r =>
+      r.ok ? undefined : json<never>(r, "TASK_FAILED"),
+    ),
+  analyze: (taskId: string) =>
+    learnFetch(`/api/learn/tasks/${taskId}/analyze`, { method: "POST" }).then(r =>
+      json<Task>(r, "TASK_FAILED"),
+    ),
+
+  /** 图片必须带 Bearer，所以先取 blob 再转 objectURL。 */
+  imageBlob: async (taskId: string, imageId: string): Promise<Blob> => {
+    const response = await learnFetch(`/api/learn/tasks/${taskId}/images/${imageId}`);
+    if (!response.ok) throw new ApiRequestError("IMAGE_FAILED", `HTTP ${response.status}`);
+    return response.blob();
+  },
+
+  addAnnotation: (
+    taskId: string,
+    body: {
+      imageId: string;
+      x: number;
+      y: number;
+      w: number;
+      h: number;
+      label: string;
+      errorType: string;
+      chapterId: string | null;
+      knowledgePointId: string | null;
+    },
+  ) =>
+    learnFetch(`/api/learn/tasks/${taskId}/annotations`, jsonInit("POST", body)).then(r =>
+      json<Annotation>(r, "ANNOTATION_FAILED"),
+    ),
+  updateAnnotation: (
+    taskId: string,
+    annotationId: string,
+    body: {
+      imageId: string;
+      x: number;
+      y: number;
+      w: number;
+      h: number;
+      label: string;
+      errorType: string;
+      chapterId: string | null;
+      knowledgePointId: string | null;
+    },
+  ) =>
+    learnFetch(`/api/learn/tasks/${taskId}/annotations/${annotationId}`, jsonInit("PATCH", body)).then(r =>
+      json<Annotation>(r, "ANNOTATION_FAILED"),
+    ),
+  deleteAnnotation: (taskId: string, annotationId: string) =>
+    learnFetch(`/api/learn/tasks/${taskId}/annotations/${annotationId}`, { method: "DELETE" }).then(r =>
+      r.ok ? undefined : json<never>(r, "ANNOTATION_FAILED"),
+    ),
+
+  summary: (taskId: string) =>
+    learnFetch(`/api/learn/tasks/${taskId}/summary`).then(r => json<Summary>(r, "SUMMARY_FAILED")),
+  generateSummary: (taskId: string) =>
+    learnFetch(`/api/learn/tasks/${taskId}/summary`, { method: "POST" }).then(r =>
+      json<Summary>(r, "SUMMARY_FAILED"),
+    ),
+
+  stageReports: (childId?: string, page = 0, size = 20) => {
+    const params = new URLSearchParams({ page: String(page), size: String(size) });
+    if (childId) params.set("childId", childId);
+    return learnFetch(`/api/learn/stage-reports?${params.toString()}`).then(r =>
+      json<Page<StageReport>>(r, "REPORTS_FAILED"),
+    );
+  },
+  createStageReport: (body: { childId: string; from: string; to: string; taskIds: string[] }) =>
+    learnFetch("/api/learn/stage-reports", jsonInit("POST", body)).then(r =>
+      json<StageReport>(r, "REPORTS_FAILED"),
+    ),
+
+  /**
+   * 上传图片用 XHR 才能拿到进度（fetch 没有上传进度事件）。
+   * 失败时统一转成 ApiRequestError，调用方只处理一种错误类型。
+   */
+  uploadImage: (
+    taskId: string,
+    file: File,
+    onProgress: (percent: number) => void,
+    token: string,
+  ) =>
+    new Promise<TaskImage>((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", `/api/learn/tasks/${taskId}/images`);
+      xhr.setRequestHeader("Authorization", `Bearer ${token}`);
+      xhr.upload.onprogress = event => {
+        if (event.lengthComputable) onProgress(Math.round((event.loaded / event.total) * 100));
+      };
+      xhr.onload = () => {
+        if (xhr.status >= 200 && xhr.status < 300) {
+          resolve(JSON.parse(xhr.responseText) as TaskImage);
+        } else {
+          reject(new ApiRequestError("UPLOAD_FAILED", `上传失败（HTTP ${xhr.status}）`));
+        }
+      };
+      xhr.onerror = () => reject(new ApiRequestError("UPLOAD_FAILED", "网络错误，上传失败"));
+      const form = new FormData();
+      form.append("file", file);
+      xhr.send(form);
+    }),
+};
+
+export async function currentToken(): Promise<string> {
+  return accessToken();
+}
+
+export { ApiRequestError };

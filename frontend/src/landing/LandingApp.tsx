@@ -3,6 +3,7 @@ import { useI18n, type MessageKey } from "../shared/i18n";
 import { LanguageSwitcher } from "../shared/components/LanguageSwitcher";
 import { recordSiteVisit, type SiteVisitView } from "../shared/api/apiClient";
 import { buildAppLoginUrl, buildGuestLoginUrl, guestLoginAvailable } from "./appLink";
+import { learnEntryHref } from "../auth/runtimeConfig";
 import { ContactDialog } from "./ContactDialog";
 import { StackDetailDialog } from "./StackDetailDialog";
 import { stackDetailOf } from "./stackDetails";
@@ -37,6 +38,8 @@ export function LandingApp() {
   const loginUrl = buildAppLoginUrl(locale);
   const guestUrl = buildGuestLoginUrl(locale);
   const guestAvailable = guestLoginAvailable();
+  const learnHref = learnEntryHref();
+  const learnAvailable = learnHref !== "";
   const [activeStack, setActiveStack] = useState<string | null>(null);
   const [contactOpen, setContactOpen] = useState(false);
   const [visits, setVisits] = useState<SiteVisitView | null>(null);
@@ -79,6 +82,11 @@ export function LandingApp() {
           >
             {t("landing.contact.button")}
           </button>
+          {learnAvailable && (
+            <a className="landing-button landing-button-secondary" href={learnHref}>
+              学习中心
+            </a>
+          )}
           <a className="landing-button landing-button-primary" href={loginUrl}>
             {t("common.action.login")}
           </a>
@@ -105,6 +113,12 @@ export function LandingApp() {
             )}
           </div>
           <p className="landing-hint">{t("landing.hero.ctaHint")}</p>
+          {learnAvailable && (
+            <p className="landing-hint">
+              面向家长、老师与学生的「学习中心」已上线：拍照上传已批改的试卷，自动标注错题并按教材章节给出建议。
+              <a className="landing-inline-link" href={learnHref}>去看看 →</a>
+            </p>
+          )}
         </section>
 
         <section id="features" className="landing-section">

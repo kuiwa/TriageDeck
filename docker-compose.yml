@@ -248,6 +248,30 @@ services:
           -s minimumQuickLoginWaitSeconds=60 \
           -s quickLoginCheckMilliSeconds=1000 \
           -s maxDeltaTimeSeconds=43200
+        # 学习中心（ADR-0037）：开放自助注册，新用户默认获得 learner（仅 learn 读写）。
+        # realm-export.json 只在新库导入时生效，已存在的 realm 必须显式补齐。
+        $$kcadm update realms/"$$KEYCLOAK_INIT_REALM" \
+          -s registrationAllowed=true \
+          -s registrationEmailAsUsername=false \
+          -s loginWithEmailAllowed=true \
+          -s resetPasswordAllowed=true \
+          -s verifyEmail=false
+        learner=$( $$kcadm get roles -r "$$KEYCLOAK_INIT_REALM" --fields name --format csv --noquotes \
+          | grep -x learner || true )
+        if [ -z "$$learner" ]; then
+          $$kcadm create roles -r "$$KEYCLOAK_INIT_REALM" -s name=learner \
+            -s "description=学习中心注册用户（learn.read/write）" >/dev/null
+          echo "learner role created"
+        fi
+        # 把 learner 加进 realm 默认角色，注册用户开箱即用
+        if $$kcadm get roles -r "$$KEYCLOAK_INIT_REALM" -q search=default-roles --fields name --format csv --noquotes \
+             | grep -qx default-roles-triagedeck; then
+          $$kcadm add-roles -r "$$KEYCLOAK_INIT_REALM" \
+            --rname default-roles-triagedeck --rolename learner >/dev/null 2>&1 || true
+          echo "learner added to default-roles-triagedeck"
+        fi
+        echo "realm $$KEYCLOAK_INIT_REALM self-registration + learner role synced"
+
         echo "master realm brute-force protection enabled"
 
   redis:
@@ -304,6 +328,12 @@ services:
       # 控制台「返回首页」目标。默认留空：本地栈与 IP 直连都回落到同源 /landing/index.html，
       # 不会跳到线上；服务器由 compose.server.yml 注入根域。
       APP_HOME_URL: ${APP_HOME_URL:-}
+      # 学习中心（ADR-0037）：官网入口地址；留空则官网不显示入口
+      APP_LEARN_URL: ${APP_LEARN_URL:-}
+      AI_VISION_MODEL: ${AI_VISION_MODEL:-}
+      LEARN_UPLOAD_DIR: /var/lib/triagedeck/learn
+      # 入库的示例教材（自编）；置空可禁用
+      LEARN_CORPUS_RESOURCE: ${LEARN_CORPUS_RESOURCE:-classpath:learn/corpus/demo-textbooks.json}
     ports:
       - "127.0.0.1:8080:8080"
     volumes:
@@ -312,6 +342,8 @@ services:
       # 应用会用内置默认门限生成一份，因此缺自定义配置也不会启动失败。
       # 目录可写是为了让 PUT /api/weather/rules 的热更新能落盘（ADR-0019）。
       - ${WEATHER_RULES_HOST_DIR:-./.local/weather}:/etc/triagedeck/weather
+      # 学习中心上传的试卷图片：命名卷，容器重建不丢（ADR-0037 §5）
+      - learn-uploads:/var/lib/triagedeck/learn
     depends_on:
       postgres:
         condition: service_healthy
@@ -325,3 +357,4 @@ services:
 
 volumes:
   pgdata:
+  learn-uploads:

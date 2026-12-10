@@ -37,6 +37,11 @@ spring:
         jwt:
           issuer-uri: ${KEYCLOAK_ISSUER_URI:http://localhost:8081/realms/triagedeck}
           jwk-set-uri: ${KEYCLOAK_JWK_SET_URI:http://localhost:8081/realms/triagedeck/protocol/openid-connect/certs}
+  servlet:
+    multipart:
+      # 学习中心试卷图片：单文件 8MB、单请求 40MB（最多 9 张 + 表单开销）
+      max-file-size: 8MB
+      max-request-size: 40MB
   threads:
     virtual:
       enabled: true
@@ -92,12 +97,26 @@ app:
     base-url: ${AI_BASE_URL:}
     api-key: ${AI_API_KEY:}
     model: ${AI_MODEL:gpt-4o-mini}
+    # 学习中心的试卷错题识别需要多模态模型；留空时该功能降级为人工标注（ADR-0037 §3）
+    vision-model: ${AI_VISION_MODEL:}
     timeout: 60s
   security:
     test-endpoints: false
 
   casbin:
     policy-dir: ${CASBIN_POLICY_DIR:}
+  # 学习中心（learn.<域名>）：教材检索用 Postgres 自带 pg_trgm，不引入 pgvector（ADR-0037）
+  learn:
+    upload-dir: ${LEARN_UPLOAD_DIR:./learn-data}
+    max-image-bytes: ${LEARN_MAX_IMAGE_BYTES:8388608}
+    max-images-per-task: ${LEARN_MAX_IMAGES_PER_TASK:9}
+    max-textbook-bytes: ${LEARN_MAX_TEXTBOOK_BYTES:2097152}
+    max-chunk-chars: 2000
+    corpus-resource: ${LEARN_CORPUS_RESOURCE:classpath:learn/corpus/demo-textbooks.json}
+    recall-limit: ${LEARN_RECALL_LIMIT:8}
+    stale-analysis-after: 15m
+    # 官网「学习中心」按钮的目标；留空则官网不显示该入口
+    site-url: ${APP_LEARN_URL:}
   alert:
     ingress:
       mode: kafka

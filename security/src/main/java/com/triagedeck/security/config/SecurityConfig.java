@@ -46,6 +46,7 @@ public class SecurityConfig {
                         .requestMatchers("/api/site/visits").permitAll()
                         .requestMatchers("/api/whoami", "/api/_perm/check").authenticated()
                         .requestMatchers("/api/guestbook/**").authenticated()
+                        .requestMatchers("/api/learn/**").authenticated()
                         .requestMatchers("/api/alerts/**").authenticated()
                         .requestMatchers("/api/audit/**").authenticated()
                         .requestMatchers("/api/ai/**").authenticated()

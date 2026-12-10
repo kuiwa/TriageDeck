@@ -1,0 +1,332 @@
+package com.triagedeck.learn.repo;
+
+import java.math.BigDecimal;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.util.Collection;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+import com.triagedeck.learn.api.LearnAnnotationView;
+import com.triagedeck.learn.api.LearnImageView;
+import com.triagedeck.learn.api.LearnTaskSummaryView;
+
+import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.stereotype.Repository;
+
+@Repository
+public class LearnTaskRepository {
+
+    /** 任务行（含归属与状态），供服务层做所有权与状态机判断。 */
+    public record TaskRow(
+            UUID id,
+            String ownerSubject,
+            UUID childId,
+            UUID gradeId,
+            String title,
+            String status,
+            int progress,
+            int imageCount,
+            String errorMessage,
+            Instant createdAt,
+            Instant updatedAt) {
+    }
+
+    /** 图片行（含磁盘相对路径，不对外暴露）。 */
+    public record ImageRow(
+            UUID id,
+            UUID taskId,
+            int ordinal,
+            String fileName,
+            String contentType,
+            long byteSize,
+            String storagePath) {
+    }
+
+    private final NamedParameterJdbcTemplate jdbc;
+
+    public LearnTaskRepository(NamedParameterJdbcTemplate jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    public void insertTask(UUID id, String ownerSubject, UUID childId, UUID gradeId,
+                           String title, Instant now) {
+        jdbc.update(
+                "insert into learn_upload_task "
+                        + "(id, owner_subject, child_id, grade_id, title, status, progress, image_count, "
+                        + " error_message, created_at, updated_at) "
+                        + "values (:id, :owner, :childId, :gradeId, :title, 'PENDING', 0, 0, '', :now, :now)",
+                new MapSqlParameterSource()
+                        .addValue("id", id)
+                        .addValue("owner", ownerSubject)
+                        .addValue("childId", childId)
+                        .addValue("gradeId", gradeId)
+                        .addValue("title", title)
+                        .addValue("now", Timestamp.from(now)));
+    }
+
+    public Optional<TaskRow> findTask(UUID id, String ownerSubject) {
+        return jdbc.query(
+                "select * from learn_upload_task where id = :id and owner_subject = :owner",
+                new MapSqlParameterSource().addValue("id", id).addValue("owner", ownerSubject),
+                (rs, rowNum) -> taskRow(rs)).stream().findFirst();
+    }
+
+    public List<TaskRow> findTasks(Collection<UUID> ids, String ownerSubject) {
+        if (ids == null || ids.isEmpty()) {
+            return List.of();
+        }
+        return jdbc.query(
+                "select * from learn_upload_task where owner_subject = :owner and id in (:ids) "
+                        + "order by created_at desc",
+                new MapSqlParameterSource().addValue("owner", ownerSubject).addValue("ids", ids),
+                (rs, rowNum) -> taskRow(rs));
+    }
+
+    public List<TaskRow> findTasksCreatedBetween(String ownerSubject, UUID childId,
+                                                 Instant fromInclusive, Instant toExclusive) {
+        return jdbc.query(
+                "select * from learn_upload_task "
+                        + "where owner_subject = :owner and child_id = :childId "
+                        + "  and created_at >= :from and created_at < :to "
+                        + "order by created_at desc",
+                new MapSqlParameterSource()
+                        .addValue("owner", ownerSubject)
+                        .addValue("childId", childId)
+                        .addValue("from", Timestamp.from(fromInclusive))
+                        .addValue("to", Timestamp.from(toExclusive)),
+                (rs, rowNum) -> taskRow(rs));
+    }
+
+    public void updateState(UUID id, String status, int progress, String errorMessage, Instant now) {
+        jdbc.update(
+                "update learn_upload_task set status = :status, progress = :progress, "
+                        + "error_message = :error, updated_at = :now where id = :id",
+                new MapSqlParameterSource()
+                        .addValue("id", id)
+                        .addValue("status", status)
+                        .addValue("progress", progress)
+                        .addValue("error", errorMessage == null ? "" : truncate(errorMessage, 500))
+                        .addValue("now", Timestamp.from(now)));
+    }
+
+    public void incrementImageCount(UUID id, int delta, Instant now) {
+        jdbc.update(
+                "update learn_upload_task set image_count = greatest(0, image_count + :delta), "
+                        + "updated_at = :now where id = :id",
+                new MapSqlParameterSource()
+                        .addValue("id", id)
+                        .addValue("delta", delta)
+                        .addValue("now", Timestamp.from(now)));
+    }
+
+    /** 服务重启后把卡在 ANALYZING 的任务标为 FAILED，避免前端无限轮询。 */
+    public int failStaleAnalyzing(Instant cutoff) {
+        return jdbc.update(
+                "update learn_upload_task set status = 'FAILED', progress = 0, "
+                        + "error_message = 'analysis interrupted by restart', updated_at = now() "
+                        + "where status = 'ANALYZING' and updated_at < :cutoff",
+                new MapSqlParameterSource("cutoff", Timestamp.from(cutoff)));
+    }
+
+    public boolean deleteTask(UUID id, String ownerSubject) {
+        return jdbc.update(
+                "delete from learn_upload_task where id = :id and owner_subject = :owner",
+                new MapSqlParameterSource().addValue("id", id).addValue("owner", ownerSubject)) > 0;
+    }
+
+    public List<LearnTaskSummaryView> findPage(String ownerSubject, UUID childId,
+                                               int limit, int offset) {
+        return jdbc.query(
+                "select t.id, t.child_id, t.title, t.status, t.progress, t.image_count, t.created_at, "
+                        + "  (select count(*) from learn_annotation a where a.task_id = t.id) as annotations, "
+                        + "  exists(select 1 from learn_summary s where s.task_id = t.id) as has_summary "
+                        + "from learn_upload_task t "
+                        + "where t.owner_subject = :owner "
+                        + "  and (:childId is null or t.child_id = :childId) "
+                        + "order by t.created_at desc, t.id desc limit :limit offset :offset",
+                new MapSqlParameterSource()
+                        .addValue("owner", ownerSubject)
+                        .addValue("childId", childId)
+                        .addValue("limit", limit)
+                        .addValue("offset", offset),
+                (rs, rowNum) -> new LearnTaskSummaryView(
+                        rs.getObject("id", UUID.class),
+                        rs.getObject("child_id", UUID.class),
+                        rs.getString("title"),
+                        rs.getString("status"),
+                        rs.getInt("progress"),
+                        rs.getInt("image_count"),
+                        rs.getInt("annotations"),
+                        rs.getBoolean("has_summary"),
+                        rs.getTimestamp("created_at").toInstant()));
+    }
+
+    public long countPage(String ownerSubject, UUID childId) {
+        Long total = jdbc.queryForObject(
+                "select count(*) from learn_upload_task t where t.owner_subject = :owner "
+                        + "and (:childId is null or t.child_id = :childId)",
+                new MapSqlParameterSource().addValue("owner", ownerSubject).addValue("childId", childId),
+                Long.class);
+        return total == null ? 0L : total;
+    }
+
+    public void insertImage(UUID id, UUID taskId, int ordinal, String fileName,
+                            String contentType, long byteSize, String storagePath, Instant now) {
+        jdbc.update(
+                "insert into learn_task_image "
+                        + "(id, task_id, ordinal, file_name, content_type, byte_size, storage_path, created_at) "
+                        + "values (:id, :taskId, :ordinal, :fileName, :contentType, :byteSize, :storagePath, :now)",
+                new MapSqlParameterSource()
+                        .addValue("id", id)
+                        .addValue("taskId", taskId)
+                        .addValue("ordinal", ordinal)
+                        .addValue("fileName", fileName)
+                        .addValue("contentType", contentType)
+                        .addValue("byteSize", byteSize)
+                        .addValue("storagePath", storagePath)
+                        .addValue("now", Timestamp.from(now)));
+    }
+
+    public List<ImageRow> findImages(UUID taskId) {
+        return jdbc.query(
+                "select id, task_id, ordinal, file_name, content_type, byte_size, storage_path "
+                        + "from learn_task_image where task_id = :taskId order by ordinal",
+                new MapSqlParameterSource("taskId", taskId),
+                (rs, rowNum) -> imageRow(rs));
+    }
+
+    public Optional<ImageRow> findImage(UUID taskId, UUID imageId) {
+        return jdbc.query(
+                "select id, task_id, ordinal, file_name, content_type, byte_size, storage_path "
+                        + "from learn_task_image where task_id = :taskId and id = :imageId",
+                new MapSqlParameterSource().addValue("taskId", taskId).addValue("imageId", imageId),
+                (rs, rowNum) -> imageRow(rs)).stream().findFirst();
+    }
+
+    public boolean deleteImage(UUID taskId, UUID imageId) {
+        return jdbc.update(
+                "delete from learn_task_image where task_id = :taskId and id = :imageId",
+                new MapSqlParameterSource().addValue("taskId", taskId).addValue("imageId", imageId)) > 0;
+    }
+
+    public void insertAnnotation(UUID id, UUID taskId, UUID imageId, double x, double y,
+                                 double w, double h, String label, String errorType,
+                                 UUID chapterId, UUID knowledgePointId, double confidence,
+                                 String source, Instant now) {
+        jdbc.update(
+                "insert into learn_annotation "
+                        + "(id, task_id, image_id, x, y, w, h, label, error_type, chapter_id, "
+                        + " knowledge_point_id, confidence, source, created_at, updated_at) "
+                        + "values (:id, :taskId, :imageId, :x, :y, :w, :h, :label, :errorType, :chapterId, "
+                        + " :knowledgePointId, :confidence, :source, :now, :now)",
+                new MapSqlParameterSource()
+                        .addValue("id", id)
+                        .addValue("taskId", taskId)
+                        .addValue("imageId", imageId)
+                        .addValue("x", BigDecimal.valueOf(x))
+                        .addValue("y", BigDecimal.valueOf(y))
+                        .addValue("w", BigDecimal.valueOf(w))
+                        .addValue("h", BigDecimal.valueOf(h))
+                        .addValue("label", label)
+                        .addValue("errorType", errorType == null ? "" : errorType)
+                        .addValue("chapterId", chapterId)
+                        .addValue("knowledgePointId", knowledgePointId)
+                        .addValue("confidence", BigDecimal.valueOf(confidence))
+                        .addValue("source", source)
+                        .addValue("now", Timestamp.from(now)));
+    }
+
+    public boolean updateAnnotation(UUID taskId, UUID annotationId, double x, double y,
+                                    double w, double h, String label, String errorType,
+                                    UUID chapterId, UUID knowledgePointId, Instant now) {
+        return jdbc.update(
+                "update learn_annotation set x = :x, y = :y, w = :w, h = :h, label = :label, "
+                        + "error_type = :errorType, chapter_id = :chapterId, "
+                        + "knowledge_point_id = :knowledgePointId, source = 'MANUAL', updated_at = :now "
+                        + "where task_id = :taskId and id = :id",
+                new MapSqlParameterSource()
+                        .addValue("taskId", taskId)
+                        .addValue("id", annotationId)
+                        .addValue("x", BigDecimal.valueOf(x))
+                        .addValue("y", BigDecimal.valueOf(y))
+                        .addValue("w", BigDecimal.valueOf(w))
+                        .addValue("h", BigDecimal.valueOf(h))
+                        .addValue("label", label)
+                        .addValue("errorType", errorType == null ? "" : errorType)
+                        .addValue("chapterId", chapterId)
+                        .addValue("knowledgePointId", knowledgePointId)
+                        .addValue("now", Timestamp.from(now))) > 0;
+    }
+
+    public boolean deleteAnnotation(UUID taskId, UUID annotationId) {
+        return jdbc.update(
+                "delete from learn_annotation where task_id = :taskId and id = :id",
+                new MapSqlParameterSource().addValue("taskId", taskId).addValue("id", annotationId)) > 0;
+    }
+
+    public List<LearnAnnotationView> findAnnotations(UUID taskId) {
+        return jdbc.query(
+                "select a.id, a.image_id, a.x, a.y, a.w, a.h, a.label, a.error_type, "
+                        + "  a.chapter_id, c.path as chapter_path, a.knowledge_point_id, k.name as kp_name, "
+                        + "  a.confidence, a.source "
+                        + "from learn_annotation a "
+                        + "left join learn_textbook_chapter c on c.id = a.chapter_id "
+                        + "left join learn_knowledge_point k on k.id = a.knowledge_point_id "
+                        + "where a.task_id = :taskId order by a.created_at, a.id",
+                new MapSqlParameterSource("taskId", taskId),
+                (rs, rowNum) -> annotationView(rs));
+    }
+
+    private static TaskRow taskRow(ResultSet rs) throws SQLException {
+        return new TaskRow(
+                rs.getObject("id", UUID.class),
+                rs.getString("owner_subject"),
+                rs.getObject("child_id", UUID.class),
+                rs.getObject("grade_id", UUID.class),
+                rs.getString("title"),
+                rs.getString("status"),
+                rs.getInt("progress"),
+                rs.getInt("image_count"),
+                rs.getString("error_message"),
+                rs.getTimestamp("created_at").toInstant(),
+                rs.getTimestamp("updated_at").toInstant());
+    }
+
+    private static ImageRow imageRow(ResultSet rs) throws SQLException {
+        return new ImageRow(
+                rs.getObject("id", UUID.class),
+                rs.getObject("task_id", UUID.class),
+                rs.getInt("ordinal"),
+                rs.getString("file_name"),
+                rs.getString("content_type"),
+                rs.getLong("byte_size"),
+                rs.getString("storage_path"));
+    }
+
+    private static LearnAnnotationView annotationView(ResultSet rs) throws SQLException {
+        return new LearnAnnotationView(
+                rs.getObject("id", UUID.class),
+                rs.getObject("image_id", UUID.class),
+                rs.getBigDecimal("x").doubleValue(),
+                rs.getBigDecimal("y").doubleValue(),
+                rs.getBigDecimal("w").doubleValue(),
+                rs.getBigDecimal("h").doubleValue(),
+                rs.getString("label"),
+                rs.getString("error_type"),
+                rs.getObject("chapter_id", UUID.class),
+                rs.getString("chapter_path"),
+                rs.getObject("knowledge_point_id", UUID.class),
+                rs.getString("kp_name"),
+                rs.getBigDecimal("confidence").doubleValue(),
+                rs.getString("source"));
+    }
+
+    static String truncate(String value, int max) {
+        return value.length() <= max ? value : value.substring(0, max);
+    }
+}

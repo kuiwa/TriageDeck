@@ -1,0 +1,290 @@
+package com.triagedeck.learn.repo;
+
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+import com.triagedeck.learn.api.LearnChapterView;
+import com.triagedeck.learn.api.LearnKnowledgePointView;
+import com.triagedeck.learn.api.LearnRetrievalCandidate;
+import com.triagedeck.learn.api.LearnTextbookDetailView;
+import com.triagedeck.learn.api.LearnTextbookView;
+
+import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.stereotype.Repository;
+
+/**
+ * 教材目录 + 切片（RAG）。
+ *
+ * <p>召回使用 {@code pg_trgm} 的 {@code similarity()} 加关键词命中加权：官方 postgres 镜像
+ * 自带该扩展，不引入 pgvector、也不新增依赖（ADR-0037 §2）。</p>
+ */
+@Repository
+public class LearnTextbookRepository {
+
+    private final NamedParameterJdbcTemplate jdbc;
+
+    public LearnTextbookRepository(NamedParameterJdbcTemplate jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    public void insertTextbook(UUID id, String subject, String grade, String publisher,
+                               String edition, String title, String source,
+                               String createdBy, Instant now) {
+        jdbc.update(
+                "insert into learn_textbook "
+                        + "(id, subject, grade, publisher, edition, title, source, created_by, created_at) "
+                        + "values (:id, :subject, :grade, :publisher, :edition, :title, :source, :createdBy, :now)",
+                new MapSqlParameterSource()
+                        .addValue("id", id)
+                        .addValue("subject", subject)
+                        .addValue("grade", grade)
+                        .addValue("publisher", publisher)
+                        .addValue("edition", edition)
+                        .addValue("title", title)
+                        .addValue("source", source)
+                        .addValue("createdBy", createdBy)
+                        .addValue("now", Timestamp.from(now)));
+    }
+
+    public Optional<UUID> findIdByKey(String subject, String grade, String publisher, String edition) {
+        List<UUID> ids = jdbc.query(
+                "select id from learn_textbook "
+                        + "where subject = :subject and grade = :grade "
+                        + "and publisher = :publisher and edition = :edition",
+                new MapSqlParameterSource()
+                        .addValue("subject", subject)
+                        .addValue("grade", grade)
+                        .addValue("publisher", publisher)
+                        .addValue("edition", edition),
+                (rs, rowNum) -> rs.getObject(1, UUID.class));
+        return ids.stream().findFirst();
+    }
+
+    public boolean deleteTextbook(UUID id) {
+        return jdbc.update("delete from learn_textbook where id = :id",
+                new MapSqlParameterSource("id", id)) > 0;
+    }
+
+    public List<LearnTextbookView> findTextbooks(String subject, String grade) {
+        return jdbc.query(
+                "select t.id, t.subject, t.grade, t.publisher, t.edition, t.title, t.source, "
+                        + "  (select count(*) from learn_textbook_chapter c where c.textbook_id = t.id) as chapters, "
+                        + "  (select count(*) from learn_knowledge_point k "
+                        + "     join learn_textbook_chapter c2 on c2.id = k.chapter_id "
+                        + "    where c2.textbook_id = t.id) as points, "
+                        + "  (select count(*) from learn_textbook_chunk ch where ch.textbook_id = t.id) as chunks "
+                        + "from learn_textbook t "
+                        + "where (:subject = '' or t.subject = :subject) "
+                        + "  and (:grade = '' or t.grade = :grade) "
+                        + "order by t.subject, t.grade, t.title",
+                new MapSqlParameterSource()
+                        .addValue("subject", subject == null ? "" : subject)
+                        .addValue("grade", grade == null ? "" : grade),
+                (rs, rowNum) -> new LearnTextbookView(
+                        rs.getObject("id", UUID.class),
+                        rs.getString("subject"),
+                        rs.getString("grade"),
+                        rs.getString("publisher"),
+                        rs.getString("edition"),
+                        rs.getString("title"),
+                        rs.getString("source"),
+                        rs.getInt("chapters"),
+                        rs.getInt("points"),
+                        rs.getInt("chunks")));
+    }
+
+    public Optional<LearnTextbookDetailView> findTextbook(UUID id) {
+        List<LearnTextbookDetailView> rows = jdbc.query(
+                "select id, subject, grade, publisher, edition, title, source "
+                        + "from learn_textbook where id = :id",
+                new MapSqlParameterSource("id", id),
+                (rs, rowNum) -> new LearnTextbookDetailView(
+                        rs.getObject("id", UUID.class),
+                        rs.getString("subject"),
+                        rs.getString("grade"),
+                        rs.getString("publisher"),
+                        rs.getString("edition"),
+                        rs.getString("title"),
+                        rs.getString("source"),
+                        List.of()));
+        return rows.stream().findFirst().map(t -> new LearnTextbookDetailView(
+                t.id(), t.subject(), t.grade(), t.publisher(), t.edition(), t.title(), t.source(),
+                chapters(id)));
+    }
+
+    public void insertChapter(UUID id, UUID textbookId, UUID parentId, int ordinal,
+                              String title, String path, Instant now) {
+        jdbc.update(
+                "insert into learn_textbook_chapter "
+                        + "(id, textbook_id, parent_id, ordinal, title, path, created_at) "
+                        + "values (:id, :textbookId, :parentId, :ordinal, :title, :path, :now)",
+                new MapSqlParameterSource()
+                        .addValue("id", id)
+                        .addValue("textbookId", textbookId)
+                        .addValue("parentId", parentId)
+                        .addValue("ordinal", ordinal)
+                        .addValue("title", title)
+                        .addValue("path", path)
+                        .addValue("now", Timestamp.from(now)));
+    }
+
+    public void insertKnowledgePoint(UUID id, UUID chapterId, String code, String name, String description) {
+        jdbc.update(
+                "insert into learn_knowledge_point (id, chapter_id, code, name, description) "
+                        + "values (:id, :chapterId, :code, :name, :description)",
+                new MapSqlParameterSource()
+                        .addValue("id", id)
+                        .addValue("chapterId", chapterId)
+                        .addValue("code", code)
+                        .addValue("name", name)
+                        .addValue("description", description == null ? "" : description));
+    }
+
+    public void insertChunk(UUID id, UUID textbookId, UUID chapterId, UUID knowledgePointId,
+                            int ordinal, String content, int charCount) {
+        jdbc.update(
+                "insert into learn_textbook_chunk "
+                        + "(id, textbook_id, chapter_id, knowledge_point_id, ordinal, content, char_count) "
+                        + "values (:id, :textbookId, :chapterId, :knowledgePointId, :ordinal, :content, :charCount)",
+                new MapSqlParameterSource()
+                        .addValue("id", id)
+                        .addValue("textbookId", textbookId)
+                        .addValue("chapterId", chapterId)
+                        .addValue("knowledgePointId", knowledgePointId)
+                        .addValue("ordinal", ordinal)
+                        .addValue("content", content)
+                        .addValue("charCount", charCount));
+    }
+
+    /** 章节 + 知识点（两级树，按 textbook 的 ordinal 展开，前端自行按 parentId 组装）。 */
+    public List<LearnChapterView> chapters(UUID textbookId) {
+        List<LearnChapterView> flat = jdbc.query(
+                "select id, parent_id, ordinal, title, path from learn_textbook_chapter "
+                        + "where textbook_id = :textbookId order by ordinal, id",
+                new MapSqlParameterSource("textbookId", textbookId),
+                (rs, rowNum) -> new LearnChapterView(
+                        rs.getObject("id", UUID.class),
+                        rs.getObject("parent_id", UUID.class),
+                        rs.getInt("ordinal"),
+                        rs.getString("title"),
+                        rs.getString("path"),
+                        List.of()));
+        if (flat.isEmpty()) {
+            return flat;
+        }
+        List<UUID> ids = flat.stream().map(LearnChapterView::id).toList();
+        List<UUID> pointChapterIds = new java.util.ArrayList<>();
+        List<LearnKnowledgePointView> points = new java.util.ArrayList<>();
+        jdbc.query(
+                "select id, chapter_id, code, name, description from learn_knowledge_point "
+                        + "where chapter_id in (:ids) order by code",
+                new MapSqlParameterSource("ids", ids),
+                rs -> {
+                    pointChapterIds.add(rs.getObject("chapter_id", UUID.class));
+                    points.add(new LearnKnowledgePointView(
+                            rs.getObject("id", UUID.class),
+                            rs.getString("code"),
+                            rs.getString("name"),
+                            rs.getString("description")));
+                });
+        List<LearnChapterView> result = new java.util.ArrayList<>(flat.size());
+        for (LearnChapterView chapter : flat) {
+            List<LearnKnowledgePointView> own = new java.util.ArrayList<>();
+            for (int i = 0; i < points.size(); i++) {
+                if (pointChapterIds.get(i).equals(chapter.id())) {
+                    own.add(points.get(i));
+                }
+            }
+            result.add(new LearnChapterView(chapter.id(), chapter.parentId(), chapter.ordinal(),
+                    chapter.title(), chapter.path(), own));
+        }
+        return result;
+    }
+
+    /** 章节路径 -> 知识点名称，供标注展示。 */
+    public Optional<String> chapterPath(UUID chapterId) {
+        List<String> paths = jdbc.query(
+                "select path from learn_textbook_chapter where id = :id",
+                new MapSqlParameterSource("id", chapterId),
+                (rs, rowNum) -> rs.getString(1));
+        return paths.stream().findFirst();
+    }
+
+    public Optional<UUID> chapterIdOfKnowledgePoint(UUID knowledgePointId) {
+        List<UUID> ids = jdbc.query(
+                "select chapter_id from learn_knowledge_point where id = :id",
+                new MapSqlParameterSource("id", knowledgePointId),
+                (rs, rowNum) -> rs.getObject(1, UUID.class));
+        return ids.stream().findFirst();
+    }
+
+    public boolean chapterExists(UUID chapterId) {
+        Integer count = jdbc.queryForObject(
+                "select count(*) from learn_textbook_chapter where id = :id",
+                new MapSqlParameterSource("id", chapterId),
+                Integer.class);
+        return count != null && count > 0;
+    }
+
+    public Optional<String> knowledgePointName(UUID knowledgePointId) {
+        List<String> names = jdbc.query(
+                "select name from learn_knowledge_point where id = :id",
+                new MapSqlParameterSource("id", knowledgePointId),
+                (rs, rowNum) -> rs.getString(1));
+        return names.stream().findFirst();
+    }
+
+    /**
+     * pg_trgm 召回：相似度 + 关键词命中加权。
+     * 学科/年级为空时不限制，用于「教材覆盖不到时仍给候选」。
+     */
+    public List<LearnRetrievalCandidate> recall(String query, String subject, String grade, int limit) {
+        String q = query == null ? "" : query.strip();
+        if (q.isEmpty()) {
+            return List.of();
+        }
+        // 关键词取查询里最长的若干连续片段没有意义；直接把整段作为 LIKE 模式与 trigram 输入。
+        String like = "%" + q.replace("\\", "\\\\").replace("%", "\\%") + "%";
+        return jdbc.query(
+                "select ch.chapter_id, c.path, ch.knowledge_point_id, k.name, ch.content, "
+                        + "  similarity(ch.content, :q) + case when ch.content ilike :like then 0.35 else 0 end as score "
+                        + "from learn_textbook_chunk ch "
+                        + "join learn_textbook t on t.id = ch.textbook_id "
+                        + "join learn_textbook_chapter c on c.id = ch.chapter_id "
+                        + "left join learn_knowledge_point k on k.id = ch.knowledge_point_id "
+                        + "where (:subject = '' or t.subject = :subject) "
+                        + "  and (:grade = '' or t.grade = :grade) "
+                        + "order by score desc, c.path "
+                        + "limit :limit",
+                new MapSqlParameterSource()
+                        .addValue("q", q)
+                        .addValue("like", like)
+                        .addValue("subject", subject == null ? "" : subject)
+                        .addValue("grade", grade == null ? "" : grade)
+                        .addValue("limit", limit),
+                (rs, rowNum) -> new LearnRetrievalCandidate(
+                        rs.getObject("chapter_id", UUID.class),
+                        rs.getString("path"),
+                        rs.getObject("knowledge_point_id", UUID.class),
+                        rs.getString("name"),
+                        rs.getString("content"),
+                        rs.getDouble("score")));
+    }
+
+    public int countChunks(String subject, String grade) {
+        Integer count = jdbc.queryForObject(
+                "select count(*) from learn_textbook_chunk ch "
+                        + "join learn_textbook t on t.id = ch.textbook_id "
+                        + "where (:subject = '' or t.subject = :subject) "
+                        + "  and (:grade = '' or t.grade = :grade)",
+                new MapSqlParameterSource()
+                        .addValue("subject", subject == null ? "" : subject)
+                        .addValue("grade", grade == null ? "" : grade),
+                Integer.class);
+        return count == null ? 0 : count;
+    }
+}

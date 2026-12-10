@@ -27,3 +27,9 @@ p, admin, guestbook, read
 p, admin, guestbook, write
 p, operator, guestbook, write
 p, viewer, guestbook, write
+
+p, admin, learn, read
+p, admin, learn, write
+p, admin, learn, curate
+p, learner, learn, read
+p, learner, learn, write
