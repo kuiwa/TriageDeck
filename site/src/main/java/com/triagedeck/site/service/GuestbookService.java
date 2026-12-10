@@ -32,7 +32,7 @@ public class GuestbookService {
     public GuestbookMessageView post(CurrentActor actor, String content) {
         String normalized = content == null ? "" : content.strip();
         if (normalized.isEmpty() || normalized.length() > MAX_CONTENT_LENGTH) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "guestbook.content.invalid");
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         }
         if (!rateLimiter.tryAcquire(actor.subject())) {
             throw new GuestbookRateLimitedException();
@@ -46,7 +46,7 @@ public class GuestbookService {
     @Transactional(readOnly = true)
     public GuestbookMessagePage list(int page, int size) {
         if (page < 0 || size < 1) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "guestbook.pagination.invalid");
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         }
         int effectiveSize = Math.min(size, MAX_PAGE_SIZE);
         long total = repository.count();
