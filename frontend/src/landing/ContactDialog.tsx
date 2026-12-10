@@ -1,6 +1,6 @@
 import { useI18n } from "../shared/i18n";
 import { Modal } from "../shared/components/Modal";
-import qrCode from "./assets/wechat-qr.svg";
+import qrCode from "./assets/wechat-qr.jpeg";
 
 interface ContactDialogProps {
   onClose: () => void;
