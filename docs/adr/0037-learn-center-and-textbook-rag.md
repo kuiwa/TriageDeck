@@ -153,5 +153,8 @@
 
 ## 提交记录
 
-- commit-id：（待回填）
-- 提交信息：（待回填）
+- commit-id：`c6c207a`（后端）、`4b10852`（前端）、`b3f44da`（部署）
+- 提交信息：
+  - `learn: 学习中心后端（档案/教材 RAG/任务/标注/总结/阶段汇总）`
+  - `learn(frontend): 学习中心 SPA 与官网入口`
+  - `learn(deploy): Keycloak 自助注册、learn 子域 nginx 与上传卷`
