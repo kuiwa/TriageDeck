@@ -44,6 +44,8 @@ services:
       MANAGEMENT_ENDPOINT_HEALTH_SHOW_DETAILS: never
       # 服务器上官网在根域，控制台顶栏「返回首页」必须跨源跳转；本地栈留空走同源。
       APP_HOME_URL: ${APP_HOME_URL:-https://kevivian.com}
+      # 官网「学习中心」入口目标（ADR-0037）；留空则官网不显示入口。
+      APP_LEARN_URL: ${APP_LEARN_URL:-https://learn.kevivian.com}
 
   keycloak:
     restart: unless-stopped

@@ -2,12 +2,21 @@
   "realm": "triagedeck",
   "enabled": true,
   "internationalizationEnabled": true,
-  "supportedLocales": ["en", "zh-CN"],
+  "supportedLocales": [
+    "en",
+    "zh-CN"
+  ],
   "defaultLocale": "zh-CN",
   "sslRequired": "external",
   "eventsEnabled": true,
-  "eventsListeners": ["jboss-logging"],
-  "enabledEventTypes": ["LOGIN", "LOGOUT", "LOGIN_ERROR"],
+  "eventsListeners": [
+    "jboss-logging"
+  ],
+  "enabledEventTypes": [
+    "LOGIN",
+    "LOGOUT",
+    "LOGIN_ERROR"
+  ],
   "clients": [
     {
       "clientId": "triagedeck-spa",
@@ -94,11 +103,23 @@
       "firstName": "Test",
       "lastName": "Admin",
       "emailVerified": true,
-      "credentials": [{ "type": "password", "value": "${KC_DEMO_ADMIN_PASSWORD}", "temporary": false }],
-      "realmRoles": ["admin"],
-      "clientRoles": { "account": ["view-profile", "manage-account"] }
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${KC_DEMO_ADMIN_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "admin"
+      ],
+      "clientRoles": {
+        "account": [
+          "view-profile",
+          "manage-account"
+        ]
+      }
     },
-
     {
       "username": "operator",
       "enabled": true,
@@ -106,9 +127,22 @@
       "firstName": "Test",
       "lastName": "Operator",
       "emailVerified": true,
-      "credentials": [{ "type": "password", "value": "${KC_DEMO_OPERATOR_PASSWORD}", "temporary": false }],
-      "realmRoles": ["operator"],
-      "clientRoles": { "account": ["view-profile", "manage-account"] }
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${KC_DEMO_OPERATOR_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "operator"
+      ],
+      "clientRoles": {
+        "account": [
+          "view-profile",
+          "manage-account"
+        ]
+      }
     },
     {
       "username": "viewer",
@@ -117,9 +151,22 @@
       "firstName": "Test",
       "lastName": "Viewer",
       "emailVerified": true,
-      "credentials": [{ "type": "password", "value": "${KC_DEMO_VIEWER_PASSWORD}", "temporary": false }],
-      "realmRoles": ["viewer"],
-      "clientRoles": { "account": ["view-profile", "manage-account"] }
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${KC_DEMO_VIEWER_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "viewer"
+      ],
+      "clientRoles": {
+        "account": [
+          "view-profile",
+          "manage-account"
+        ]
+      }
     },
     {
       "username": "guest",
@@ -128,30 +175,65 @@
       "firstName": "Guest",
       "lastName": "Demo",
       "emailVerified": true,
-      "credentials": [{ "type": "password", "value": "${KC_DEMO_GUEST_PASSWORD}", "temporary": false }],
-      "realmRoles": ["viewer"]
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${KC_DEMO_GUEST_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "viewer"
+      ]
     },
     {
       "username": "service-account-ingest-service",
       "enabled": true,
       "serviceAccountClientId": "ingest-service",
-      "realmRoles": ["service"]
+      "realmRoles": [
+        "service"
+      ]
     },
     {
       "username": "service-account-triagedeck-audit-collector",
       "enabled": true,
       "serviceAccountClientId": "triagedeck-audit-collector",
       "clientRoles": {
-        "realm-management": ["view-events", "view-realm"]
+        "realm-management": [
+          "view-events",
+          "view-realm"
+        ]
       }
     }
   ],
   "roles": {
     "realm": [
-      { "name": "admin", "composite": false },
-      { "name": "operator", "composite": false },
-      { "name": "viewer", "composite": false },
-      { "name": "service", "composite": false }
+      {
+        "name": "admin",
+        "composite": false
+      },
+      {
+        "name": "operator",
+        "composite": false
+      },
+      {
+        "name": "viewer",
+        "composite": false
+      },
+      {
+        "name": "service",
+        "composite": false
+      },
+      {
+        "name": "learner",
+        "description": "学习中心注册用户（learn.read/write）",
+        "composite": false
+      }
     ]
-  }
+  },
+  "registrationAllowed": true,
+  "registrationEmailAsUsername": false,
+  "loginWithEmailAllowed": true,
+  "resetPasswordAllowed": true,
+  "verifyEmail": false
 }
