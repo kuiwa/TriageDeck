@@ -1,6 +1,6 @@
 # ADR-0036 官网 Contact me 按钮与微信二维码弹层
 
-- 状态：已实施（仓库侧；二维码先用占位图）
+- 状态：已实施（仓库侧；真实二维码已入库，见 §评审结论）
 - 日期：2026-12-10
 - 影响：官网首页（`frontend/src/landing/**`）；共享 `Modal` 组件；`landing.css`；i18n
 - 依赖：ADR-0024（域名为主入口）、ADR-0033（根域静态资源白名单）
@@ -8,7 +8,7 @@
 ## 评审结论（2026-12-10）
 
 - 位置：**官网头部 + 页脚**，控制台本期不加。
-- 二维码：**先用占位图**落地并保留替换说明，拿到真实图片后直接替换文件。
+- 二维码：先占位落地，随后由仓库主人替换为真实图片 `frontend/src/landing/assets/wechat-qr.jpeg`。
 
 ## 背景
 
@@ -47,12 +47,11 @@
 
 ### 3. 二维码资源
 
-- 路径：`frontend/src/landing/assets/wechat-qr.svg`（占位）→ 实施时替换为真实二维码图片
-  `wechat-qr.png`（建议正方形 ≥ 430×430，微信个人码标准尺寸附近即可）。
-- 通过 `import qr from "./assets/wechat-qr.png"` 交给 Vite 处理，输出带哈希的 `/assets/*`，
+- 路径：`frontend/src/landing/assets/wechat-qr.jpeg`（约 430×430，微信个人码尺寸附近）。
+- 通过 `import qr from "./assets/wechat-qr.jpeg"` 交给 Vite 处理，输出带哈希的 `/assets/*`，
   两个域名都能直接加载，不需要新增 nginx location。
 - 图片 `alt` 文案走 i18n；弹层内提供一句说明（如「扫码添加微信，备注 TriageDeck」）。
-- **需要人工提供真实二维码**：仓库里只放占位图，避免误把示例图当真实联系方式发布。
+- 图片是公开的联系方式，替换时直接覆盖同名文件即可；不要在图中夹带临时/含参二维码。
   图片本身是公网可见的公开信息，不包含密钥或令牌；不要把含敏感参数的临时二维码放进来。
 - 不把二维码做成运行期配置（`runtime-config.js`）：它几乎不变，没必要为此扩大配置面；
   若后续需要不发版换图，再单独评估。
@@ -71,7 +70,7 @@
 | `frontend/src/shared/components/Modal.tsx` | 新增共享弹层（行为从 `StackDetailDialog` 抽取） |
 | `frontend/src/landing/StackDetailDialog.tsx` | 改用 `Modal`，删除重复的 effect |
 | `frontend/src/landing/ContactDialog.tsx` | 新增微信二维码弹层 |
-| `frontend/src/landing/assets/wechat-qr.png` | 真实二维码（人工提供；未提供前用占位图） |
+| `frontend/src/landing/assets/wechat-qr.jpeg` | 真实二维码（仓库主人提供） |
 | `frontend/src/landing/LandingApp.tsx` | 头部/页脚按钮与弹层状态 |
 | `frontend/src/landing/landing.css` | 按钮、弹层与响应式样式 |
 | `frontend/src/shared/i18n/messages/{zh,en}/landing.ts` | 按钮、标题、说明、图片 alt 文案 |
@@ -102,7 +101,7 @@
 ## 后果
 
 - 正面：官网多一个明确的联系入口；两个弹层共享同一套可访问性行为；无后端与部署改动。
-- 负面：换二维码需要重新构建/部署；需要人工提供真实图片；抽取 `Modal` 会触碰既有弹层（有回归风险，
+- 负面：换二维码需要重新构建/部署；抽取 `Modal` 会触碰既有弹层（有回归风险，
   已列入测试计划）。
 - 未处理：控制台内的联系入口；二维码动态替换；点击放大/保存图片。
 
