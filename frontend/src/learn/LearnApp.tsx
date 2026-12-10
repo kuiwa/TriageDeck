@@ -1,0 +1,629 @@
+import { useEffect, useMemo, useState } from "react";
+import { userManager } from "../auth/userManager";
+import { signinWithLocale } from "../auth/userManager";
+import { learnApi, currentToken, type Annotation, type Child, type Task, type TaskImage } from "./api";
+import { AnnotationCanvas } from "./components/AnnotationCanvas";
+import { MarkdownView } from "./components/MarkdownView";
+
+type View = "tasks" | "profile" | "textbooks";
+
+const ROLES = [
+  { value: "PARENT", label: "家长" },
+  { value: "TEACHER", label: "老师" },
+  { value: "STUDENT", label: "学生" },
+];
+
+const STATUS_LABEL: Record<string, string> = {
+  PENDING: "待分析",
+  ANALYZING: "识别中",
+  ANALYZED: "已标注",
+  SUMMARIZED: "已总结",
+  FAILED: "失败",
+};
+
+export function LearnApp() {
+  const [ready, setReady] = useState(false);
+  const [authError, setAuthError] = useState(false);
+  const [view, setView] = useState<View>("tasks");
+  const [children, setChildren] = useState<Child[]>([]);
+  const [activeChildId, setActiveChildId] = useState<string | null>(null);
+  const [tasks, setTasks] = useState<Task[]>([]);
+  const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      if (window.location.pathname === "/callback") {
+        await userManager.signinRedirectCallback();
+        window.history.replaceState({}, "", "/");
+      }
+      const user = await userManager.getUser();
+      if (!user || user.expired) {
+        await signinWithLocale();
+        return;
+      }
+      if (active) setReady(true);
+    })().catch(() => {
+      if (active) setAuthError(true);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const refreshChildren = async () => {
+    const list = await learnApi.children();
+    setChildren(list);
+    setActiveChildId(prev => prev ?? list[0]?.id ?? null);
+    return list;
+  };
+
+  const refreshTasks = async (childId: string | null) => {
+    const page = await learnApi.tasks(childId ?? undefined, 0, 50);
+    const details = await Promise.all(page.items.map(item => learnApi.task(item.id)));
+    setTasks(details);
+  };
+
+  useEffect(() => {
+    if (!ready) return;
+    void refreshChildren().catch(e => setError(String(e)));
+  }, [ready]);
+
+  useEffect(() => {
+    if (!ready) return;
+    void refreshTasks(activeChildId).catch(e => setError(String(e)));
+  }, [ready, activeChildId]);
+
+  const activeTask = useMemo(
+    () => tasks.find(task => task.id === activeTaskId) ?? null,
+    [tasks, activeTaskId],
+  );
+
+  if (authError) {
+    return (
+      <div className="learn-auth">
+        <h1>登录失败</h1>
+        <p>请返回官网重新进入学习中心，或检查账号是否已获得 learner 角色。</p>
+      </div>
+    );
+  }
+  if (!ready) {
+    return <div className="learn-auth">正在登录…</div>;
+  }
+
+  return (
+    <div className="learn">
+      <header className="learn-header">
+        <div className="learn-brand">
+          <span className="learn-brand-mark">学</span>
+          <span>学习中心</span>
+        </div>
+        <nav className="learn-nav">
+          <button className={view === "tasks" ? "active" : ""} onClick={() => setView("tasks")}>
+            作业与错题
+          </button>
+          <button className={view === "textbooks" ? "active" : ""} onClick={() => setView("textbooks")}>
+            教材知识库
+          </button>
+          <button className={view === "profile" ? "active" : ""} onClick={() => setView("profile")}>
+            我的档案
+          </button>
+        </nav>
+        <a className="learn-home" href={window.__TD_CONFIG__?.homeUrl || "/landing/index.html"}>
+          返回首页
+        </a>
+      </header>
+
+      {error && (
+        <div className="learn-error" role="alert">
+          {error}
+          <button onClick={() => setError("")}>关闭</button>
+        </div>
+      )}
+
+      {view === "profile" && (
+        <ProfilePanel
+          children={children}
+          onChanged={async () => {
+            await refreshChildren();
+            await refreshTasks(activeChildId);
+          }}
+          onError={setError}
+        />
+      )}
+
+      {view === "textbooks" && <TextbookPanel onError={setError} />}
+
+      {view === "tasks" && (
+        <TasksPanel
+          children={children}
+          activeChildId={activeChildId}
+          onSelectChild={setActiveChildId}
+          tasks={tasks}
+          activeTask={activeTask}
+          onSelectTask={setActiveTaskId}
+          onReload={async childId => {
+            await refreshTasks(childId);
+            if (activeTaskId) {
+              const fresh = await learnApi.task(activeTaskId).catch(() => null);
+              if (fresh) setTasks(prev => prev.map(t => (t.id === fresh.id ? fresh : t)));
+            }
+          }}
+          onError={setError}
+        />
+      )}
+    </div>
+  );
+}
+
+function ProfilePanel(props: {
+  children: Child[];
+  onChanged: () => Promise<void>;
+  onError: (message: string) => void;
+}) {
+  const [displayName, setDisplayName] = useState("");
+  const [role, setRole] = useState("PARENT");
+  const [childName, setChildName] = useState("");
+  const [gradeDraft, setGradeDraft] = useState<Record<string, { grade: string; subject: string; publisher: string; edition: string }>>({});
+  const [profile, setProfile] = useState<{ displayName: string; role: string; configured: boolean } | null>(null);
+
+  useEffect(() => {
+    void learnApi.profile().then(p => {
+      setProfile(p);
+      if (p.configured) {
+        setDisplayName(p.displayName);
+        setRole(p.role);
+      }
+    }).catch(() => undefined);
+  }, []);
+
+  const run = async (action: () => Promise<unknown>) => {
+    try {
+      await action();
+      await props.onChanged();
+    } catch (e) {
+      props.onError(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  return (
+    <main className="learn-main">
+      <section className="learn-card">
+        <h2>我的档案</h2>
+        <p className="learn-hint">
+          {profile?.configured ? "可以随时修改昵称与身份。" : "首次使用请先填写昵称与身份，便于生成合适的建议。"}
+        </p>
+        <div className="learn-form">
+          <label>
+            昵称
+            <input value={displayName} onChange={e => setDisplayName(e.target.value)} placeholder="例如：小明妈妈" />
+          </label>
+          <label>
+            身份
+            <select value={role} onChange={e => setRole(e.target.value)}>
+              {ROLES.map(item => (
+                <option key={item.value} value={item.value}>
+                  {item.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button
+            className="learn-primary"
+            disabled={!displayName.trim()}
+            onClick={() => run(() => learnApi.saveProfile(displayName.trim(), role))}
+          >
+            保存档案
+          </button>
+        </div>
+      </section>
+
+      <section className="learn-card">
+        <h2>孩子与年级</h2>
+        <p className="learn-hint">一个账号可以添加多个孩子；一个孩子可以有多个年级，但同一时刻只有一个生效。</p>
+        <div className="learn-form">
+          <label>
+            孩子昵称
+            <input value={childName} onChange={e => setChildName(e.target.value)} placeholder="例如：小明" />
+          </label>
+          <button
+            className="learn-primary"
+            disabled={!childName.trim()}
+            onClick={() =>
+              run(async () => {
+                await learnApi.addChild(childName.trim());
+                setChildName("");
+              })
+            }
+          >
+            添加孩子
+          </button>
+        </div>
+
+        <div className="learn-children">
+          {props.children.map(child => {
+            const draft = gradeDraft[child.id] ?? { grade: "", subject: "数学", publisher: "", edition: "" };
+            return (
+              <div key={child.id} className="learn-child">
+                <div className="learn-child-head">
+                  <strong>{child.name}</strong>
+                  <button
+                    className="learn-danger"
+                    onClick={() => run(() => learnApi.deleteChild(child.id))}
+                    title="删除孩子及其所有作业记录"
+                  >
+                    删除
+                  </button>
+                </div>
+                <ul className="learn-grades">
+                  {child.grades.map(grade => (
+                    <li key={grade.id} className={grade.effective ? "effective" : ""}>
+                      <span>
+                        {grade.grade} · {grade.subject}
+                        {grade.publisher ? ` · ${grade.publisher}` : ""}
+                        {grade.edition ? ` · ${grade.edition}` : ""}
+                      </span>
+                      {grade.effective ? (
+                        <em>生效中</em>
+                      ) : (
+                        <button onClick={() => run(() => learnApi.markEffective(child.id, grade.id))}>设为生效</button>
+                      )}
+                      <button className="learn-danger" onClick={() => run(() => learnApi.deleteGrade(child.id, grade.id))}>
+                        删除
+                      </button>
+                    </li>
+                  ))}
+                  {child.grades.length === 0 && <li className="empty">还没有年级，先添加一个。</li>}
+                </ul>
+                <div className="learn-form compact">
+                  <input
+                    placeholder="年级，如 三年级"
+                    value={draft.grade}
+                    onChange={e => setGradeDraft({ ...gradeDraft, [child.id]: { ...draft, grade: e.target.value } })}
+                  />
+                  <input
+                    placeholder="学科，如 数学"
+                    value={draft.subject}
+                    onChange={e => setGradeDraft({ ...gradeDraft, [child.id]: { ...draft, subject: e.target.value } })}
+                  />
+                  <input
+                    placeholder="教材出版社（可选）"
+                    value={draft.publisher}
+                    onChange={e => setGradeDraft({ ...gradeDraft, [child.id]: { ...draft, publisher: e.target.value } })}
+                  />
+                  <input
+                    placeholder="版本（可选）"
+                    value={draft.edition}
+                    onChange={e => setGradeDraft({ ...gradeDraft, [child.id]: { ...draft, edition: e.target.value } })}
+                  />
+                  <button
+                    disabled={!draft.grade.trim() || !draft.subject.trim()}
+                    onClick={() =>
+                      run(async () => {
+                        await learnApi.addGrade(child.id, {
+                          grade: draft.grade.trim(),
+                          subject: draft.subject.trim(),
+                          publisher: draft.publisher.trim(),
+                          edition: draft.edition.trim(),
+                          effective: child.grades.length === 0,
+                        });
+                        setGradeDraft({ ...gradeDraft, [child.id]: { grade: "", subject: draft.subject, publisher: "", edition: "" } });
+                      })
+                    }
+                  >
+                    添加年级
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+          {props.children.length === 0 && <p className="empty">还没有孩子档案。</p>}
+        </div>
+      </section>
+    </main>
+  );
+}
+
+function TasksPanel(props: {
+  children: Child[];
+  activeChildId: string | null;
+  onSelectChild: (id: string | null) => void;
+  tasks: Task[];
+  activeTask: Task | null;
+  onSelectTask: (id: string | null) => void;
+  onReload: (childId: string | null) => Promise<void>;
+  onError: (message: string) => void;
+}) {
+  const [title, setTitle] = useState("");
+  const [uploadPercent, setUploadPercent] = useState<number | null>(null);
+  const [summary, setSummary] = useState<string | null>(null);
+  const [stageFrom, setStageFrom] = useState("");
+  const [stageTo, setStageTo] = useState("");
+  const [selected, setSelected] = useState<string[]>([]);
+  const [stageContent, setStageContent] = useState<string | null>(null);
+
+  const child = props.children.find(c => c.id === props.activeChildId) ?? null;
+  const effectiveGrade = child?.grades.find(g => g.effective) ?? null;
+
+  const run = async (action: () => Promise<unknown>) => {
+    try {
+      await action();
+      await props.onReload(props.activeChildId);
+    } catch (e) {
+      props.onError(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  useEffect(() => {
+    setSummary(null);
+    setStageContent(null);
+    if (props.activeTask?.hasSummary) {
+      void learnApi.summary(props.activeTask.id).then(s => setSummary(s.content)).catch(() => undefined);
+    }
+  }, [props.activeTask?.id, props.activeTask?.hasSummary]);
+
+  useEffect(() => {
+    const task = props.activeTask;
+    if (!task || (task.status !== "ANALYZING" && task.status !== "PENDING")) return;
+    const timer = window.setInterval(() => {
+      void props.onReload(props.activeChildId);
+    }, 2000);
+    return () => window.clearInterval(timer);
+  }, [props.activeTask?.status, props.activeTask?.id, props.activeChildId]);
+
+  const upload = async (files: FileList | null) => {
+    if (!files || !props.activeTask) return;
+    const token = await currentToken();
+    setUploadPercent(0);
+    try {
+      for (const file of Array.from(files)) {
+        await learnApi.uploadImage(props.activeTask.id, file, setUploadPercent, token);
+      }
+      await props.onReload(props.activeChildId);
+    } catch (e) {
+      props.onError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setUploadPercent(null);
+    }
+  };
+
+  return (
+    <main className="learn-main">
+      <section className="learn-card">
+        <h2>选择孩子</h2>
+        <div className="learn-chips">
+          {props.children.map(c => (
+            <button
+              key={c.id}
+              className={c.id === props.activeChildId ? "chip active" : "chip"}
+              onClick={() => props.onSelectChild(c.id)}
+            >
+              {c.name}
+              {c.grades.find(g => g.effective) ? ` · ${c.grades.find(g => g.effective)!.grade}` : ""}
+            </button>
+          ))}
+          {props.children.length === 0 && <span className="empty">先在「我的档案」里添加孩子。</span>}
+        </div>
+        {child && !effectiveGrade && <p className="learn-warn">该孩子还没有生效年级，请先在「我的档案」里设置。</p>}
+      </section>
+
+      <section className="learn-card">
+        <h2>新建作业任务</h2>
+        <div className="learn-form">
+          <label>
+            任务名称
+            <input value={title} onChange={e => setTitle(e.target.value)} placeholder="例如：第三单元测验" />
+          </label>
+          <button
+            className="learn-primary"
+            disabled={!child || !effectiveGrade}
+            onClick={() =>
+              run(async () => {
+                if (!child) return;
+                const task = await learnApi.createTask(child.id, effectiveGrade?.id ?? null, title.trim());
+                props.onSelectTask(task.id);
+                setTitle("");
+              })
+            }
+          >
+            创建任务
+          </button>
+        </div>
+      </section>
+
+      <div className="learn-split">
+        <section className="learn-card learn-list">
+          <h2>历史作业</h2>
+          <ul>
+            {props.tasks.map(task => (
+              <li
+                key={task.id}
+                className={task.id === props.activeTask?.id ? "active" : ""}
+                onClick={() => props.onSelectTask(task.id)}
+              >
+                <div className="learn-task-line">
+                  <strong>{task.title}</strong>
+                  <span className={`learn-status status-${task.status.toLowerCase()}`}>
+                    {STATUS_LABEL[task.status] ?? task.status}
+                  </span>
+                </div>
+                <small>
+                  {new Date(task.createdAt).toLocaleString()} · {task.imageCount} 张图 · {task.annotations.length} 处标注
+                </small>
+                {task.status === "ANALYZING" && (
+                  <div className="learn-progress">
+                    <div style={{ width: `${task.progress}%` }} />
+                  </div>
+                )}
+              </li>
+            ))}
+            {props.tasks.length === 0 && <li className="empty">还没有作业记录。</li>}
+          </ul>
+        </section>
+
+        <section className="learn-card learn-detail">
+          {!props.activeTask && <p className="empty">从左侧选择一次作业，或先创建任务。</p>}
+          {props.activeTask && (
+            <>
+              <div className="learn-detail-head">
+                <h2>{props.activeTask.title}</h2>
+                <div className="learn-actions">
+                  <button
+                    className="learn-primary"
+                    disabled={props.activeTask.imageCount === 0 || props.activeTask.status === "ANALYZING"}
+                    onClick={() => run(() => learnApi.analyze(props.activeTask!.id))}
+                  >
+                    {props.activeTask.annotations.length > 0 ? "重新识别" : "识别错题"}
+                  </button>
+                  <button
+                    className="learn-primary"
+                    disabled={props.activeTask.status !== "ANALYZED" && props.activeTask.status !== "SUMMARIZED"}
+                    onClick={() =>
+                      run(async () => {
+                        const result = await learnApi.generateSummary(props.activeTask!.id);
+                        setSummary(result.content);
+                      })
+                    }
+                  >
+                    生成总结
+                  </button>
+                  <label className="learn-upload">
+                    上传图片
+                    <input type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={e => void upload(e.target.files)} />
+                  </label>
+                </div>
+              </div>
+              {props.activeTask.errorMessage && <p className="learn-warn">{props.activeTask.errorMessage}</p>}
+              {uploadPercent !== null && (
+                <div className="learn-progress">
+                  <div style={{ width: `${uploadPercent}%` }} />
+                </div>
+              )}
+              <AnnotationCanvas
+                task={props.activeTask}
+                onChanged={() => props.onReload(props.activeChildId)}
+                onError={props.onError}
+              />
+              {summary && (
+                <div className="learn-summary">
+                  <h3>总结</h3>
+                  <MarkdownView text={summary} />
+                </div>
+              )}
+            </>
+          )}
+        </section>
+      </div>
+
+      <section className="learn-card">
+        <h2>阶段汇总</h2>
+        <p className="learn-hint">选择时间窗口（或勾选下面的作业），汇总这段时间的进步与重复错误。</p>
+        <div className="learn-form">
+          <label>
+            从
+            <input type="date" value={stageFrom} onChange={e => setStageFrom(e.target.value)} />
+          </label>
+          <label>
+            到
+            <input type="date" value={stageTo} onChange={e => setStageTo(e.target.value)} />
+          </label>
+          <button
+            className="learn-primary"
+            disabled={!child || !stageFrom || !stageTo}
+            onClick={() =>
+              run(async () => {
+                if (!child) return;
+                const report = await learnApi.createStageReport({
+                  childId: child.id,
+                  from: stageFrom,
+                  to: stageTo,
+                  taskIds: selected,
+                });
+                setStageContent(report.content);
+              })
+            }
+          >
+            生成阶段汇总
+          </button>
+        </div>
+        <ul className="learn-selectable">
+          {props.tasks
+            .filter(t => t.status === "ANALYZED" || t.status === "SUMMARIZED")
+            .map(t => (
+              <li key={t.id}>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={selected.includes(t.id)}
+                    onChange={e =>
+                      setSelected(prev => (e.target.checked ? [...prev, t.id] : prev.filter(id => id !== t.id)))
+                    }
+                  />
+                  {t.title}（{new Date(t.createdAt).toLocaleDateString()}）
+                </label>
+              </li>
+            ))}
+        </ul>
+        {stageContent && <MarkdownView text={stageContent} />}
+      </section>
+    </main>
+  );
+}
+
+function TextbookPanel(props: { onError: (message: string) => void }) {
+  const [textbooks, setTextbooks] = useState<Awaited<ReturnType<typeof learnApi.textbooks>>>([]);
+  const [detail, setDetail] = useState<Awaited<ReturnType<typeof learnApi.textbook>> | null>(null);
+
+  useEffect(() => {
+    void learnApi.textbooks().then(setTextbooks).catch(e => props.onError(String(e)));
+  }, []);
+
+  return (
+    <main className="learn-main">
+      <section className="learn-card">
+        <h2>教材知识库</h2>
+        <p className="learn-hint">
+          仓库自带的是自编示例教材；真实教材需由管理员导入已获授权的内容。错题定位会在这些章节与知识点里检索。
+        </p>
+        <ul className="learn-textbooks">
+          {textbooks.map(book => (
+            <li key={book.id}>
+              <button onClick={() => void learnApi.textbook(book.id).then(setDetail).catch(e => props.onError(String(e)))}>
+                <strong>{book.title}</strong>
+                <span>
+                  {book.subject} · {book.grade} · {book.publisher || "未标注出版社"}
+                </span>
+                <small>
+                  {book.chapterCount} 章 / {book.knowledgePointCount} 个知识点 / {book.chunkCount} 条切片 ·{" "}
+                  {book.source === "BUILTIN" ? "内置示例" : "已导入"}
+                </small>
+              </button>
+            </li>
+          ))}
+          {textbooks.length === 0 && <li className="empty">还没有教材。</li>}
+        </ul>
+      </section>
+
+      {detail && (
+        <section className="learn-card">
+          <h2>
+            {detail.title} · {detail.chapters.length} 章
+          </h2>
+          <ul className="learn-chapters">
+            {detail.chapters.map(chapter => (
+              <li key={chapter.id} className={chapter.parentId ? "child" : ""}>
+                <span>{chapter.path}</span>
+                {chapter.knowledgePoints.length > 0 && (
+                  <small>知识点：{chapter.knowledgePoints.map(p => p.name).join("、")}</small>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </main>
+  );
+}
+
+export type { Annotation, TaskImage };
