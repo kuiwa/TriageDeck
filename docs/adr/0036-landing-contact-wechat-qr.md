@@ -108,5 +108,5 @@
 
 ## 提交记录
 
-- commit-id：（实施后回填）
-- 提交信息：（实施后回填）
+- commit-id：`36ec2cd3e38e267ef401c89366c253721ea0b497`
+- 提交信息：`T31-33(site,landing): 官网访问计数、留言板与联系二维码 [ai-generated]`
