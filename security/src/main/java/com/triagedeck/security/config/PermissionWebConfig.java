@@ -23,7 +23,7 @@ public class PermissionWebConfig implements WebMvcConfigurer {
         registry.addInterceptor(permissionInterceptor)
                 .excludePathPatterns(
                         "/", "/index.html", "/assets/**", "/favicon.ico", "/callback", "/error",
-                        "/landing/**", "/runtime-config.js",
+                        "/landing/**", "/runtime-config.js", "/api/site/visits",
                         "/actuator/metrics", "/actuator/metrics/**");
     }
 }

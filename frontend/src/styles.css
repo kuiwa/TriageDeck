@@ -1727,3 +1727,132 @@ textarea:focus-visible {
   gap: 8px;
   margin-left: auto;
 }
+
+/* ---------- 留言板 ---------- */
+
+.guestbook-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.guestbook-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 18px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: #fff;
+}
+
+.guestbook-field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  color: var(--color-muted);
+  font-size: 14px;
+}
+
+.guestbook-field textarea {
+  width: 100%;
+  min-height: 120px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: #fff;
+  color: var(--color-ink);
+  font: inherit;
+  resize: vertical;
+}
+
+.guestbook-field textarea:focus {
+  outline: 2px solid var(--color-brand);
+  outline-offset: 1px;
+}
+
+.guestbook-form-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.guestbook-counter {
+  color: var(--color-muted);
+  font-size: 13px;
+}
+
+.form-error {
+  margin: 0;
+  color: #b42318;
+  font-size: 13px;
+}
+
+.form-success {
+  margin: 0;
+  color: #067647;
+  font-size: 13px;
+}
+
+.guestbook-list-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.guestbook-list-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.guestbook-list-head h3 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.guestbook-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.guestbook-item {
+  padding: 14px 16px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: #fff;
+}
+
+.guestbook-item-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 6px;
+  color: var(--color-muted);
+  font-size: 13px;
+}
+
+.guestbook-item-head strong {
+  color: var(--color-ink);
+  font-size: 14px;
+}
+
+.guestbook-item-content {
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  line-height: 1.6;
+}
+
+.guestbook-note {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: 13px;
+}

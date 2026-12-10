@@ -20,7 +20,7 @@
 ### 1.2 进程内模块
 
 ```
-app ──> security, alert, audit, ai, platform, notify
+app ──> security, alert, audit, ai, platform, notify, site
 alert ──> platform, security
 audit ──> platform, security
 ai ──> alert(只读端口 AlertReadPort), platform, security

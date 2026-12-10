@@ -89,11 +89,12 @@ TriageDeck：一个告警分诊台 + 统一审计的控制台。单进程 Spring
 ## 3. 模块与依赖
 
 ```
-app → security, alert, audit, ai, platform, notify
+app → security, alert, audit, ai, platform, notify, site
 alert → platform, security
 audit → platform, security
 ai → alert(只读接口), platform, security
 notify → platform
+site → platform, security
 platform → 无业务依赖（注解、事件总线、Kafka、错误、ID、时间）
 ```
 

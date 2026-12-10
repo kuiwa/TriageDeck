@@ -8,6 +8,7 @@ export const errors = {
   "errors.EXPORT_TOO_LARGE": "导出行数超过限制，请缩小时间范围或加筛选条件后重试。",
   "errors.AI_UNAVAILABLE": "AI 服务暂不可用，请稍后重试。",
   "errors.AI_UNPARSEABLE": "无法解析该问题，请换一种说法。",
+  "errors.RATE_LIMITED": "操作太频繁，请稍后再试。",
   "errors.NO_TOKEN": "未登录或登录已过期，请重新登录。",
   "errors.NO_ALERT_ID": "缺少告警 ID。",
   "errors.UNKNOWN": "操作失败，请稍后重试。",
@@ -25,4 +26,6 @@ export const errors = {
   "errors.weatherCollect": "触发天气采集失败。",
   "errors.weatherLocations": "加载或修改城市失败。",
   "errors.weatherObservations": "加载天气观测曲线失败。",
+  "errors.guestbookPost": "提交留言失败。",
+  "errors.guestbookList": "加载留言失败。",
 } as const;

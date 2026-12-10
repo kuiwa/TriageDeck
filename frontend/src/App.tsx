@@ -17,6 +17,7 @@ import { HistoryTable } from "./features/alerts/components/HistoryTable";
 import { AlertDetailPanel } from "./features/alerts/components/AlertDetailPanel";
 import { Topbar } from "./features/alerts/components/Topbar";
 import { WeatherPage } from "./features/alerts/components/WeatherPage";
+import { GuestbookPanel } from "./features/guestbook/components/GuestbookPanel";
 import { AuditTable } from "./features/audit/components/AuditTable";
 import { AiQueryPanel } from "./features/ai/components/AiQueryPanel";
 import { IngestForm } from "./features/alerts/components/IngestForm";
@@ -104,7 +105,7 @@ export function App() {
   const [historyFilters, setHistoryFilters] = useState<AlertsQueryParams>({ size: PAGE_SIZE });
   const [clearMessage, setClearMessage] = useState<"cleared" | "already" | null>(null);
   const [detailId, setDetailId] = useState<string | null>(null);
-  const [activeView, setActiveView] = useState<"alerts" | "audit" | "ai" | "ingest" | "weather">("alerts");
+  const [activeView, setActiveView] = useState<"alerts" | "audit" | "ai" | "ingest" | "weather" | "guestbook">("alerts");
   useEffect(() => {
     let active = true;
     void initializeAuthentication()
@@ -227,6 +228,10 @@ export function App() {
 
   const canConfigureWeather = whoami.data?.permissions.some(
     (p) => p.obj === "weather" && p.act === "configure",
+  ) ?? false;
+
+  const canReadGuestbook = whoami.data?.permissions.some(
+    (p) => p.obj === "guestbook" && p.act === "read",
   ) ?? false;
   const permissionsLoading = whoami.isPending;
 
@@ -383,6 +388,17 @@ export function App() {
           >
             {t("console.tabs.weather")}
           </button>
+          <button
+            role="tab"
+            aria-selected={activeView === "guestbook"}
+            className={`tab-button ${activeView === "guestbook" ? "tab-active" : ""}`}
+            onClick={() => {
+              setActiveView("guestbook");
+              setDetailId(null);
+            }}
+          >
+            {t("console.tabs.guestbook")}
+          </button>
         </div>
       </section>
 
@@ -403,6 +419,11 @@ export function App() {
           accessToken={user?.access_token ?? null}
           canConfigure={canConfigureWeather}
           permissionsLoading={permissionsLoading}
+        />
+      ) : activeView === "guestbook" ? (
+        <GuestbookPanel
+          accessToken={user?.access_token ?? null}
+          canRead={canReadGuestbook}
         />
       ) : activeView === "ingest" ? (
         <IngestForm accessToken={user?.access_token ?? null} canIngest={canIngest} />

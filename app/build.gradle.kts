@@ -29,6 +29,7 @@ dependencies {
     implementation(project(":audit"))
     implementation(project(":ai"))
     implementation(project(":notify"))
+    implementation(project(":site"))
     testImplementation(libs.spring.boot.test)
     testImplementation(libs.archunit)
 }

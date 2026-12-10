@@ -69,6 +69,7 @@ graph TD
   audit["audit<br/>审计写入 / Keycloak 采集 / 查询导出"]
   ai["ai<br/>自然语言查询 / 简报 SSE"]
   notify["notify<br/>alert.cleared → notification"]
+  site["site<br/>官网访问计数 / 留言板"]
   platform["platform<br/>注解 / 事件 / Kafka 错误 / ApiError / TraceIds"]
 
   app --> security
@@ -76,6 +77,7 @@ graph TD
   app --> audit
   app --> ai
   app --> notify
+  app --> site
   alert --> platform
   alert --> security
   audit --> platform
@@ -84,6 +86,8 @@ graph TD
   ai --> platform
   ai --> security
   notify --> platform
+  site --> platform
+  site --> security
 ```
 
 | 模块 | 职责 | 关键类 |
@@ -94,6 +98,7 @@ graph TD
 | `audit` | 审计写入与查询 | `AuditableAuditAdvice`、`AuditWriterImpl`、`KeycloakEventCollector`、`AuditMaskingService` |
 | `ai` | 只读 AI 能力 | `AiQueryService`、`AiBriefingService`、`AiGateway` |
 | `notify` | 清除事件落通知 | `NotificationConsumerService` |
+| `site` | 官网访问计数与留言板 | `SiteVisitService`、`GuestbookService` |
 | `app` | 装配 | `TriageDeckApplication`、`ApiErrorController`、`SpaWebConfig` |
 
 边界规则由每个模块的 `*ArchitectureTest`（ArchUnit）强制：不允许 import 其它模块的 Repository；

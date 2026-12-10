@@ -16,6 +16,7 @@ export const console = {
   "console.tabs.ai": "AI 查询",
   "console.tabs.ingest": "告警上报",
   "console.tabs.weather": "天气管理",
+  "console.tabs.guestbook": "留言板",
 
   "console.eyebrow.alerts": "Alert operations",
   "console.eyebrow.live": "Live overview",

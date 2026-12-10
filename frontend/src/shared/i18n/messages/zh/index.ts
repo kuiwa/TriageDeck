@@ -4,6 +4,7 @@ import { audit } from "./audit";
 import { common } from "./common";
 import { console } from "./console";
 import { errors } from "./errors";
+import { guestbook } from "./guestbook";
 import { landing } from "./landing";
 import { mock } from "./mock";
 import { pagination } from "./pagination";
@@ -26,4 +27,5 @@ export const zh = {
   ...errors,
   ...mock,
   ...landing,
+  ...guestbook,
 } as const;

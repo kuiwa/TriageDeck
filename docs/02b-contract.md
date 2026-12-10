@@ -180,10 +180,11 @@
 | `size` | 1..100（>100 夹取） | 见 `0.2` |
 | `limit`（AI 查询返回条数） | 1..50，默认 20 | 400 |
 | 导出最大行数 | 50000 | 422 `EXPORT_TOO_LARGE` |
+| 留言 `content` | 必填；strip 后 1..1000 字符 | 400 `VALIDATION_FAILED` |
 
 ## 2. 表结构逐列
 
-> 7 张表。SQL 唯一副本：`app/src/main/resources/db/migration/V1__init.sql`（由本节逐列生成）。
+> 10 张表（含 V2 天气观测、V3 站点访问计数、V4 留言板）。SQL 唯一副本：`app/src/main/resources/db/migration/V1__init.sql`（由本节逐列生成），后续迁移 `V2…V4` 同理。
 > 不使用任何 Postgres 扩展；所有约束在 DDL 内显式命名（`ck_*` / `uq_*` / `idx_*`）。
 
 ### 2.1 `alerts_active`（活动告警，聚合体）
@@ -352,6 +353,28 @@
 - 注册表为空时，采集回退 `app.weather.locations`（静态配置）。
 - 删除城市只移除注册项：后续采集不再包含该城市，**不删除**已有告警；当日告警仍由零点过期任务清理。
 - 文件不可写或路径只读时仅更新内存并记录告警日志，重启后丢失（ADR-0021）。
+
+### 2.10 `site_visit`（官网访问计数，日聚合）
+
+| 列 | 类型 | 可空 | 默认 | 说明 |
+|---|---|---|---|---|
+| `visit_date` | `date` | 否 | — | 业务日期（`app.business-zone`），PK |
+| `visits` | `bigint` | 否 | `0` | `ck_site_visit_visits_non_negative` ≥0 |
+| `updated_at` | `timestamptz` | 否 | `now()` | 最近一次自增时间 |
+
+主键：`pk_site_visit (visit_date)`。写入固定为 `insert ... on conflict (visit_date) do update set visits = site_visit.visits + 1`；累计值为 `sum(visits)`。不建逐条访问明细（ADR-0034）。
+
+### 2.11 `guestbook_message`（留言，只增不改）
+
+| 列 | 类型 | 可空 | 默认 | 说明 |
+|---|---|---|---|---|
+| `id` | `uuid` | 否 | — | PK |
+| `author` | `varchar(128)` | 否 | — | JWT `preferred_username` |
+| `author_subject` | `varchar(128)` | 否 | — | JWT `sub`，区分同名用户 |
+| `content` | `varchar(1000)` | 否 | — | `ck_guestbook_message_content_len`，strip 后 1..1000 |
+| `created_at` | `timestamptz` | 否 | `now()` | 写入时间 |
+
+索引：`idx_guestbook_message_created (created_at DESC, id)`（管理员分页倒序）。不建用户外键、不存 IP/UA（ADR-0035）。
 
 ## 3. 路径契约
 
@@ -684,6 +707,46 @@
 
 按 `observed_at` 升序，最多 500 点；`severity` 按该城市生效门限实时计算，不返回原始供应商 payload。错误：400（缺 locationKey/日期非法）、401、403。
 
+### #20 `POST /api/site/visits`
+
+**匿名**，无 Casbin 权限。每次调用把 `app.business-zone` 当天计数 +1，返回：
+
+```json
+{ "today": 3, "total": 10 }
+```
+
+首页每次页面加载（浏览器刷新）调用一次；语言切换/内部重渲染不重复计数。数据库不可用返回 `500 INTERNAL_ERROR`，首页静默隐藏计数（ADR-0034）。
+
+### #21 `GET /api/site/visits`
+
+**匿名**只读，返回 `{ "today": 3, "total": 10 }`，不增加计数。错误：500。
+
+### #22 `POST /api/guestbook/messages`
+
+权限 `guestbook:write`（admin / operator / viewer，含 guest）。请求体：
+
+```json
+{ "content": "第一条留言" }
+```
+
+作者从 JWT 取（`preferred_username` + `sub`），请求体不接受作者字段。返回 `200`：
+
+```json
+{ "id": "uuid", "author": "guest", "content": "第一条留言", "createdAt": "2026-12-10T04:00:00Z" }
+```
+
+限流：同一 `sub` 10 秒内最多 1 条、滚动 1 小时最多 30 条，超限 `429 RATE_LIMITED`。错误：400（空/超长）、401、403、429。
+
+### #23 `GET /api/guestbook/messages`
+
+权限 `guestbook:read`（**由 Casbin 决定**；本期仅 admin 拥有）。参数 `page`（0 基）、`size`（默认 20，>100 按 100）。返回：
+
+```json
+{ "items": [ { "id": "uuid", "author": "guest", "content": "…", "createdAt": "…" } ], "total": 1, "page": 0, "size": 20 }
+```
+
+按 `created_at DESC, id DESC` 排序；集合为空返回 `items: []`。错误：400、401、403。
+
 ### 天气分级规则与日报告警
 
 `app.weather.rules-file` JSON 结构（v2）：
@@ -729,6 +792,7 @@
 | `AI_UNAVAILABLE` | 503 | 模型不可达/超时/熔断 | `AI 服务暂不可用，请稍后重试` |
 | `INTERNAL_ERROR` | 500 | 未预期异常（不暴露细节） | `服务内部错误` |
 | `METHOD_NOT_ALLOWED` | 405 | 方法不对 | `请求方法不被支持` |
+| `RATE_LIMITED` | 429 | 留言超过频率限制 | `留言太频繁，请稍后再试` |
 
 约定：新增错误码必须先改本表；`code` 一旦发布不改名（前端与测试依赖它）。
 
@@ -744,6 +808,7 @@
 | `ai` | AI 能力 | `briefing`、`query`、`digest`（二期） |
 | `whoami` | 当前身份 | `read` |
 | `_perm` | 权限调试端点 | `check` |
+| `guestbook` | 登录用户留言 | `read`、`write` |
 | `weather` | 天气配置 | `configure` |
 
 ### 5.2 `model.conf`
@@ -791,12 +856,17 @@ p, operator, audit,  read_masked
 p, viewer,   audit,  read_masked
 p, admin,    casbin, reload
 p, admin,    weather, configure
+p, admin,    guestbook, read
+p, admin,    guestbook, write
+p, operator, guestbook, write
+p, viewer,   guestbook, write
 ```
 
 - `service` 角色供设备/外部系统用：Keycloak confidential client `ingest-service` 的 service account 持有它。
 - `read_raw`：返回原始字段，仅 admin 拥有。`read_masked`：返回脱敏字段，operator / viewer 拥有。`read`：列表入口门禁，三个角色均拥有。
 - `casbin:reload`：仅 admin 可调用 `POST /api/admin/casbin/reload` 重载外部策略文件。
 - `weather:configure`：仅 admin；前端的天气门限与手动采集入口依赖它。
+- `guestbook:read`：仅 admin；`guestbook:write`：admin / operator / viewer（guest 的 realm 角色就是 viewer）。这是 guest「只读」的唯一例外，范围仅限 append-only 留言表（ADR-0035）。
 - 新增 obj / act 必须同时改 `PermissionService.ACTIONS` 白名单，否则即使策略文件允许也会被判 403。
 - `viewer` 无 `alert:clear`、无 `audit:export`（US-A3/US-C4 的最小权限解释）。
 - 演示「改配置即改行为」（US-A5）：给 `viewer` 加 `p, viewer, alert, clear` 后重启，`#12` 由 `false` 变 `true`，`#4` 由 403 变 200。

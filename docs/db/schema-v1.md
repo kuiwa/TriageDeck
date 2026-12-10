@@ -1,7 +1,7 @@
 # 数据库说明 v1（schema-v1）
 
 > 状态：v0.9 待评审。**逐列定义见 `02b-contract.md §2`**，本文件只做 ER、索引用途、造数与校验清单。
-> SQL 唯一副本：`app/src/main/resources/db/migration/V1__init.sql`（T01 落地，按契约 §2 逐列生成）。
+> SQL 唯一副本：`app/src/main/resources/db/migration/V1__init.sql`（T01 落地，按契约 §2 逐列生成）；后续为 `V2__weather_observation.sql`、`V3__site_visit.sql`、`V4__guestbook_message.sql`。
 
 ## 1. ER 概览
 
@@ -32,6 +32,17 @@ erDiagram
     timestamptz cleared_at
     varchar cleared_by
   }
+  site_visit {
+    date visit_date PK
+    bigint visits
+  }
+  guestbook_message {
+    uuid id PK
+    varchar author
+    varchar author_subject
+    varchar content
+    timestamptz created_at
+  }
 ```
 
 > `audit_event }o--|| audit_event` 是为表达「同表时间线」，实际不建自关联外键。
@@ -48,6 +59,8 @@ erDiagram
 | `keycloak_cursor` | audit（采集） | audit | 单行，只前进 |
 | `notification` | notify | 验收查询 | 只增 |
 | `weather_observation` | alert（采集运行时写入） | alert（天气消费者幂等判定、恢复判断） | 按保留策略裁剪 |
+| `site_visit` | site（官网匿名上报） | site（首页展示） | 一天一行，只增 |
+| `guestbook_message` | site（登录用户） | site（admin 列表） | 只增不改 |
 
 ## 3. 索引与查询对应
 
@@ -71,6 +84,8 @@ erDiagram
 | `uq_weather_observation_collection_id` | weather_observation | `collectionId` 逻辑幂等 |
 | `idx_weather_observation_location` | weather_observation | 按地点 + 观测时间查询 |
 | `idx_notification_alert` | notification | 验收查询 |
+| `pk_site_visit` | site_visit | upsert 冲突目标（按日自增） |
+| `idx_guestbook_message_created` | guestbook_message | `#23` 管理员分页倒序 |
 
 未建索引的查询及理由：
 
