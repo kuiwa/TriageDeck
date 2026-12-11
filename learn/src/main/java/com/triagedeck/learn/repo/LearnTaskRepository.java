@@ -147,7 +147,8 @@ public class LearnTaskRepository {
                         + "  exists(select 1 from learn_summary s where s.task_id = t.id) as has_summary "
                         + "from learn_upload_task t "
                         + "where t.owner_subject = :owner "
-                        + "  and (:childId is null or t.child_id = :childId) "
+                        // 必须 cast：JDBC 发送的是无类型参数，Postgres 无法推断 `? is null` 的类型
+                        + "  and (cast(:childId as uuid) is null or t.child_id = cast(:childId as uuid)) "
                         + "order by t.created_at desc, t.id desc limit :limit offset :offset",
                 new MapSqlParameterSource()
                         .addValue("owner", ownerSubject)
@@ -169,7 +170,7 @@ public class LearnTaskRepository {
     public long countPage(String ownerSubject, UUID childId) {
         Long total = jdbc.queryForObject(
                 "select count(*) from learn_upload_task t where t.owner_subject = :owner "
-                        + "and (:childId is null or t.child_id = :childId)",
+                        + "and (cast(:childId as uuid) is null or t.child_id = cast(:childId as uuid))",
                 new MapSqlParameterSource().addValue("owner", ownerSubject).addValue("childId", childId),
                 Long.class);
         return total == null ? 0L : total;

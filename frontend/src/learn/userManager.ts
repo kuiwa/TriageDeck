@@ -1,4 +1,5 @@
 import { InMemoryWebStorage, UserManager, WebStorageStateStore } from "oidc-client-ts";
+import type { SigninRedirectArgs } from "oidc-client-ts";
 import { keycloakBaseUrl } from "../auth/runtimeConfig";
 import { getCurrentLocale } from "../shared/i18n/locales";
 
@@ -25,9 +26,29 @@ export const learnUserManager = new UserManager({
   automaticSilentRenew: false,
 });
 
-/** 登录跳转把当前语言带给 Keycloak 登录页。 */
-export function signinWithLocaleLearn(): Promise<void> {
-  return learnUserManager.signinRedirect({
+/**
+ * 登录跳转把当前语言带给 Keycloak 登录页。
+ *
+ * `mode=register` 用 OIDC 的 `prompt=create`：Keycloak 26 会直接打开注册表单
+ * （实测 `.../openid-connect/auth?...&prompt=create` 渲染 register.ftl），
+ * 这样学习中心自己就能给出「注册新账号」入口，不必让用户先去登录页找 Register 链接。
+ */
+export function signinWithLocaleLearn(mode: "login" | "register" = "login"): Promise<void> {
+  const args: SigninRedirectArgs = {
     ui_locales: getCurrentLocale() === "zh" ? "zh-CN" : "en",
-  });
+  };
+  if (mode === "register") {
+    args.prompt = "create";
+  }
+  return learnUserManager.signinRedirect(args);
+}
+
+/** 退出：清掉本地会话后回 Keycloak 结束 SSO；失败时退回本页登录门。 */
+export async function signoutLearn(): Promise<void> {
+  try {
+    await learnUserManager.signoutRedirect();
+  } catch {
+    await learnUserManager.removeUser();
+    window.location.assign("/");
+  }
 }

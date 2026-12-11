@@ -17,6 +17,11 @@ dependencies {
     implementation(project(":security"))
     testImplementation(libs.spring.boot.test)
     testImplementation(libs.archunit)
+    // 学习中心 SQL 回归（ADR-0038）：真库跑 Flyway + 具名参数查询
+    testImplementation(libs.testcontainers.postgresql)
+    testImplementation(libs.flyway.core)
+    testImplementation(libs.flyway.postgresql)
+    testRuntimeOnly(libs.postgresql)
     testRuntimeOnly(libs.junit.platform.launcher)
 }
 

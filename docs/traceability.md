@@ -41,16 +41,17 @@
 2. 每条 `测试` 列改为**真实存在的测试类名**，并在 `docs/ai-log/Txx.md` 记录实测结论。
 3. 端点列必须能在 `02b-contract.md §3` 找到同编号小节。
 
-## 学习中心（任务 #34，ADR-0037）
+## 学习中心（任务 #34–#36，ADR-0037 / ADR-0038）
 
 | 需求 | 实现位置 | 端点 | 表 | 测试 |
 |---|---|---|---|---|
 | 官网入口跳转 learn 子域 | `frontend/src/landing/LandingApp.tsx`、`deploy/nginx/triagedeck-learn.conf` | — | — | `npm run build`；手工 `curl -I https://learn.<域名>/` |
-| 注册/登录 | Keycloak 自助注册 + 角色 `learner` | `/runtime-config.js`、OIDC | `learn_profile` | `:security:test` |
+| 注册/登录 | Keycloak 自助注册 + 角色 `learner`；学习中心登录门提供「登录 / 注册新账号」（`prompt=create`） | `/runtime-config.js`、OIDC | `learn_profile` | `npm run typecheck && npm run build`；手工点注册进 Keycloak 注册表单 |
+| 当前用户与退出 | `LearnApp` 顶栏（档案昵称优先，回落 Keycloak 用户名）+ `signoutLearn()` | — | `learn_profile` | 手工登录/退出 |
 | 孩子 / 年级 / 教材 | `LearnProfileService`、`LearnChildRepository` | #26–#31 | `learn_child`、`learn_child_grade` | 手工 + 服务测试 |
 | 教材上传与 RAG | `LearnTextbookService`、`LearnRetrievalService` | #32–#35 | `learn_textbook*`、`learn_knowledge_point` | 手工导入示例教材并检查召回 |
 | 上传任务与进度 | `LearnTaskService`、`LearnUploadStore` | #36–#43 | `learn_upload_task`、`learn_task_image` | 手工上传 + 轮询 |
 | 错题识别与标注 | `LearnAnalysisService`、`AnnotationCanvas` | #43–#46 | `learn_annotation` | 模板/解析单测 |
 | 单任务总结 | `LearnSummaryService` | #47–#48 | `learn_summary` | `LearnSummaryServiceTest` |
-| 历史记录 | `LearnTaskService#list` | #37–#38 | `learn_upload_task` | 手工分页 |
-| 阶段汇总 | `LearnStageReportService` | #49–#51 | `learn_stage_report*` | `LearnStageReportServiceTest` |
+| 历史记录 | `LearnTaskService#list` | #37–#38 | `learn_upload_task` | `LearnSqlIT`（不传/传 childId 两条路径） |
+| 阶段汇总 | `LearnStageReportService` | #49–#51 | `learn_stage_report*` | `LearnStageReportServiceTest` `LearnSqlIT` |
