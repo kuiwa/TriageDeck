@@ -1,6 +1,6 @@
 # ADR-0041 学习中心教材上传：后台任务、100MB 上限与扫描件识别
 
-- 状态：已实施（待 CI 与生产验证回填）
+- 状态：已实施并上线（CI 绿；生产验证通过）
 - 日期：2026-12-11
 - 影响：`:learn` 模块（任务表/仓库/服务/控制器/解析器）、学习中心前端「教材知识库」、
   契约 §1.6 与 §3 #55–#58、OpenAPI 与生成类型、`applications.yaml` multipart、
@@ -114,7 +114,28 @@ JVM 拖垮；解析一旦失败，前端只拿到一个泛化的 400，看不到
 - 负面：多一张表与一组端点；任务行需要清理（提供删除与启动清理）。
 - 未处理：OCR（扫描件）；老 `.doc`；教材版本对比。
 
+## 生产验证（2026-12-11）
+
+- 镜像 tag `9c7b4f60d04093b3eb13818781d2cd10e23adeff`，app 容器 healthy，`https://learn.kevivian.com/` 200。
+- 匿名请求任务端点返回 401（不再是 413/404）。
+- admin 实测 1KB docx：`POST` 202 → `PARSING 5` → `READY 100`（1 章）→ 删除 200 → 列表为空。
+- admin 实测 **26MB** docx（旧上限 20MB 会 400）：202 → READY；`textbook-jobs/` 目录为空，原文件已删。
+- 仍待人工：服务器 nginx learn 站点仍是 `client_max_body_size 40m`，
+  需改为 `120m` 才能真正收下 57MB 文件（命令见下）。仓库内配置已更新。
+
+### nginx 更新命令（服务器，需要 sudo）
+
+```bash
+ssh <deploy 用户>@<服务器>
+sudo sed -i 's/client_max_body_size 40m;/client_max_body_size 120m;/' \
+  /etc/nginx/sites-available/triagedeck-learn
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+或先 `./scripts/sync-server-repo.sh`（服务器 `/opt/triagedeck` 对齐 main）后重跑
+`sudo ./scripts/install-reverse-proxy.sh --learn-domain learn.kevivian.com`（会顺带续证书）。
+
 ## 提交记录
 
-- commit-id：待回填
-- 提交信息：待回填
+- commit-id：`9c7b4f6`（squash 合并；分支提交 `bb83855`）
+- 提交信息：`learn(enhance): 教材上传改为后台任务，上限放宽到 100MB (#66)`
