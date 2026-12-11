@@ -86,7 +86,20 @@
 - 所有查询都按 JWT `sub` 限定归属（孩子、任务、图片、总结、阶段汇总），
   按 id 猜别人的数据一律 404。
 
-### 7. 部署与入口
+### 7. 静态入口与 OIDC 回调（2026-12-11 修正）
+
+- **`/learn/**` 必须匿名放行**：nginx 在 `learn.<域名>` 把 `/` 反代成 `/learn/index.html`，
+  而 `SecurityConfig` 原先只放行 `/`、`/index.html`、`/landing/**`，导致首页直接 401。
+  只放行静态入口；接口仍在 `/api/learn/**`，仍要求 Bearer 且要 `learn` 权限。
+- **学习中心用独立的回调路径 `/learn/callback`**：`SpaWebConfig` 把它 forward 到
+  `/learn/index.html`。若复用 `/callback`，forward 目标固定是控制台的 `index.html`，
+  登录完成后会加载控制台 SPA。
+- 学习中心使用自己的 `UserManager`（`src/learn/userManager.ts`）：控制台的 `userStore` 是
+  InMemoryWebStorage（按 window 隔离），跨子域/跨入口既读不到用户、`redirect_uri` 也不对。
+  不启用 iframe 静默续期，改为 access token 临近过期时用 refresh token 调 `signinSilent()`。
+- 本地 dev 由 Vite 中间件把 `/learn/callback` 改写为 `/learn/index.html`。
+
+### 8. 部署与入口
 
 - nginx：`deploy/nginx/triagedeck-learn.conf`，`learn.<域名>` 只放行 `/`、`/learn/**`（SPA 资源）、
   `/assets/`、`/runtime-config.js`、`/api/learn/` 与 OIDC `/callback`，其余 404；
@@ -158,3 +171,4 @@
   - `learn: 学习中心后端（档案/教材 RAG/任务/标注/总结/阶段汇总）`
   - `learn(frontend): 学习中心 SPA 与官网入口`
   - `learn(deploy): Keycloak 自助注册、learn 子域 nginx 与上传卷`
+  - `cf1d14a`：`fix(learn): 放行 /learn/** 静态入口并改用独立 OIDC 回调`
