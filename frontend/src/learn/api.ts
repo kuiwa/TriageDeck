@@ -1,21 +1,34 @@
-import { userManager } from "../auth/userManager";
-import { renewAccessToken } from "../auth/accessToken";
+import { learnUserManager } from "./userManager";
 import { ApiRequestError } from "../shared/api/apiError";
 
 /**
  * 学习中心的接口封装。
  *
- * 认证复用控制台的 `triagedeck-spa` OIDC 客户端（同一 realm，多加一个 learn 回调地址），
- * 因此这里不新建 UserManager；`redirect_uri` 仍然是 `${origin}/callback`。
- * 401 时静默续期后重试一次，避免用户停在页面上被 token 过期打断。
+ * 认证复用控制台的 `triagedeck-spa` OIDC 客户端（同一 realm），但用 learn 自己的
+ * UserManager 与回调地址（`/learn/callback`），见 `userManager.ts`。
+ * 401 时用 refresh token 续期后重试一次，避免用户停在页面上被 token 过期打断。
  */
 
+let inflightRenewal: Promise<string | null> | null = null;
+
+/** 并发请求共享同一次续期，避免多路 401 触发多次 signinSilent。 */
+function renew(): Promise<string | null> {
+  inflightRenewal ??= learnUserManager
+    .signinSilent()
+    .then(user => user?.access_token ?? null)
+    .catch(() => null)
+    .finally(() => {
+      inflightRenewal = null;
+    });
+  return inflightRenewal;
+}
+
 async function accessToken(): Promise<string> {
-  const user = await userManager.getUser();
+  const user = await learnUserManager.getUser();
   if (user?.access_token && (!user.expires_at || user.expires_at - Date.now() / 1000 > 30)) {
     return user.access_token;
   }
-  const renewed = await renewAccessToken();
+  const renewed = await renew();
   if (!renewed) throw new ApiRequestError("UNAUTHORIZED");
   return renewed;
 }
@@ -26,7 +39,7 @@ async function learnFetch(path: string, init: RequestInit = {}, retry = true): P
   headers.set("Authorization", `Bearer ${token}`);
   const response = await fetch(path, { ...init, headers });
   if (response.status === 401 && retry) {
-    const renewed = await renewAccessToken();
+    const renewed = await renew();
     if (renewed) {
       const retryHeaders = new Headers(init.headers);
       retryHeaders.set("Authorization", `Bearer ${renewed}`);

@@ -51,6 +51,12 @@ class StaticAssetsSecurityTest {
     }
 
     @Test
+    void should_serve_learn_entry_anonymously() throws Exception {
+        // learn.<域名> 把 / 反代到 /learn/index.html；这里不放行就是 401（ADR-0037）
+        mockMvc.perform(get("/learn/index.html")).andExpect(status().isOk());
+    }
+
+    @Test
     void should_serve_shared_assets_anonymously() throws Exception {
         mockMvc.perform(get("/assets/landing-test.js")).andExpect(status().isNotFound());
     }
@@ -107,7 +113,7 @@ class StaticAssetsSecurityTest {
     @RestController
     static class StaticEndpoints {
 
-        @GetMapping({"/index.html", "/landing/index.html"})
+        @GetMapping({"/index.html", "/landing/index.html", "/learn/index.html"})
         String page() {
             return "<!doctype html>";
         }

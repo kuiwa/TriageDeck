@@ -40,6 +40,10 @@ public class SecurityConfig {
                         .requestMatchers("/", "/index.html", "/assets/**", "/favicon.ico", "/callback")
                         .permitAll()
                         .requestMatchers("/landing/**").permitAll()
+                        // 学习中心入口（static/learn/index.html 与其 SPA 资源，ADR-0037）。
+                        // nginx 在 learn.<域名> 把 / 反代成 /learn/index.html，不放行这里首页会是 401。
+                        // 只放行静态入口，接口仍在 /api/learn/** 且要求 Bearer。
+                        .requestMatchers("/learn/**").permitAll()
                         // 前端运行期配置：登录前就要读，必须公开
                         .requestMatchers("/runtime-config.js").permitAll()
                         // 官网访问计数：匿名上报与读取，无权限语义（ADR-0034）
