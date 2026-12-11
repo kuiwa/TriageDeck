@@ -1,0 +1,120 @@
+# 学习中心教材导入（管理员）
+
+> 面向 **admin**。普通用户（`learner`）只能上传自己任务里的试卷照片，看不到本页任何入口。
+> 实现背景见 ADR-0037（学习中心）与 ADR-0039（导入界面、docx/pdf 解析、请求体加固）。
+
+## 1. 界面操作（推荐）
+
+1. 用 admin 账号登录 `https://learn.kevivian.com/`。
+2. 打开「教材知识库」→ 下方出现「导入 / 更新教材」区。
+3. 选择文件：
+   - `.docx` / `.pdf`：先解析成**草稿**（不落库），下方文本框出现 JSON，并在上方列出注意事项；
+   - `.json`：直接填入文本框（用于回传上次导出的内容）。
+4. **校对本节最关键**：把 `textbook.subject`、`textbook.grade` 改成与孩子年级
+   完全一致的写法（见 §4），补全 `title`，检查章节层级与知识点。
+5. 点「导入」。成功后右侧/下方显示章节树；同名教材（键见 §3）会被整本替换。
+6. 需要修改已导入的教材：点开该教材 → 「导出 JSON」→ 本地编辑 → 重新导入 → 删除旧版自动完成。
+7. 删除：仅 `已导入`（`source=UPLOADED`）的教材有「删除教材」按钮；内置示例不可删。
+
+## 2. curl 兜底（界面不可用时）
+
+```bash
+# 1) 取 token：admin 登录 learn 后，DevTools → Network 任选 /api/learn/... 请求，
+#    复制 Authorization: Bearer xxx（默认有效期 5 分钟）
+TOKEN=...
+
+# 2) 导入（JSON）
+curl -sS -X POST https://learn.kevivian.com/api/learn/textbooks/import \
+  -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' \
+  --data-binary @textbook.json
+
+# 3) 解析 docx/pdf 为草稿（输出可直接改成 textbook.json）
+curl -sS -X POST https://learn.kevivian.com/api/learn/textbooks/parse \
+  -H "Authorization: Bearer $TOKEN" \
+  -F "file=@三年级数学.docx"
+
+# 4) 导出（与导入同构）
+curl -sS https://learn.kevivian.com/api/learn/textbooks/<id>/export \
+  -H "Authorization: Bearer $TOKEN" -o exported.json
+
+# 5) 删除
+curl -sS -X DELETE https://learn.kevivian.com/api/learn/textbooks/<id> \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+`triagedeck-spa` 关闭了 direct grant，不能拿用户名密码换 token；需要脚本化时可用
+`triagedeck-guest` 客户端（`directAccessGrantsEnabled=true`）的 password grant。
+
+## 3. 请求体与限制
+
+```json
+{
+  "textbook": { "subject": "数学", "grade": "三年级", "publisher": "人教版", "edition": "2024", "title": "三年级数学上册" },
+  "chapters": [{
+    "title": "第一单元 小数乘法",
+    "description": "可选，≤1000 字",
+    "content": "章节原文/讲解，≤20000 字（入库按 2000 字切片段）",
+    "knowledgePoints": [{ "code": "M3-1-1", "name": "小数乘整数", "description": "…" }],
+    "children": []
+  }]
+}
+```
+
+| 项 | 限制 |
+|---|---|
+| 请求体 | ≤8MB（`LEARN_MAX_TEXTBOOK_BYTES`）；按实际读取字节计数，chunked 也无法绕过 |
+| `subject` / `grade` / `title` | 必填；≤32 / ≤16 / ≤200 |
+| `publisher` / `edition` | 可选；≤64 / ≤32 |
+| `chapters` | 至少 1 个，可递归 `children` |
+| 章节 `title` / `description` / `content` | ≤200 / ≤1000 / ≤20000 |
+| 章节路径 | 服务端自动拼「A / B / C」，≤500 |
+| 知识点 `code` / `name` / `description` | 必填 ≤64、必填 ≤200、≤1000 |
+| 知识点 `code` 重复（同章节） | **后者覆盖**，不报错 |
+| `.docx` / `.pdf` 解析 | 文件 ≤20MB（`LEARN_MAX_DOCUMENT_BYTES`），pdf ≤1500 页（`LEARN_MAX_PARSE_PAGES`） |
+
+幂等键：`(subject, grade, publisher, edition)`。同键的 `UPLOADED` 教材整本替换；
+同键的 `BUILTIN`（内置示例）不可覆盖、不可删除。
+
+## 4. 最容易踩的坑：学科 / 年级必须一字不差
+
+错题定位的召回是按**精确等值**过滤：
+
+```sql
+where (:subject = '' or t.subject = :subject)
+  and (:grade   = '' or t.grade   = :grade)
+```
+
+而分析时传入的 `subject`/`grade` 来自「孩子当前生效年级」（家长在「我的档案」里手填）。
+所以教材的 `subject`/`grade` 必须与孩子那条记录**完全一致**（空格、全角/半角、「3年级」vs「三年级」都算不同）。
+
+自检 SQL（在生产库只读执行）：
+
+```sql
+-- 孩子年级写法
+select c.name, g.grade, g.subject, g.publisher, g.edition, g.effective
+from learn_child_grade g join learn_child c on c.id = g.child_id
+where g.effective order by c.name;
+
+-- 教材写法
+select subject, grade, publisher, edition, title, source from learn_textbook order by subject, grade;
+```
+
+两边对不上时，召回为空 → 标注拿不到章节 → 总结降级为模板。`publisher`/`edition` 不参与召回，只用于幂等键。
+
+## 5. 解析质量说明
+
+- `.docx`：用段落样式（Heading1/2）判定层级，最可靠；没有样式时退回「第X单元 / 1.1」编号识别；
+  两者都没有则整本作为「全文」单章，并在 `warnings` 里提示。
+- `.pdf`：只能按字号与编号启发式判断，误差明显；
+  扫描版（无文本层）解析为空 → 返回 400，需先 OCR 或改用 docx。
+- 解析永远只是**草稿**：确认后再导入，避免错误结构污染检索语料。
+
+## 6. 常见错误
+
+| 现象 | 原因 |
+|---|---|
+| 400 `VALIDATION_FAILED` | 必填缺失、超长、超 8MB、文件超 20MB、pdf 超页数、非 docx/pdf |
+| 401 | token 过期（默认 5 分钟）或未带 Bearer |
+| 403 | 当前账号不是 admin（缺 `learn:curate`） |
+| 导入后错题定位不到章节 | §4 的学科/年级不一致，或该教材 `content` 太短/太笼统 |

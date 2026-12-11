@@ -23,8 +23,14 @@ public class LearnProperties {
     /** 单个任务图片数上限。 */
     private int maxImagesPerTask = 9;
 
-    /** 管理员导入教材 JSON 的请求体上限（字节），默认 2MB。 */
-    private long maxTextbookBytes = 2L * 1024 * 1024;
+    /** 管理员导入教材 JSON 的请求体上限（字节），默认 8MB（ADR-0039）。 */
+    private long maxTextbookBytes = 8L * 1024 * 1024;
+
+    /** 管理员上传 docx/pdf 解析的文件上限（字节），默认 20MB。 */
+    private long maxDocumentBytes = 20L * 1024 * 1024;
+
+    /** 解析 PDF 的最大页数，超出直接拒绝（避免解压/OCR 式的资源消耗）。 */
+    private int maxParsePages = 1500;
 
     /** 单条切片字符上限（契约 §1.6）。 */
     private int maxChunkChars = 2000;
@@ -75,6 +81,22 @@ public class LearnProperties {
 
     public void setMaxTextbookBytes(long maxTextbookBytes) {
         this.maxTextbookBytes = maxTextbookBytes;
+    }
+
+    public long getMaxDocumentBytes() {
+        return maxDocumentBytes;
+    }
+
+    public void setMaxDocumentBytes(long maxDocumentBytes) {
+        this.maxDocumentBytes = maxDocumentBytes;
+    }
+
+    public int getMaxParsePages() {
+        return maxParsePages;
+    }
+
+    public void setMaxParsePages(int maxParsePages) {
+        this.maxParsePages = maxParsePages;
     }
 
     public int getMaxChunkChars() {

@@ -684,6 +684,64 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /api/learn/textbooks/{id}/export:
+    get:
+      tags: [learn]
+      operationId: exportLearnTextbook
+      summary: 导出为导入同构的草稿（#53，权限 learn:read）
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: 可直接修改后回传导入的草稿
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LearnTextbookDraft' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/learn/textbooks/parse:
+    post:
+      tags: [learn]
+      operationId: parseLearnTextbook
+      summary: 解析 docx/pdf 为草稿（#52，权限 learn:curate；不落库）
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary, description: .docx 或 .pdf，≤20MB }
+      responses:
+        '200':
+          description: 草稿（含 warnings，须管理员校对后再导入）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LearnTextbookDraft' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/learn/capabilities:
+    get:
+      tags: [learn]
+      operationId: getLearnCapabilities
+      summary: 当前用户能否管理教材（#54，权限 learn:read）
+      responses:
+        '200':
+          description: 前端据此显隐管理区；服务端仍以 Casbin 为准
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  canCurate: { type: boolean }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
   /api/learn/tasks:
     get:
       tags: [learn]
@@ -1631,7 +1689,7 @@ components:
         title: { type: string, maxLength: 200 }
         code: { type: string, maxLength: 64 }
         description: { type: string, maxLength: 1000 }
-        content: { type: string, maxLength: 2000 }
+        content: { type: string, maxLength: 20000 }
         knowledgePoints:
           type: array
           items: { $ref: '#/components/schemas/LearnKnowledgePointImport' }
@@ -1646,6 +1704,25 @@ components:
         code: { type: string, maxLength: 64 }
         name: { type: string, maxLength: 200 }
         description: { type: string, maxLength: 1000 }
+
+    LearnTextbookDraft:
+      type: object
+      required: [textbook, chapters]
+      properties:
+        textbook:
+          type: object
+          properties:
+            subject: { type: string, maxLength: 32 }
+            grade: { type: string, maxLength: 16 }
+            publisher: { type: string, maxLength: 64 }
+            edition: { type: string, maxLength: 32 }
+            title: { type: string, maxLength: 200 }
+        chapters:
+          type: array
+          items: { $ref: '#/components/schemas/LearnChapterImport' }
+        warnings:
+          type: array
+          items: { type: string }
 
     LearnImageView:
       type: object

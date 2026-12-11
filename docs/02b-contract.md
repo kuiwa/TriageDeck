@@ -189,7 +189,10 @@
 | 标注框 | `x,y ≥ 0`、`w,h > 0`、`x+w ≤ 1`、`y+h ≤ 1`（相对图片宽高的归一化值） | 400 `VALIDATION_FAILED` |
 | 标注 `label` | 必填；strip 后 1..200 | 400 `VALIDATION_FAILED` |
 | 标注 `errorType` | 可选；`计算错误` / `概念错误` / `审题错误` / `书写错误` / `其他`，缺省归为 `其他` | 自动归一 |
-| 教材导入请求体 | ≤2MB（`app.learn.max-textbook-bytes`）；单条切片 ≤2000 字（超出按长度切分） | 400（超限）/ 自动切分 |
+| 教材导入请求体 | ≤8MB（`app.learn.max-textbook-bytes`，按**实际读取字节数**计数，chunked 无效绕过）；单条切片 ≤2000 字（超出按长度切分） | 400（超限）/ 自动切分 |
+| 教材章节 `content` | ≤20000 字（ADR-0039）；入库时按 2000 字切成切片 | 400 `VALIDATION_FAILED` |
+| 教材知识点 `code` | 同一章节内重复 → **后者覆盖**（不再触发唯一索引 500） | 自动去重 |
+| 教材文档解析 | 仅 `.docx` / `.pdf`；文件 ≤20MB（`app.learn.max-document-bytes`）；pdf ≤1500 页 | 400 `VALIDATION_FAILED` |
 | 阶段汇总时间窗 | `from ≤ to` 且跨度 ≤366 天 | 400 `VALIDATION_FAILED` |
 | 任务图片名 | 去掉路径分隔符与控制字符，最长 200 | 自动清洗 |
 
@@ -1036,6 +1039,33 @@
 ### #35 `DELETE /api/learn/textbooks/{id}`
 
 权限 `learn:curate`。内置示例教材不可删除。错误：400（BUILTIN）、401、403、404。
+
+### #52 `POST /api/learn/textbooks/parse`
+
+权限 `learn:curate`（仅 admin）。`multipart/form-data` 单个 part `file`：`.docx` 或 `.pdf`。
+
+```json
+{ "textbook": { "subject": "", "grade": "", "publisher": "", "edition": "", "title": "文件名" },
+  "chapters": [ { "title": "第一单元", "content": "…", "children": [], "knowledgePoints": [] } ],
+  "warnings": ["请补全学科与年级：错题定位按「学科 + 年级」精确匹配孩子的生效年级"] }
+```
+
+- **不落库**：返回草稿，管理员校对后再调 #34 导入。
+- `.docx` 按段落样式（Heading/outlineLvl）判定层级，无样式时退回「第X单元 / 1.1」编号；
+  `.pdf` 按字号启发式判定，误差较大。
+- `textbook.subject`/`grade` 留空是预期行为：解析无法可靠得知，需管理员填写。
+- 老式 `.doc` 不支持（提示另存为 .docx）。错误：400、401、403。
+
+### #53 `GET /api/learn/textbooks/{id}/export`
+
+权限 `learn:read`。返回与 #34 请求体**完全同构**的草稿（`textbook` + `chapters` + 空 `warnings`），
+行文由该教材的切片按 `ordinal` 拼回；超过 20000 字的章节会拆成「（续 N）」子章。
+可用于「导出 → 修改 → 回传」维护教材。错误：401、403、404。
+
+### #54 `GET /api/learn/capabilities`
+
+权限 `learn:read`。返回 `{"canCurate": true|false}`，供学习中心前端显隐教材管理区。
+这只是体验层开关，导入/删除仍由 Casbin 的 `learn:curate` 把关。
 
 ### #36 `POST /api/learn/tasks`
 

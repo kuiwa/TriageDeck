@@ -5,7 +5,16 @@ import {
   signinWithLocaleLearn,
   signoutLearn,
 } from "./userManager";
-import { learnApi, currentToken, type Annotation, type Child, type Task, type TaskImage } from "./api";
+import {
+  learnApi,
+  currentToken,
+  type Annotation,
+  type Child,
+  type DraftChapter,
+  type Task,
+  type TaskImage,
+  type TextbookDraft,
+} from "./api";
 import { AnnotationCanvas } from "./components/AnnotationCanvas";
 import { MarkdownView } from "./components/MarkdownView";
 
@@ -31,6 +40,7 @@ export function LearnApp() {
   const [authError, setAuthError] = useState(false);
   const [actorName, setActorName] = useState("");
   const [displayName, setDisplayName] = useState("");
+  const [canCurate, setCanCurate] = useState(false);
   const [view, setView] = useState<View>("tasks");
   const [children, setChildren] = useState<Child[]>([]);
   const [activeChildId, setActiveChildId] = useState<string | null>(null);
@@ -61,6 +71,15 @@ export function LearnApp() {
       active = false;
     };
   }, []);
+
+  // 管理区显隐：后端按 Casbin 判定，前端只负责体验（ADR-0039）
+  useEffect(() => {
+    if (!ready) return;
+    void learnApi
+      .capabilities()
+      .then(result => setCanCurate(result.canCurate))
+      .catch(() => setCanCurate(false));
+  }, [ready]);
 
   // 档案昵称比 Keycloak 用户名更贴近使用者，有就优先显示
   useEffect(() => {
@@ -184,7 +203,7 @@ export function LearnApp() {
         />
       )}
 
-      {view === "textbooks" && <TextbookPanel onError={setError} />}
+      {view === "textbooks" && <TextbookPanel canCurate={canCurate} onError={setError} />}
 
       {view === "tasks" && (
         <TasksPanel
@@ -622,25 +641,138 @@ function TasksPanel(props: {
   );
 }
 
-function TextbookPanel(props: { onError: (message: string) => void }) {
+/** 把 JSON 文本解析成导入结构；只做最小校验，字段级限制仍由服务端负责。 */
+function parseDraft(text: string): { textbook: TextbookDraft["textbook"]; chapters: DraftChapter[] } {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw new Error("JSON 格式有误，请检查逗号与括号");
+  }
+  if (typeof parsed !== "object" || parsed === null) {
+    throw new Error("JSON 顶层必须是对象 { textbook, chapters }");
+  }
+  const record = parsed as Record<string, unknown>;
+  const meta = record.textbook;
+  if (typeof meta !== "object" || meta === null) {
+    throw new Error("缺少 textbook 字段");
+  }
+  if (!Array.isArray(record.chapters) || record.chapters.length === 0) {
+    throw new Error("chapters 必须是非空数组");
+  }
+  const fields = meta as Record<string, unknown>;
+  const readField = (key: string) => (typeof fields[key] === "string" ? (fields[key] as string) : "");
+  return {
+    textbook: {
+      subject: readField("subject"),
+      grade: readField("grade"),
+      publisher: readField("publisher"),
+      edition: readField("edition"),
+      title: readField("title"),
+    },
+    chapters: record.chapters as DraftChapter[],
+  };
+}
+
+function downloadJson(fileName: string, data: unknown) {
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = fileName;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+function TextbookPanel(props: {
+  canCurate: boolean;
+  onError: (message: string) => void;
+}) {
   const [textbooks, setTextbooks] = useState<Awaited<ReturnType<typeof learnApi.textbooks>>>([]);
   const [detail, setDetail] = useState<Awaited<ReturnType<typeof learnApi.textbook>> | null>(null);
+  const [draftText, setDraftText] = useState("");
+  const [warnings, setWarnings] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+
+  const reload = () =>
+    learnApi.textbooks().then(setTextbooks).catch(e => props.onError(String(e)));
 
   useEffect(() => {
-    void learnApi.textbooks().then(setTextbooks).catch(e => props.onError(String(e)));
+    void reload();
   }, []);
+
+  const fail = (e: unknown) => props.onError(e instanceof Error ? e.message : String(e));
+
+  const pickFile = async (file: File | undefined) => {
+    if (!file) return;
+    setWarnings([]);
+    try {
+      if (file.name.toLowerCase().endsWith(".json")) {
+        setDraftText(await file.text());
+        return;
+      }
+      setBusy(true);
+      const draft = await learnApi.parseTextbook(file);
+      setDraftText(JSON.stringify({ textbook: draft.textbook, chapters: draft.chapters }, null, 2));
+      setWarnings(draft.warnings);
+    } catch (e) {
+      fail(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const submitDraft = async () => {
+    try {
+      setBusy(true);
+      const payload = parseDraft(draftText);
+      const saved = await learnApi.importTextbook(payload);
+      setDetail(saved);
+      setDraftText("");
+      setWarnings([]);
+      await reload();
+    } catch (e) {
+      fail(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const exportBook = async () => {
+    if (!detail) return;
+    try {
+      const draft = await learnApi.exportTextbook(detail.id);
+      downloadJson(`${draft.textbook.title || detail.title}.json`, {
+        textbook: draft.textbook,
+        chapters: draft.chapters,
+      });
+    } catch (e) {
+      fail(e);
+    }
+  };
+
+  const removeBook = async () => {
+    if (!detail || !window.confirm(`确定删除《${detail.title}》？已有任务与标注不受影响。`)) return;
+    try {
+      await learnApi.deleteTextbook(detail.id);
+      setDetail(null);
+      await reload();
+    } catch (e) {
+      fail(e);
+    }
+  };
 
   return (
     <main className="learn-main">
       <section className="learn-card">
         <h2>教材知识库</h2>
         <p className="learn-hint">
-          仓库自带的是自编示例教材；真实教材需由管理员导入已获授权的内容。错题定位会在这些章节与知识点里检索。
+          仓库自带的是自编示例教材；真实教材由管理员导入已获授权的内容。错题定位会在这些章节与知识点里检索。
         </p>
         <ul className="learn-textbooks">
           {textbooks.map(book => (
             <li key={book.id}>
-              <button onClick={() => void learnApi.textbook(book.id).then(setDetail).catch(e => props.onError(String(e)))}>
+              <button onClick={() => void learnApi.textbook(book.id).then(setDetail).catch(fail)}>
                 <strong>{book.title}</strong>
                 <span>
                   {book.subject} · {book.grade} · {book.publisher || "未标注出版社"}
@@ -656,11 +788,68 @@ function TextbookPanel(props: { onError: (message: string) => void }) {
         </ul>
       </section>
 
+      {props.canCurate && (
+        <section className="learn-card">
+          <h2>导入 / 更新教材</h2>
+          <p className="learn-hint">
+            选择 .docx / .pdf 会先解析成草稿（不落库），确认后点「导入」；也可以直接选 .json。
+            学科与年级必须与孩子在「我的档案」里的年级写法完全一致，否则错题定位匹配不到。
+          </p>
+          <div className="learn-form">
+            <label>
+              选择文件
+              <input
+                type="file"
+                accept=".json,.docx,.pdf"
+                disabled={busy}
+                onChange={e => void pickFile(e.target.files?.[0])}
+              />
+            </label>
+          </div>
+          {warnings.length > 0 && (
+            <ul className="learn-warn-list">
+              {warnings.map(warning => (
+                <li key={warning}>{warning}</li>
+              ))}
+            </ul>
+          )}
+          <textarea
+            className="learn-json"
+            value={draftText}
+            spellCheck={false}
+            placeholder='{"textbook": {"subject": "数学", "grade": "三年级", "title": "…"}, "chapters": [...]}'
+            onChange={e => setDraftText(e.target.value)}
+          />
+          <div className="learn-actions">
+            <button className="learn-primary" disabled={busy || !draftText.trim()} onClick={() => void submitDraft()}>
+              {busy ? "处理中…" : "导入"}
+            </button>
+            <button className="learn-secondary" disabled={busy} onClick={() => setDraftText("")}>
+              清空
+            </button>
+          </div>
+        </section>
+      )}
+
       {detail && (
         <section className="learn-card">
-          <h2>
-            {detail.title} · {detail.chapters.length} 章
-          </h2>
+          <div className="learn-detail-head">
+            <h2>
+              {detail.title} · {detail.chapters.length} 章
+            </h2>
+            {props.canCurate && (
+              <div className="learn-actions">
+                <button className="learn-secondary" onClick={() => void exportBook()}>
+                  导出 JSON
+                </button>
+                {detail.source !== "BUILTIN" && (
+                  <button className="learn-danger" onClick={() => void removeBook()}>
+                    删除教材
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
           <ul className="learn-chapters">
             {detail.chapters.map(chapter => (
               <li key={chapter.id} className={chapter.parentId ? "child" : ""}>

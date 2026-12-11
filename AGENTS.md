@@ -124,6 +124,7 @@ platform → 无业务依赖（注解、事件总线、Kafka、错误、ID、时
 | 文档 | `org.springdoc:springdoc-openapi-starter-webmvc-ui` |
 | AI | `org.springframework.ai:spring-ai-starter-model-openai`（1.0.x 系列） |
 | 测试 | `spring-boot-starter-test`, `org.archunit:archunit-junit5`, `org.testcontainers:postgresql`/`kafka`, `com.github.dasniko:testcontainers-keycloak` |
+| 教材文档解析 | `org.apache.poi:poi-ooxml`（.docx）、`org.apache.pdfbox:pdfbox`（.pdf）；ADR-0039，仅 admin 教材导入使用 |
 
 > 版本号**以 `libs.versions.toml` 为准**。清单里没写的库视为未授权；如需引入，先停下来说明理由。
 > 前端**当前使用**：`react` `react-dom` `vite` `typescript` `@tanstack/react-query` `oidc-client-ts` `openapi-typescript`。

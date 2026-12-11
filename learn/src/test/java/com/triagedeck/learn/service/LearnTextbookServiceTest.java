@@ -1,0 +1,90 @@
+package com.triagedeck.learn.service;
+
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+import com.triagedeck.learn.api.LearnTextbookDetailView;
+import com.triagedeck.learn.api.LearnTextbookImportRequest;
+import com.triagedeck.learn.config.LearnProperties;
+import com.triagedeck.learn.domain.TextbookSource;
+import com.triagedeck.learn.repo.LearnTextbookRepository;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import org.junit.jupiter.api.Test;
+
+/** 导入时的知识点去重：同 code 后者覆盖，不再撞唯一索引返回 500（ADR-0039）。 */
+class LearnTextbookServiceTest {
+
+    private final RecordingRepository repository = new RecordingRepository();
+    private final LearnTextbookService service = new LearnTextbookService(repository, new LearnProperties());
+
+    @Test
+    void should_overwrite_duplicate_knowledge_point_code() {
+        service.importTextbook("admin", request(List.of(
+                point("M3-1", "旧名称", "旧说明"),
+                point("M3-2", "另一个知识点", ""),
+                point("M3-1", "新名称", "新说明"))), TextbookSource.UPLOADED);
+
+        assertThat(repository.pointCodes).containsExactly("M3-1", "M3-2");
+        assertThat(repository.points).containsExactly("M3-1:新名称", "M3-2:另一个知识点");
+    }
+
+    private static LearnTextbookImportRequest request(List<LearnTextbookImportRequest.KnowledgePoint> points) {
+        return new LearnTextbookImportRequest(
+                new LearnTextbookImportRequest.Textbook("数学", "三年级", "出版社", "2024", "教材"),
+                List.of(new LearnTextbookImportRequest.Chapter(
+                        "第一单元", "", "", "正文", List.of(), points)));
+    }
+
+    private static LearnTextbookImportRequest.KnowledgePoint point(String code, String name, String description) {
+        return new LearnTextbookImportRequest.KnowledgePoint(code, name, description);
+    }
+
+    private static final class RecordingRepository extends LearnTextbookRepository {
+
+        private final List<String> pointCodes = new ArrayList<>();
+        private final List<String> points = new ArrayList<>();
+
+        RecordingRepository() {
+            super(null);
+        }
+
+        @Override
+        public Optional<UUID> findIdByKey(String subject, String grade, String publisher, String edition) {
+            return Optional.empty();
+        }
+
+        @Override
+        public void insertTextbook(UUID id, String subject, String grade, String publisher,
+                                   String edition, String title, String source,
+                                   String createdBy, Instant now) {
+            // 不需要落库：只验证服务层的组装行为
+        }
+
+        @Override
+        public void insertChapter(UUID id, UUID textbookId, UUID parentId, int ordinal,
+                                  String title, String path, Instant now) {
+        }
+
+        @Override
+        public void insertKnowledgePoint(UUID id, UUID chapterId, String code, String name, String description) {
+            pointCodes.add(code);
+            points.add(code + ":" + name);
+        }
+
+        @Override
+        public void insertChunk(UUID id, UUID textbookId, UUID chapterId, UUID knowledgePointId,
+                                int ordinal, String content, int charCount) {
+        }
+
+        @Override
+        public Optional<LearnTextbookDetailView> findTextbook(UUID id) {
+            return Optional.of(new LearnTextbookDetailView(id, "数学", "三年级", "出版社", "2024",
+                    "教材", TextbookSource.UPLOADED.name(), List.of()));
+        }
+    }
+}

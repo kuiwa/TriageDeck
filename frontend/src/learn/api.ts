@@ -135,6 +135,32 @@ export interface TextbookDetail {
   chapters: Chapter[];
 }
 
+/** 教材导入草稿：解析 docx/pdf 或导出得到，结构可直接回传导入接口。 */
+export interface TextbookDraft {
+  textbook: {
+    subject: string;
+    grade: string;
+    publisher: string;
+    edition: string;
+    title: string;
+  };
+  chapters: DraftChapter[];
+  warnings: string[];
+}
+
+export interface DraftChapter {
+  title: string;
+  code?: string;
+  description?: string;
+  content?: string;
+  children?: DraftChapter[];
+  knowledgePoints?: { code: string; name: string; description?: string }[];
+}
+
+export interface LearnCapabilities {
+  canCurate: boolean;
+}
+
 export interface TaskImage {
   id: string;
   ordinal: number;
@@ -248,6 +274,32 @@ export const learnApi = {
       .then(r => json<Textbook[]>(r, "TEXTBOOK_FAILED")),
   textbook: (id: string) =>
     learnFetch(`/api/learn/textbooks/${id}`).then(r => json<TextbookDetail>(r, "TEXTBOOK_FAILED")),
+
+  /** 当前用户能否管理教材（导入/导出/删除）；隐藏只是体验，服务端仍以 Casbin 为准。 */
+  capabilities: () =>
+    learnFetch("/api/learn/capabilities").then(r => json<LearnCapabilities>(r, "CAPABILITIES_FAILED")),
+
+  /** 解析 docx/pdf 得到草稿，不落库。 */
+  parseTextbook: (file: File) => {
+    const form = new FormData();
+    form.append("file", file);
+    return learnFetch("/api/learn/textbooks/parse", { method: "POST", body: form }).then(r =>
+      json<TextbookDraft>(r, "PARSE_FAILED"),
+    );
+  },
+
+  exportTextbook: (id: string) =>
+    learnFetch(`/api/learn/textbooks/${id}/export`).then(r => json<TextbookDraft>(r, "EXPORT_FAILED")),
+
+  importTextbook: (body: { textbook: TextbookDraft["textbook"]; chapters: DraftChapter[] }) =>
+    learnFetch("/api/learn/textbooks/import", jsonInit("POST", body)).then(r =>
+      json<TextbookDetail>(r, "IMPORT_FAILED"),
+    ),
+
+  deleteTextbook: (id: string) =>
+    learnFetch(`/api/learn/textbooks/${id}`, { method: "DELETE" }).then(r =>
+      r.ok ? undefined : json<never>(r, "TEXTBOOK_FAILED"),
+    ),
 
   tasks: (childId?: string, page = 0, size = 20) => {
     const params = new URLSearchParams({ page: String(page), size: String(size) });

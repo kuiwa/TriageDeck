@@ -15,6 +15,9 @@ dependencies {
     // 教材检索用 NamedParameterJdbcTemplate（spring-jdbc 随 data-jpa 传递引入）
     implementation(project(":platform"))
     implementation(project(":security"))
+    // 教材导入：docx / pdf 解析（ADR-0039）
+    implementation(libs.poi.ooxml)
+    implementation(libs.pdfbox)
     testImplementation(libs.spring.boot.test)
     testImplementation(libs.archunit)
     // 学习中心 SQL 回归（ADR-0038）：真库跑 Flyway + 具名参数查询

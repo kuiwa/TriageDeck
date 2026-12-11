@@ -11,6 +11,9 @@ import jakarta.validation.constraints.Size;
 /**
  * 管理员导入教材（教材元数据 + 章节树 + 知识点 + 可选切片）。
  * 切片为空时用「章节路径 + 知识点名称 + 描述」自动生成，保证检索有内容可召回。
+ *
+ * <p>{@code content} 上限 20000 字（契约 §1.6）：整节教材常超过 2000 字，入库时仍按
+ * {@code app.learn.max-chunk-chars} 切成切片，检索不受影响。</p>
  */
 public record LearnTextbookImportRequest(
         @NotNull @Valid Textbook textbook,
@@ -28,7 +31,7 @@ public record LearnTextbookImportRequest(
             @NotBlank @Size(max = 200) String title,
             @Size(max = 64) String code,
             @Size(max = 1000) String description,
-            @Size(max = 2000) String content,
+            @Size(max = 20000) String content,
             List<@Valid Chapter> children,
             List<@Valid KnowledgePoint> knowledgePoints) {
     }
