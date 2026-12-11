@@ -3,10 +3,14 @@ package com.triagedeck.learn.service;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
+import com.triagedeck.learn.api.LearnChapterView;
+import com.triagedeck.learn.api.LearnKnowledgePointView;
 import com.triagedeck.learn.api.LearnTextbookDetailView;
+import com.triagedeck.learn.api.LearnTextbookDraft;
 import com.triagedeck.learn.api.LearnTextbookImportRequest;
 import com.triagedeck.learn.config.LearnProperties;
 import com.triagedeck.learn.domain.TextbookSource;
@@ -33,6 +37,30 @@ class LearnTextbookServiceTest {
         assertThat(repository.points).containsExactly("M3-1:新名称", "M3-2:另一个知识点");
     }
 
+    @Test
+    void should_export_import_shape_with_nested_chapters_and_content() {
+        UUID textbookId = UUID.randomUUID();
+        UUID unitId = UUID.randomUUID();
+        UUID sectionId = UUID.randomUUID();
+        repository.flat = List.of(
+                new LearnChapterView(unitId, null, 1, "第一单元", "第一单元", List.of(
+                        new LearnKnowledgePointView(UUID.randomUUID(), "M3-1", "小数乘法", "说明"))),
+                new LearnChapterView(sectionId, unitId, 1, "1.1 小节", "第一单元 / 1.1 小节", List.of()));
+        repository.chunks.put(unitId, "单元正文");
+        repository.chunks.put(sectionId, "小节正文");
+
+        LearnTextbookDraft draft = service.export(textbookId);
+
+        assertThat(draft.textbook().subject()).isEqualTo("数学");
+        assertThat(draft.chapters()).hasSize(1);
+        assertThat(draft.chapters().get(0).title()).isEqualTo("第一单元");
+        assertThat(draft.chapters().get(0).content()).isEqualTo("单元正文");
+        assertThat(draft.chapters().get(0).knowledgePoints()).hasSize(1);
+        assertThat(draft.chapters().get(0).children()).hasSize(1);
+        assertThat(draft.chapters().get(0).children().get(0).content()).isEqualTo("小节正文");
+        assertThat(draft.warnings()).isEmpty();
+    }
+
     private static LearnTextbookImportRequest request(List<LearnTextbookImportRequest.KnowledgePoint> points) {
         return new LearnTextbookImportRequest(
                 new LearnTextbookImportRequest.Textbook("数学", "三年级", "出版社", "2024", "教材"),
@@ -48,6 +76,8 @@ class LearnTextbookServiceTest {
 
         private final List<String> pointCodes = new ArrayList<>();
         private final List<String> points = new ArrayList<>();
+        private final Map<UUID, String> chunks = new java.util.HashMap<>();
+        private List<LearnChapterView> flat = List.of();
 
         RecordingRepository() {
             super(null);
@@ -84,7 +114,12 @@ class LearnTextbookServiceTest {
         @Override
         public Optional<LearnTextbookDetailView> findTextbook(UUID id) {
             return Optional.of(new LearnTextbookDetailView(id, "数学", "三年级", "出版社", "2024",
-                    "教材", TextbookSource.UPLOADED.name(), List.of()));
+                    "教材", TextbookSource.UPLOADED.name(), flat));
+        }
+
+        @Override
+        public Map<UUID, String> chunkContents(UUID textbookId) {
+            return chunks;
         }
     }
 }
