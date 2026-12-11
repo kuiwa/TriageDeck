@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { userManager } from "../auth/userManager";
-import { signinWithLocale } from "../auth/userManager";
+import { learnUserManager, LEARN_CALLBACK_PATH, signinWithLocaleLearn } from "./userManager";
 import { learnApi, currentToken, type Annotation, type Child, type Task, type TaskImage } from "./api";
 import { AnnotationCanvas } from "./components/AnnotationCanvas";
 import { MarkdownView } from "./components/MarkdownView";
@@ -34,13 +33,14 @@ export function LearnApp() {
   useEffect(() => {
     let active = true;
     (async () => {
-      if (window.location.pathname === "/callback") {
-        await userManager.signinRedirectCallback();
+      if (window.location.pathname === LEARN_CALLBACK_PATH) {
+        await learnUserManager.signinRedirectCallback();
+        // 处理完授权码就回到干净 URL，避免刷新时重放 code
         window.history.replaceState({}, "", "/");
       }
-      const user = await userManager.getUser();
+      const user = await learnUserManager.getUser();
       if (!user || user.expired) {
-        await signinWithLocale();
+        await signinWithLocaleLearn();
         return;
       }
       if (active) setReady(true);
