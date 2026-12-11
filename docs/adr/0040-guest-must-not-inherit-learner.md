@@ -84,5 +84,5 @@ kcadm remove-roles -r "$REALM" --uusername guest --rolename default-roles-triage
 
 ## 提交记录
 
-- commit-id：待回填
+- commit-id：`481afe0`
 - 提交信息：`fix(keycloak): 游客账号不再继承 learner，避免公开凭据获得学习中心写权限 [ai-generated]`
