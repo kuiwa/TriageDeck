@@ -15,6 +15,10 @@ public class SpaWebConfig implements WebMvcConfigurer {
     public void addViewControllers(ViewControllerRegistry registry) {
         registry.addViewController("/callback").setViewName("forward:/index.html");
 
+        // 学习中心（learn.<域名>）用独立的回调路径，避免与控制台的 /callback 抢同一个 SPA：
+        // 两个子域同源时都叫 /callback 会 forward 到控制台 index.html（ADR-0037）。
+        registry.addViewController("/learn/callback").setViewName("forward:/learn/index.html");
+
         // 官网首页（static/landing/index.html）。Spring Boot 的欢迎页只解析根路径，
         // 子目录 /landing/ 不会自动落到 index.html，这里显式补上，方便分享 /landing 链接。
         registry.addViewController("/landing").setViewName("redirect:/landing/index.html");

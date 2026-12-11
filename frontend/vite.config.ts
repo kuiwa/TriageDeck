@@ -24,6 +24,17 @@ function runtimeConfigPlugin(keycloakUrl: string, guest: GuestDevConfig | null):
         res.setHeader("Cache-Control", "no-store");
         res.end(body);
       });
+      // 学习中心的 OIDC 回调路径在 dev 下没有对应静态文件（生产由后端 forward 到
+      // learn/index.html），这里直接改写请求，避免落到控制台 SPA 或 404。
+      // 不依赖 @types/node：url 用一个最小结构断言取/写，避免引入 node 类型。
+      server.middlewares.use((req, _res, next) => {
+        const mutable = req as unknown as { url?: string };
+        // tsconfig.node.json 的 lib 目标较低，这里用 indexOf 而不是 startsWith
+        if (mutable.url !== undefined && mutable.url.indexOf("/learn/callback") === 0) {
+          mutable.url = "/learn/index.html";
+        }
+        next();
+      });
     }
   };
 }
