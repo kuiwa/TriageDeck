@@ -14,6 +14,7 @@ import {
   type Task,
   type TaskImage,
   type TextbookDraft,
+  type TextbookJob,
 } from "./api";
 import { AnnotationCanvas } from "./components/AnnotationCanvas";
 import { MarkdownView } from "./components/MarkdownView";
@@ -684,6 +685,19 @@ function downloadJson(fileName: string, data: unknown) {
   URL.revokeObjectURL(url);
 }
 
+const MAX_DOCUMENT_MB = 100;
+
+const JOB_STATUS_LABEL: Record<string, string> = {
+  PENDING: "排队中",
+  PARSING: "解析中",
+  READY: "草稿就绪",
+  FAILED: "解析失败",
+};
+
+function formatBytes(bytes: number): string {
+  return `${(bytes / (1024 * 1024)).toFixed(1)}MB`;
+}
+
 function TextbookPanel(props: {
   canCurate: boolean;
   onError: (message: string) => void;
@@ -693,32 +707,94 @@ function TextbookPanel(props: {
   const [draftText, setDraftText] = useState("");
   const [warnings, setWarnings] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
+  const [job, setJob] = useState<TextbookJob | null>(null);
+  const [jobs, setJobs] = useState<TextbookJob[]>([]);
+  const [pendingFile, setPendingFile] = useState<File | null>(null);
 
   const reload = () =>
     learnApi.textbooks().then(setTextbooks).catch(e => props.onError(String(e)));
 
+  const reloadJobs = () =>
+    learnApi.textbookJobs(5).then(setJobs).catch(() => undefined);
+
   useEffect(() => {
     void reload();
+    void reloadJobs();
   }, []);
+
+  // 后台解析：PENDING/PARSING 时轮询，READY 自动填入草稿，FAILED 保留原因（ADR-0041）
+  useEffect(() => {
+    if (!job || (job.status !== "PENDING" && job.status !== "PARSING")) return;
+    const timer = window.setInterval(() => {
+      void learnApi
+        .textbookJob(job.id)
+        .then(next => {
+          setJob(next);
+          if (next.status === "READY" && next.draft) {
+            setDraftText(
+              JSON.stringify({ textbook: next.draft.textbook, chapters: next.draft.chapters }, null, 2),
+            );
+            setWarnings(next.draft.warnings ?? []);
+            void reloadJobs();
+          } else if (next.status === "FAILED") {
+            void reloadJobs();
+          }
+        })
+        .catch(e => {
+          props.onError(e instanceof Error ? e.message : String(e));
+          setJob(null);
+        });
+    }, 1500);
+    return () => window.clearInterval(timer);
+  }, [job?.id, job?.status]);
 
   const fail = (e: unknown) => props.onError(e instanceof Error ? e.message : String(e));
 
-  const pickFile = async (file: File | undefined) => {
-    if (!file) return;
-    setWarnings([]);
+  const startParse = async (file: File) => {
+    if (!/\.(docx|pdf)$/i.test(file.name)) {
+      props.onError("只支持 .docx / .pdf 解析；其它格式请改用 JSON 导入");
+      return;
+    }
+    if (file.size > MAX_DOCUMENT_MB * 1024 * 1024) {
+      props.onError(`文件 ${formatBytes(file.size)} 超过 ${MAX_DOCUMENT_MB}MB 上限，请压缩或拆分后重试`);
+      return;
+    }
     try {
-      if (file.name.toLowerCase().endsWith(".json")) {
-        setDraftText(await file.text());
-        return;
-      }
-      setBusy(true);
-      const draft = await learnApi.parseTextbook(file);
-      setDraftText(JSON.stringify({ textbook: draft.textbook, chapters: draft.chapters }, null, 2));
-      setWarnings(draft.warnings);
+      setWarnings([]);
+      setDraftText("");
+      const created = await learnApi.createTextbookJob(file);
+      setPendingFile(file);
+      setJob(created);
+      await reloadJobs();
     } catch (e) {
       fail(e);
-    } finally {
-      setBusy(false);
+    }
+  };
+
+  const pickFile = async (file: File | undefined) => {
+    if (!file) return;
+    if (file.name.toLowerCase().endsWith(".json")) {
+      setJob(null);
+      setPendingFile(null);
+      setWarnings([]);
+      setDraftText(await file.text());
+      return;
+    }
+    await startParse(file);
+  };
+
+  const retryParse = () => {
+    if (pendingFile) void startParse(pendingFile);
+  };
+
+  const removeJob = async (item: TextbookJob) => {
+    if (!window.confirm(`删除任务「${item.fileName}」？已导入的教材不受影响。`)) return;
+    try {
+      await learnApi.deleteTextbookJob(item.id);
+      if (job?.id === item.id) setJob(null);
+      await reloadJobs();
+    } catch (e) {
+      fail(e);
     }
   };
 
@@ -762,6 +838,8 @@ function TextbookPanel(props: {
     }
   };
 
+  const parsing = job !== null && (job.status === "PENDING" || job.status === "PARSING");
+
   return (
     <main className="learn-main">
       <section className="learn-card">
@@ -792,8 +870,8 @@ function TextbookPanel(props: {
         <section className="learn-card">
           <h2>导入 / 更新教材</h2>
           <p className="learn-hint">
-            选择 .docx / .pdf 会先解析成草稿（不落库），确认后点「导入」；也可以直接选 .json。
-            学科与年级必须与孩子在「我的档案」里的年级写法完全一致，否则错题定位匹配不到。
+            选择 .docx / .pdf（≤{MAX_DOCUMENT_MB}MB）会先建解析任务，进度可在下方查看；解析完成后再确认导入。
+            也可以直接选 .json。学科与年级必须与孩子在「我的档案」里的年级写法完全一致，否则错题定位匹配不到。
           </p>
           <div className="learn-form">
             <label>
@@ -801,11 +879,58 @@ function TextbookPanel(props: {
               <input
                 type="file"
                 accept=".json,.docx,.pdf"
-                disabled={busy}
+                disabled={busy || parsing}
                 onChange={e => void pickFile(e.target.files?.[0])}
               />
             </label>
           </div>
+
+          {job && (
+            <div className="learn-job">
+              <div className="learn-job-head">
+                <strong>{job.fileName}</strong>
+                <small>{formatBytes(job.byteSize)}</small>
+              </div>
+              <div className="learn-job-state">
+                {JOB_STATUS_LABEL[job.status] ?? job.status}
+                {parsing && ` ${job.progress}%`}
+              </div>
+              {parsing && (
+                <div className="learn-progress">
+                  <div style={{ width: `${job.progress}%` }} />
+                </div>
+              )}
+              {job.status === "FAILED" && (
+                <>
+                  <p className="learn-error">{job.message || "解析失败"}</p>
+                  {pendingFile && (
+                    <button className="learn-secondary" onClick={retryParse}>
+                      重试
+                    </button>
+                  )}
+                </>
+              )}
+            </div>
+          )}
+
+          {jobs.length > 0 && (
+            <ul className="learn-jobs">
+              {jobs.map(item => (
+                <li key={item.id}>
+                  <span>
+                    {item.fileName} · {formatBytes(item.byteSize)} ·{" "}
+                    {JOB_STATUS_LABEL[item.status] ?? item.status}
+                    {item.status === "PARSING" && ` ${item.progress}%`}
+                    {item.status === "FAILED" && item.message ? `（${item.message}）` : ""}
+                  </span>
+                  <button className="learn-link" onClick={() => void removeJob(item)}>
+                    删除
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+
           {warnings.length > 0 && (
             <ul className="learn-warn-list">
               {warnings.map(warning => (

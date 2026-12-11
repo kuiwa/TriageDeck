@@ -521,18 +521,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/learn/textbooks/parse": {
+    "/api/learn/textbook-jobs": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** 最近解析任务（#56，权限 learn:curate） */
+        get: operations["listLearnTextbookJobs"];
         put?: never;
-        /** 解析 docx/pdf 为草稿（#52，权限 learn:curate；不落库） */
-        post: operations["parseLearnTextbook"];
+        /**
+         * 建教材解析任务（#55，权限 learn:curate；202）
+         * @description 文件流式落盘后立即返回，解析在后台执行；用
+         */
+        post: operations["createLearnTextbookJob"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/learn/textbook-jobs/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 任务进度与草稿（#57，权限 learn:curate） */
+        get: operations["getLearnTextbookJob"];
+        put?: never;
+        post?: never;
+        /** 删除解析任务与草稿（#58，权限 learn:curate） */
+        delete: operations["deleteLearnTextbookJob"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1173,6 +1195,25 @@ export interface components {
             code: string;
             name: string;
             description?: string;
+        };
+        LearnTextbookJobView: {
+            /** Format: uuid */
+            id: string;
+            fileName: string;
+            /** Format: int64 */
+            byteSize: number;
+            /** @enum {string} */
+            status: "PENDING" | "PARSING" | "READY" | "FAILED";
+            progress: number;
+            message: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        LearnTextbookJobDetail: components["schemas"]["LearnTextbookJobView"] & {
+            /** @description 仅 status=READY 时非空 */
+            draft?: components["schemas"]["LearnTextbookDraft"] | null;
         };
         LearnTextbookDraft: {
             textbook: {
@@ -2399,7 +2440,31 @@ export interface operations {
             404: components["responses"]["NotFound"];
         };
     };
-    parseLearnTextbook: {
+    listLearnTextbookJobs: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 按创建时间倒序 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearnTextbookJobView"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    createLearnTextbookJob: {
         parameters: {
             query?: never;
             header?: never;
@@ -2411,25 +2476,73 @@ export interface operations {
                 "multipart/form-data": {
                     /**
                      * Format: binary
-                     * @description .docx 或 .pdf，≤20MB
+                     * @description .docx 或 .pdf，≤100MB
                      */
                     file: string;
                 };
             };
         };
         responses: {
-            /** @description 草稿（含 warnings，须管理员校对后再导入） */
-            200: {
+            /** @description 任务已创建（status=PENDING） */
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["LearnTextbookDraft"];
+                    "application/json": components["schemas"]["LearnTextbookJobView"];
                 };
             };
             400: components["responses"]["ValidationFailed"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+        };
+    };
+    getLearnTextbookJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description READY 时 draft 非空，FAILED 时 message 为可展示原因 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearnTextbookJobDetail"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    deleteLearnTextbookJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已删除 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     getLearnCapabilities: {

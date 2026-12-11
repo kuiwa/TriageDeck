@@ -33,6 +33,7 @@ class LearnSqlIT {
     private static PostgreSQLContainer<?> postgres;
     private static LearnTaskRepository taskRepository;
     private static LearnSummaryRepository summaryRepository;
+    private static LearnTextbookJobRepository jobRepository;
 
     private static UUID childA;
     private static UUID childB;
@@ -51,6 +52,7 @@ class LearnSqlIT {
         NamedParameterJdbcTemplate jdbc = new NamedParameterJdbcTemplate(dataSource);
         taskRepository = new LearnTaskRepository(jdbc);
         summaryRepository = new LearnSummaryRepository(jdbc);
+        jobRepository = new LearnTextbookJobRepository(jdbc);
 
         childA = insertChild(jdbc, "小明");
         childB = insertChild(jdbc, "小红");
@@ -85,6 +87,27 @@ class LearnSqlIT {
     void should_filter_stage_reports_by_child_id() {
         assertThat(summaryRepository.findStageReports(OWNER, childB, 20, 0)).hasSize(1);
         assertThat(summaryRepository.countStageReports(OWNER, childB)).isEqualTo(1);
+    }
+
+    @Test
+    void should_store_textbook_job_progress_and_draft() {
+        UUID jobId = UUID.randomUUID();
+        jobRepository.insert(jobId, OWNER, "三年级数学.docx", "application/pdf", 1024,
+                "textbook-jobs/" + jobId + "/source.docx", Instant.now());
+        assertThat(jobRepository.find(jobId, OWNER)).get()
+                .extracting(LearnTextbookJobRepository.JobRow::status).isEqualTo("PENDING");
+
+        jobRepository.updateState(jobId, "PARSING", 40, "", Instant.now());
+        jobRepository.updateReady(jobId, "{\"textbook\":{},\"chapters\":[]}", "[\"提示\"]", Instant.now());
+
+        LearnTextbookJobRepository.JobRow ready = jobRepository.find(jobId, OWNER).orElseThrow();
+        assertThat(ready.status()).isEqualTo("READY");
+        assertThat(ready.progress()).isEqualTo(100);
+        assertThat(ready.draftJson()).contains("chapters");
+        assertThat(jobRepository.findRecent(OWNER, 5)).hasSize(1);
+        assertThat(jobRepository.delete(jobId, "subject-other")).isFalse();
+        assertThat(jobRepository.delete(jobId, OWNER)).isTrue();
+        assertThat(jobRepository.find(jobId)).isEmpty();
     }
 
     private static UUID insertChild(NamedParameterJdbcTemplate jdbc, String name) {

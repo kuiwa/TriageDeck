@@ -26,11 +26,14 @@ public class LearnProperties {
     /** 管理员导入教材 JSON 的请求体上限（字节），默认 8MB（ADR-0039）。 */
     private long maxTextbookBytes = 8L * 1024 * 1024;
 
-    /** 管理员上传 docx/pdf 解析的文件上限（字节），默认 20MB。 */
-    private long maxDocumentBytes = 20L * 1024 * 1024;
+    /** 管理员上传 docx/pdf 解析的文件上限（字节），默认 100MB（ADR-0041）。 */
+    private long maxDocumentBytes = 100L * 1024 * 1024;
 
     /** 解析 PDF 的最大页数，超出直接拒绝（避免解压/OCR 式的资源消耗）。 */
     private int maxParsePages = 1500;
+
+    /** 解析 docx 时可接受的正文总字数上限，超出提示拆分（ADR-0041）。 */
+    private int maxParseTextChars = 8_000_000;
 
     /** 单条切片字符上限（契约 §1.6）。 */
     private int maxChunkChars = 2000;
@@ -97,6 +100,14 @@ public class LearnProperties {
 
     public void setMaxParsePages(int maxParsePages) {
         this.maxParsePages = maxParsePages;
+    }
+
+    public int getMaxParseTextChars() {
+        return maxParseTextChars;
+    }
+
+    public void setMaxParseTextChars(int maxParseTextChars) {
+        this.maxParseTextChars = maxParseTextChars;
     }
 
     public int getMaxChunkChars() {

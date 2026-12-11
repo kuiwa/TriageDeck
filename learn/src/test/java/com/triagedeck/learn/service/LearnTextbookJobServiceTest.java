@@ -1,0 +1,228 @@
+package com.triagedeck.learn.service;
+
+import java.io.ByteArrayOutputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.triagedeck.learn.api.LearnTextbookJobDetail;
+import com.triagedeck.learn.api.LearnTextbookJobView;
+import com.triagedeck.learn.config.LearnProperties;
+import com.triagedeck.learn.repo.LearnTextbookJobRepository;
+import com.triagedeck.security.auth.CurrentActor;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import org.apache.poi.xwpf.usermodel.XWPFDocument;
+import org.apache.poi.xwpf.usermodel.XWPFParagraph;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.web.server.ResponseStatusException;
+
+/** 教材解析任务的生命周期（ADR-0041）：落盘 → 后台解析 → 草稿入库 → 删原文件。 */
+class LearnTextbookJobServiceTest {
+
+    private static final CurrentActor ADMIN = new CurrentActor("admin", "subject-admin", List.of("admin"));
+
+    @TempDir
+    Path tempDir;
+
+    private InMemoryJobRepository repository;
+    private LearnUploadStore uploadStore;
+    private LearnTextbookJobService service;
+
+    @BeforeEach
+    void setUp() {
+        LearnProperties properties = new LearnProperties();
+        properties.setUploadDir(tempDir.toString());
+        repository = new InMemoryJobRepository();
+        uploadStore = new LearnUploadStore(properties);
+        uploadStore.initialize();
+        service = new LearnTextbookJobService(repository, uploadStore,
+                new LearnTextbookParseService(properties), properties, new ObjectMapper());
+    }
+
+    @Test
+    void should_parse_document_in_background_and_store_draft() throws Exception {
+        MockMultipartFile file = new MockMultipartFile("file", "三年级数学.docx",
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document", docx());
+
+        LearnTextbookJobView created = service.create(ADMIN, file);
+        LearnTextbookJobDetail finished = awaitStatus(created.id(), "READY");
+
+        assertThat(finished.progress()).isEqualTo(100);
+        assertThat(finished.draft()).isNotNull();
+        assertThat(finished.draft().chapters()).isNotEmpty();
+        assertThat(finished.draft().chapters().get(0).title()).isEqualTo("第一单元 小数乘法");
+        assertThat(finished.draft().warnings()).isNotEmpty();
+        assertThat(jobFiles()).isEmpty();
+    }
+
+    @Test
+    void should_mark_job_failed_with_readable_message_on_broken_file() throws Exception {
+        MockMultipartFile file = new MockMultipartFile("file", "broken.pdf", "application/pdf",
+                "not a pdf".getBytes());
+
+        LearnTextbookJobView created = service.create(ADMIN, file);
+        LearnTextbookJobDetail finished = awaitStatus(created.id(), "FAILED");
+
+        assertThat(finished.progress()).isZero();
+        assertThat(finished.message()).contains("解析失败").contains("损坏");
+        assertThat(jobFiles()).isEmpty();
+    }
+
+    @Test
+    void should_reject_unsupported_extension_before_writing_file() throws Exception {
+        MockMultipartFile file = new MockMultipartFile("file", "notes.txt", "text/plain",
+                "hello".getBytes());
+
+        assertThatThrownBy(() -> service.create(ADMIN, file))
+                .isInstanceOf(ResponseStatusException.class);
+        assertThat(repository.rows).isEmpty();
+        assertThat(jobFiles()).isEmpty();
+    }
+
+    @Test
+    void should_hide_job_from_other_users() throws Exception {
+        MockMultipartFile file = new MockMultipartFile("file", "三年级数学.docx",
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document", docx());
+        UUID jobId = service.create(ADMIN, file).id();
+        CurrentActor other = new CurrentActor("admin", "subject-other", List.of("admin"));
+
+        assertThatThrownBy(() -> service.detail(other, jobId))
+                .isInstanceOf(ResponseStatusException.class);
+    }
+
+    @Test
+    void should_delete_job_and_draft() throws Exception {
+        MockMultipartFile file = new MockMultipartFile("file", "三年级数学.docx",
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document", docx());
+        UUID jobId = service.create(ADMIN, file).id();
+        awaitStatus(jobId, "READY");
+
+        service.delete(ADMIN, jobId);
+
+        assertThat(repository.rows).isEmpty();
+        assertThatThrownBy(() -> service.detail(ADMIN, jobId))
+                .isInstanceOf(ResponseStatusException.class);
+    }
+
+    private LearnTextbookJobDetail awaitStatus(UUID jobId, String status) throws InterruptedException {
+        long deadline = System.currentTimeMillis() + 15_000;
+        while (System.currentTimeMillis() < deadline) {
+            LearnTextbookJobDetail detail = service.detail(ADMIN, jobId);
+            if (status.equals(detail.status())) {
+                return detail;
+            }
+            Thread.sleep(50);
+        }
+        throw new AssertionError("job " + jobId + " did not reach " + status);
+    }
+
+    private List<Path> jobFiles() throws Exception {
+        Path root = tempDir.resolve("textbook-jobs");
+        if (!Files.isDirectory(root)) {
+            return List.of();
+        }
+        try (var walk = Files.walk(root)) {
+            return walk.filter(Files::isRegularFile).toList();
+        }
+    }
+
+    private static byte[] docx() throws Exception {
+        try (XWPFDocument document = new XWPFDocument()) {
+            paragraph(document, "第一单元 小数乘法", "Heading1");
+            paragraph(document, "先按整数乘法计算，再点小数点。", null);
+            paragraph(document, "1.1 小数乘整数", "Heading2");
+            paragraph(document, "3.5 × 4 = 14。", null);
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            document.write(out);
+            return out.toByteArray();
+        }
+    }
+
+    private static void paragraph(XWPFDocument document, String text, String style) {
+        XWPFParagraph paragraph = document.createParagraph();
+        paragraph.createRun().setText(text);
+        if (style != null) {
+            paragraph.setStyle(style);
+        }
+    }
+
+    /** 内存仓库：测试只关心状态流转，不依赖数据库。 */
+    private static final class InMemoryJobRepository extends LearnTextbookJobRepository {
+
+        private final Map<UUID, JobRow> rows = new LinkedHashMap<>();
+
+        InMemoryJobRepository() {
+            super(null);
+        }
+
+        @Override
+        public void insert(UUID id, String ownerSubject, String fileName, String contentType,
+                           long byteSize, String storagePath, Instant now) {
+            rows.put(id, new JobRow(id, ownerSubject, fileName, contentType, byteSize, storagePath,
+                    "PENDING", 0, "", null, "[]", now, now));
+        }
+
+        @Override
+        public void updateState(UUID id, String status, int progress, String message, Instant now) {
+            JobRow row = rows.get(id);
+            rows.put(id, new JobRow(row.id(), row.ownerSubject(), row.fileName(), row.contentType(),
+                    row.byteSize(), row.storagePath(), status, progress, message, row.draftJson(),
+                    row.warningsJson(), row.createdAt(), now));
+        }
+
+        @Override
+        public void updateReady(UUID id, String draftJson, String warningsJson, Instant now) {
+            JobRow row = rows.get(id);
+            rows.put(id, new JobRow(row.id(), row.ownerSubject(), row.fileName(), row.contentType(),
+                    row.byteSize(), row.storagePath(), "READY", 100, "", draftJson, warningsJson,
+                    row.createdAt(), now));
+        }
+
+        @Override
+        public Optional<JobRow> find(UUID id, String ownerSubject) {
+            return Optional.ofNullable(rows.get(id)).filter(row -> row.ownerSubject().equals(ownerSubject));
+        }
+
+        @Override
+        public Optional<JobRow> find(UUID id) {
+            return Optional.ofNullable(rows.get(id));
+        }
+
+        @Override
+        public List<JobRow> findRecent(String ownerSubject, int limit) {
+            List<JobRow> matching = new ArrayList<>(rows.values().stream()
+                    .filter(row -> row.ownerSubject().equals(ownerSubject)).toList());
+            matching.sort(Comparator.comparing(JobRow::createdAt).reversed());
+            return matching.size() <= limit ? matching : matching.subList(0, limit);
+        }
+
+        @Override
+        public boolean delete(UUID id, String ownerSubject) {
+            JobRow row = rows.get(id);
+            if (row == null || !row.ownerSubject().equals(ownerSubject)) {
+                return false;
+            }
+            rows.remove(id);
+            return true;
+        }
+
+        @Override
+        public int failStaleParsing(Instant cutoff) {
+            return 0;
+        }
+    }
+}

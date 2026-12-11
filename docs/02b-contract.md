@@ -192,7 +192,9 @@
 | 教材导入请求体 | ≤8MB（`app.learn.max-textbook-bytes`，按**实际读取字节数**计数，chunked 无效绕过）；单条切片 ≤2000 字（超出按长度切分） | 400（超限）/ 自动切分 |
 | 教材章节 `content` | ≤20000 字（ADR-0039）；入库时按 2000 字切成切片 | 400 `VALIDATION_FAILED` |
 | 教材知识点 `code` | 同一章节内重复 → **后者覆盖**（不再触发唯一索引 500） | 自动去重 |
-| 教材文档解析 | 仅 `.docx` / `.pdf`；文件 ≤20MB（`app.learn.max-document-bytes`）；pdf ≤1500 页 | 400 `VALIDATION_FAILED` |
+| 教材文档上传 | 仅 `.docx` / `.pdf`；单文件 ≤100MB（`app.learn.max-document-bytes`，ADR-0041）；超限 400；nginx 120m | 400 `VALIDATION_FAILED` |
+| 教材文档解析 | pdf ≤1500 页（`app.learn.max-parse-pages`）；docx 正文 ≤800 万字；超出任务 `FAILED` 并给出拆分提示 | 任务 `FAILED` |
+| 教材扫描件 | 多页 PDF 可提取文字 <50 字 → 任务 `FAILED`（提示改带文字层的 PDF 或转 .docx） | 任务 `FAILED` |
 | 阶段汇总时间窗 | `from ≤ to` 且跨度 ≤366 天 | 400 `VALIDATION_FAILED` |
 | 任务图片名 | 去掉路径分隔符与控制字符，最长 200 | 自动清洗 |
 
@@ -218,6 +220,7 @@
 | `LearnerRole`（档案自述身份） | `PARENT`、`TEACHER`、`STUDENT` |
 | `AnnotationSource` | `MODEL`（模型识别）、`MANUAL`（用户新增或修改后） |
 | `TextbookSource` | `BUILTIN`（随镜像发布的示例教材）、`UPLOADED`（管理员导入） |
+| `LearnTextbookJobStatus`（教材解析任务） | `PENDING`（已落盘待解析）、`PARSING`（解析中，`progress` 0..99）、`READY`（草稿可校对）、`FAILED`（原因在 `message`） |
 | 任务标题 | 可选；缺省 `作业 <业务日期>`；最大 200 |
 
 ## 2. 表结构逐列
@@ -579,6 +582,25 @@
 | `created_at` | `timestamptz` | 否 | `now()` | — |
 
 `learn_stage_report_task (report_id, task_id)` 复合主键，记录被选中的任务。索引 `idx_learn_stage_report_owner (owner_subject, child_id, created_at DESC)`。
+
+### 2.24 `learn_textbook_job`（教材文档解析任务，ADR-0041）
+
+| 列 | 类型 | 可空 | 默认 | 说明 |
+|---|---|---|---|---|
+| `id` | `uuid` | 否 | — | PK |
+| `owner_subject` | `varchar(128)` | 否 | — | 归属用户（管理员自己的任务） |
+| `file_name` | `varchar(200)` | 否 | — | 原始文件名（已去路径/控制字符） |
+| `content_type` | `varchar(128)` | 否 | `''` | multipart 声明的类型，仅展示 |
+| `byte_size` | `bigint` | 否 | — | `ck_learn_textbook_job_size` >0，实际落盘字节数 |
+| `storage_path` | `varchar(500)` | 否 | `''` | 相对路径；解析结束即删文件，仅留作崩溃清理 |
+| `status` | `varchar(16)` | 否 | — | `ck_learn_textbook_job_status`：PENDING/PARSING/READY/FAILED |
+| `progress` | `int` | 否 | `0` | `ck_learn_textbook_job_progress` 0..100 |
+| `message` | `varchar(500)` | 否 | `''` | 失败原因（可直接展示） |
+| `draft_json` | `text` | 是 | — | 草稿（与 #34 请求体同构），READY 后写入 |
+| `warnings_json` | `text` | 否 | `'[]'` | 解析提示数组，便于排查 |
+| `created_at` / `updated_at` | `timestamptz` | 否 | `now()` | — |
+
+索引 `idx_learn_textbook_job_owner (owner_subject, created_at DESC)`。
 
 ## 3. 路径契约
 
@@ -1033,28 +1055,56 @@
 - 按 `(subject, grade, publisher, edition)` 幂等：已存在的 UPLOADED 教材整体替换章节。
 - 内置示例教材（`source=BUILTIN`）不可被导入覆盖。
 - `content` 为空时用「章节路径 + 知识点」合成切片；超过 2000 字自动切分。
-- 请求体上限 `app.learn.max-textbook-bytes`（默认 2MB）。
+- 请求体上限 `app.learn.max-textbook-bytes`（默认 8MB，按实际读取字节数计，chunked 也生效）。
 错误：400、401、403。
 
 ### #35 `DELETE /api/learn/textbooks/{id}`
 
 权限 `learn:curate`。内置示例教材不可删除。错误：400（BUILTIN）、401、403、404。
 
-### #52 `POST /api/learn/textbooks/parse`
+### #55 `POST /api/learn/textbook-jobs`
 
-权限 `learn:curate`（仅 admin）。`multipart/form-data` 单个 part `file`：`.docx` 或 `.pdf`。
+权限 `learn:curate`（仅 admin）。`multipart/form-data` 单个 part `file`：`.docx` 或 `.pdf`，≤100MB。
+
+**202 Accepted**，返回任务：
 
 ```json
-{ "textbook": { "subject": "", "grade": "", "publisher": "", "edition": "", "title": "文件名" },
-  "chapters": [ { "title": "第一单元", "content": "…", "children": [], "knowledgePoints": [] } ],
-  "warnings": ["请补全学科与年级：错题定位按「学科 + 年级」精确匹配孩子的生效年级"] }
+{ "id": "uuid", "fileName": "三年级数学.docx", "byteSize": 1048576,
+  "status": "PENDING", "progress": 0, "message": "",
+  "createdAt": "2026-12-11T02:00:00Z", "updatedAt": "2026-12-11T02:00:00Z" }
 ```
 
-- **不落库**：返回草稿，管理员校对后再调 #34 导入。
-- `.docx` 按段落样式（Heading/outlineLvl）判定层级，无样式时退回「第X单元 / 1.1」编号；
-  `.pdf` 按字号启发式判定，误差较大。
+- **同步只做落盘**：文件按 64KB 流式写入 `learn-data/textbook-jobs/<jobId>/`，解析在后台虚拟线程执行；
+  大文件不再占用 HTTP 线程（ADR-0041）。
+- 解析结束（成功或失败）立即删除原文件；草稿存 `draft_json`。
+- 服务重启把停滞超过 30 分钟的 `PENDING`/`PARSING` 置 `FAILED`。
+- 错误：400（格式/大小/空文件）、401、403。
+
+### #56 `GET /api/learn/textbook-jobs?limit=20`
+
+权限 `learn:curate`。返回当前用户最近的任务数组（`limit` 1..50，缺省 20），元素同 #55 的返回。
+
+### #57 `GET /api/learn/textbook-jobs/{id}`
+
+权限 `learn:curate`。返回任务详情；`status=READY` 时附草稿（结构与 #34 请求体一致）：
+
+```json
+{ "id": "uuid", "fileName": "三年级数学.docx", "byteSize": 1048576,
+  "status": "READY", "progress": 100, "message": "",
+  "createdAt": "…", "updatedAt": "…",
+  "draft": { "textbook": { "subject": "", "grade": "", "publisher": "", "edition": "", "title": "三年级数学" },
+             "chapters": [ { "title": "第一单元", "content": "…", "children": [], "knowledgePoints": [] } ],
+             "warnings": ["请补全学科与年级：错题定位按「学科 + 年级」精确匹配孩子的生效年级"] } }
+```
+
+- 其它状态 `draft` 为 `null`；`FAILED` 时 `message` 是可直接展示的原因
+  （页数超限 / 扫描件 / 正文过长 / 文件损坏或加密）。
 - `textbook.subject`/`grade` 留空是预期行为：解析无法可靠得知，需管理员填写。
-- 老式 `.doc` 不支持（提示另存为 .docx）。错误：400、401、403。
+- 老式 `.doc` 不支持（提示另存为 .docx）。错误：401、403、404。
+
+### #58 `DELETE /api/learn/textbook-jobs/{id}`
+
+权限 `learn:curate`。删除任务与草稿（原文件解析结束时已删）。错误：401、403、404。
 
 ### #53 `GET /api/learn/textbooks/{id}/export`
 

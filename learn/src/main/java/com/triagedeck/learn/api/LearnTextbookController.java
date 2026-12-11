@@ -1,13 +1,12 @@
 package com.triagedeck.learn.api;
 
-import java.io.IOException;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
 import com.triagedeck.learn.config.LearnProperties;
 import com.triagedeck.learn.domain.TextbookSource;
-import com.triagedeck.learn.service.LearnTextbookParseService;
+import com.triagedeck.learn.service.LearnTextbookJobService;
 import com.triagedeck.learn.service.LearnTextbookService;
 import com.triagedeck.platform.security.RequirePermission;
 import com.triagedeck.security.auth.CurrentActor;
@@ -15,6 +14,7 @@ import com.triagedeck.security.auth.PermissionService;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -31,21 +31,21 @@ import jakarta.servlet.http.HttpServletRequest;
 
 import jakarta.validation.Valid;
 
-/** 教材目录、导入与解析（契约 #32–#35、#52–#54）。 */
+/** 教材目录、导入、导出与解析任务（契约 #32–#35、#53–#58）。 */
 @RestController
 public class LearnTextbookController {
 
     private final LearnTextbookService service;
-    private final LearnTextbookParseService parseService;
+    private final LearnTextbookJobService jobService;
     private final LearnProperties properties;
     private final PermissionService permissionService;
 
     public LearnTextbookController(LearnTextbookService service,
-                                   LearnTextbookParseService parseService,
+                                   LearnTextbookJobService jobService,
                                    LearnProperties properties,
                                    PermissionService permissionService) {
         this.service = service;
-        this.parseService = parseService;
+        this.jobService = jobService;
         this.properties = properties;
         this.permissionService = permissionService;
     }
@@ -99,13 +99,33 @@ public class LearnTextbookController {
         return service.export(id);
     }
 
-    /** #52 docx/pdf → 可编辑草稿；不落库，管理员校对后再调导入接口。 */
-    @PostMapping(value = "/api/learn/textbooks/parse", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    /** #55 建解析任务：流式落盘后立即返回 202，解析在后台进行。 */
+    @PostMapping(value = "/api/learn/textbook-jobs", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @RequirePermission(obj = "learn", act = "curate")
-    public LearnTextbookDraft parse(@RequestPart("file") MultipartFile file) throws IOException {
-        if (file.getSize() > properties.getMaxDocumentBytes()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
-        }
-        return parseService.parse(file.getOriginalFilename(), file.getContentType(), file.getBytes());
+    public ResponseEntity<LearnTextbookJobView> createJob(@AuthenticationPrincipal CurrentActor actor,
+                                                           @RequestPart("file") MultipartFile file) {
+        return ResponseEntity.status(HttpStatus.ACCEPTED).body(jobService.create(actor, file));
+    }
+
+    /** #56 最近任务（默认 20，最多 50）。 */
+    @GetMapping("/api/learn/textbook-jobs")
+    @RequirePermission(obj = "learn", act = "curate")
+    public List<LearnTextbookJobView> jobs(@AuthenticationPrincipal CurrentActor actor,
+                                           @RequestParam(defaultValue = "20") int limit) {
+        return jobService.list(actor, limit);
+    }
+
+    /** #57 任务详情：READY 时带草稿。 */
+    @GetMapping("/api/learn/textbook-jobs/{id}")
+    @RequirePermission(obj = "learn", act = "curate")
+    public LearnTextbookJobDetail job(@AuthenticationPrincipal CurrentActor actor, @PathVariable UUID id) {
+        return jobService.detail(actor, id);
+    }
+
+    /** #58 删除任务与草稿（原文件在解析结束时已删）。 */
+    @DeleteMapping("/api/learn/textbook-jobs/{id}")
+    @RequirePermission(obj = "learn", act = "curate")
+    public void deleteJob(@AuthenticationPrincipal CurrentActor actor, @PathVariable UUID id) {
+        jobService.delete(actor, id);
     }
 }
