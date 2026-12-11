@@ -270,7 +270,12 @@ services:
             --rname default-roles-triagedeck --rolename learner >/dev/null 2>&1 || true
           echo "learner added to default-roles-triagedeck"
         fi
-        echo "realm $$KEYCLOAK_INIT_REALM self-registration + learner role synced"
+        # 游客账号是公开凭据（/runtime-config.js 里明文可见），不能继承 learner：
+        # learner 由 default-roles-triagedeck 复合角色带出，只删 learner 没用，必须摘掉整个默认角色，
+        # 否则任何人都能用 guest 在学习中心建任务、上传图片（ADR-0040）。
+        $$kcadm remove-roles -r "$$KEYCLOAK_INIT_REALM" \
+          --uusername guest --rolename default-roles-triagedeck >/dev/null 2>&1 || true
+        echo "realm $$KEYCLOAK_INIT_REALM self-registration + learner role synced; guest kept viewer-only"
 
         echo "master realm brute-force protection enabled"
 

@@ -83,6 +83,8 @@
 - `JwtRoleConverter.MANAGED_ROLES` 增加 `learner`；`PermissionService.ACTIONS` 增加
   `learn: read/write/curate`；策略：`learner` 与 `admin` 有 `read+write`，仅 `admin` 有 `curate`。
 - **guest / viewer 没有 learn 权限**：游客只能看控制台的只读演示，不能进学习中心。
+  > 2026-12-11 更正：`learner` 被加进 `default-roles-triagedeck` 后，guest 也继承到了 `learner`，
+  > 公开凭据一度能写学习中心。已由 ADR-0040 在 `keycloak-init` 中把 guest 从默认角色摘除。
 - 所有查询都按 JWT `sub` 限定归属（孩子、任务、图片、总结、阶段汇总），
   按 id 猜别人的数据一律 404。
 
