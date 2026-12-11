@@ -101,7 +101,8 @@ public class LearnSummaryRepository {
         return jdbc.query(
                 "select id, child_id, from_date, to_date, task_count, content, degraded, created_at "
                         + "from learn_stage_report "
-                        + "where owner_subject = :owner and (:childId is null or child_id = :childId) "
+                        + "where owner_subject = :owner "
+                        + "  and (cast(:childId as uuid) is null or child_id = cast(:childId as uuid)) "
                         + "order by created_at desc, id desc limit :limit offset :offset",
                 new MapSqlParameterSource()
                         .addValue("owner", ownerSubject)
@@ -114,7 +115,8 @@ public class LearnSummaryRepository {
     public long countStageReports(String ownerSubject, UUID childId) {
         Long total = jdbc.queryForObject(
                 "select count(*) from learn_stage_report "
-                        + "where owner_subject = :owner and (:childId is null or child_id = :childId)",
+                        + "where owner_subject = :owner "
+                        + "  and (cast(:childId as uuid) is null or child_id = cast(:childId as uuid))",
                 new MapSqlParameterSource().addValue("owner", ownerSubject).addValue("childId", childId),
                 Long.class);
         return total == null ? 0L : total;

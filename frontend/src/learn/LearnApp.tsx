@@ -1,5 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
-import { learnUserManager, LEARN_CALLBACK_PATH, signinWithLocaleLearn } from "./userManager";
+import {
+  learnUserManager,
+  LEARN_CALLBACK_PATH,
+  signinWithLocaleLearn,
+  signoutLearn,
+} from "./userManager";
 import { learnApi, currentToken, type Annotation, type Child, type Task, type TaskImage } from "./api";
 import { AnnotationCanvas } from "./components/AnnotationCanvas";
 import { MarkdownView } from "./components/MarkdownView";
@@ -22,7 +27,10 @@ const STATUS_LABEL: Record<string, string> = {
 
 export function LearnApp() {
   const [ready, setReady] = useState(false);
+  const [anonymous, setAnonymous] = useState(false);
   const [authError, setAuthError] = useState(false);
+  const [actorName, setActorName] = useState("");
+  const [displayName, setDisplayName] = useState("");
   const [view, setView] = useState<View>("tasks");
   const [children, setChildren] = useState<Child[]>([]);
   const [activeChildId, setActiveChildId] = useState<string | null>(null);
@@ -40,10 +48,12 @@ export function LearnApp() {
       }
       const user = await learnUserManager.getUser();
       if (!user || user.expired) {
-        await signinWithLocaleLearn();
+        if (active) setAnonymous(true);
         return;
       }
-      if (active) setReady(true);
+      if (!active) return;
+      setActorName(user.profile.preferred_username || user.profile.name || user.profile.email || "");
+      setReady(true);
     })().catch(() => {
       if (active) setAuthError(true);
     });
@@ -51,6 +61,15 @@ export function LearnApp() {
       active = false;
     };
   }, []);
+
+  // 档案昵称比 Keycloak 用户名更贴近使用者，有就优先显示
+  useEffect(() => {
+    if (!ready) return;
+    void learnApi
+      .profile()
+      .then(profile => setDisplayName(profile.configured ? profile.displayName : ""))
+      .catch(() => undefined);
+  }, [ready]);
 
   const refreshChildren = async () => {
     const list = await learnApi.children();
@@ -88,9 +107,33 @@ export function LearnApp() {
       </div>
     );
   }
+  if (anonymous) {
+    return (
+      <div className="learn-gate">
+        <div className="learn-gate-card">
+          <span className="learn-brand-mark">学</span>
+          <h1>学习中心</h1>
+          <p>拍照上传已批改的试卷，自动识别错题并定位到教材章节，按周汇总薄弱点。</p>
+          <div className="learn-gate-actions">
+            <button className="learn-primary" onClick={() => void signinWithLocaleLearn("login")}>
+              登录
+            </button>
+            <button className="learn-secondary" onClick={() => void signinWithLocaleLearn("register")}>
+              注册新账号
+            </button>
+          </div>
+          <a className="learn-home" href={window.__TD_CONFIG__?.homeUrl || "/landing/index.html"}>
+            返回首页
+          </a>
+        </div>
+      </div>
+    );
+  }
   if (!ready) {
     return <div className="learn-auth">正在登录…</div>;
   }
+
+  const accountLabel = displayName || actorName || "已登录";
 
   return (
     <div className="learn">
@@ -110,6 +153,14 @@ export function LearnApp() {
             我的档案
           </button>
         </nav>
+        <div className="learn-account">
+          <span className="learn-user" title={actorName || accountLabel}>
+            {accountLabel}
+          </span>
+          <button className="learn-link-button" onClick={() => void signoutLearn()}>
+            退出登录
+          </button>
+        </div>
         <a className="learn-home" href={window.__TD_CONFIG__?.homeUrl || "/landing/index.html"}>
           返回首页
         </a>

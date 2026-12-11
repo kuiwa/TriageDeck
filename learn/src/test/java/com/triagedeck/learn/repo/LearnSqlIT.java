@@ -1,0 +1,111 @@
+package com.triagedeck.learn.repo;
+
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.UUID;
+
+import com.triagedeck.learn.api.LearnTaskSummaryView;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import org.flywaydb.core.Flyway;
+import org.junit.jupiter.api.Assumptions;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.testcontainers.DockerClientFactory;
+import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.utility.DockerImageName;
+
+/**
+ * learn 查询在真 Postgres 上的回归测试。
+ *
+ * <p>背景（ADR-0038）：JDBC 发送的是无类型参数，`(:childId is null or ...)` 会让
+ * Postgres 报 `could not determine data type of parameter $2`（线上 500）。这里用
+ * Testcontainers + 仓库里的 Flyway 迁移跑真实 SQL，覆盖「不传 childId / 传 childId」两条路径。</p>
+ */
+class LearnSqlIT {
+
+    private static final String OWNER = "subject-owner";
+
+    private static PostgreSQLContainer<?> postgres;
+    private static LearnTaskRepository taskRepository;
+    private static LearnSummaryRepository summaryRepository;
+
+    private static UUID childA;
+    private static UUID childB;
+
+    @BeforeAll
+    static void migrate() {
+        Assumptions.assumeTrue(DockerClientFactory.instance().isDockerAvailable(),
+                "docker is required for LearnSqlIT");
+        postgres = new PostgreSQLContainer<>(DockerImageName.parse("postgres:16"));
+        postgres.start();
+        DriverManagerDataSource dataSource = new DriverManagerDataSource(
+                postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
+        // 迁移脚本以 test 资源根挂载（learn/build.gradle.kts），因此位置是 classpath 根
+        Flyway.configure().dataSource(dataSource).locations("classpath:").load().migrate();
+
+        NamedParameterJdbcTemplate jdbc = new NamedParameterJdbcTemplate(dataSource);
+        taskRepository = new LearnTaskRepository(jdbc);
+        summaryRepository = new LearnSummaryRepository(jdbc);
+
+        childA = insertChild(jdbc, "小明");
+        childB = insertChild(jdbc, "小红");
+        taskRepository.insertTask(UUID.randomUUID(), OWNER, childA, null, "第一单元测验", Instant.now());
+        taskRepository.insertTask(UUID.randomUUID(), OWNER, childB, null, "第二单元测验", Instant.now());
+        insertStageReport(jdbc, childA);
+        insertStageReport(jdbc, childB);
+    }
+
+    @Test
+    void should_list_all_tasks_when_child_id_is_null() {
+        assertThat(taskRepository.findPage(OWNER, null, 20, 0)).hasSize(2);
+        assertThat(taskRepository.countPage(OWNER, null)).isEqualTo(2);
+    }
+
+    @Test
+    void should_filter_tasks_by_child_id() {
+        var items = taskRepository.findPage(OWNER, childA, 20, 0);
+
+        assertThat(items).hasSize(1);
+        assertThat(items.get(0)).extracting(LearnTaskSummaryView::childId).isEqualTo(childA);
+        assertThat(taskRepository.countPage(OWNER, childA)).isEqualTo(1);
+    }
+
+    @Test
+    void should_list_stage_reports_when_child_id_is_null() {
+        assertThat(summaryRepository.findStageReports(OWNER, null, 20, 0)).hasSize(2);
+        assertThat(summaryRepository.countStageReports(OWNER, null)).isEqualTo(2);
+    }
+
+    @Test
+    void should_filter_stage_reports_by_child_id() {
+        assertThat(summaryRepository.findStageReports(OWNER, childB, 20, 0)).hasSize(1);
+        assertThat(summaryRepository.countStageReports(OWNER, childB)).isEqualTo(1);
+    }
+
+    private static UUID insertChild(NamedParameterJdbcTemplate jdbc, String name) {
+        UUID id = UUID.randomUUID();
+        jdbc.update("insert into learn_child (id, owner_subject, name) values (:id, :owner, :name)",
+                new MapSqlParameterSource()
+                        .addValue("id", id)
+                        .addValue("owner", OWNER)
+                        .addValue("name", name));
+        return id;
+    }
+
+    private static void insertStageReport(NamedParameterJdbcTemplate jdbc, UUID childId) {
+        jdbc.update("insert into learn_stage_report "
+                        + "(id, owner_subject, child_id, from_date, to_date, task_count, content) "
+                        + "values (:id, :owner, :childId, :from, :to, 1, '汇总')",
+                new MapSqlParameterSource()
+                        .addValue("id", UUID.randomUUID())
+                        .addValue("owner", OWNER)
+                        .addValue("childId", childId)
+                        .addValue("from", LocalDate.now().minusDays(7))
+                        .addValue("to", LocalDate.now()));
+    }
+}
