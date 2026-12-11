@@ -205,6 +205,26 @@ public class LearnTextbookRepository {
         return result;
     }
 
+    /** 每个章节的切片正文按 ordinal 拼回（导出用；章节无切片时不出现）。 */
+    public java.util.Map<UUID, String> chunkContents(UUID textbookId) {
+        java.util.Map<UUID, StringBuilder> grouped = new java.util.LinkedHashMap<>();
+        jdbc.query(
+                "select chapter_id, content from learn_textbook_chunk "
+                        + "where textbook_id = :textbookId order by chapter_id, ordinal",
+                new MapSqlParameterSource("textbookId", textbookId),
+                rs -> {
+                    UUID chapterId = rs.getObject("chapter_id", UUID.class);
+                    StringBuilder sb = grouped.computeIfAbsent(chapterId, key -> new StringBuilder());
+                    if (!sb.isEmpty()) {
+                        sb.append('\n');
+                    }
+                    sb.append(rs.getString("content"));
+                });
+        java.util.Map<UUID, String> result = new java.util.LinkedHashMap<>();
+        grouped.forEach((key, value) -> result.put(key, value.toString()));
+        return result;
+    }
+
     /** 章节路径 -> 知识点名称，供标注展示。 */
     public Optional<String> chapterPath(UUID chapterId) {
         List<String> paths = jdbc.query(

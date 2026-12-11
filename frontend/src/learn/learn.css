@@ -642,6 +642,39 @@
   text-decoration: underline;
 }
 
+/* 教材管理（ADR-0039）：JSON 草稿编辑器与提示列表 */
+.learn-json {
+  width: 100%;
+  min-height: 220px;
+  resize: vertical;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.6;
+  padding: 12px;
+  border: 1px solid #d7dae6;
+  border-radius: 10px;
+  background: #fbfcff;
+  color: inherit;
+  margin-bottom: 12px;
+}
+
+.learn-json:focus {
+  outline: none;
+  border-color: #3b5bdb;
+  box-shadow: 0 0 0 3px rgba(59, 91, 219, 0.12);
+}
+
+.learn-warn-list {
+  margin: 0 0 12px;
+  padding: 10px 14px 10px 28px;
+  border: 1px solid #fde68a;
+  background: #fffbeb;
+  border-radius: 10px;
+  color: #92400e;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
 .empty {
   color: #9ca3af;
   font-size: 13px;

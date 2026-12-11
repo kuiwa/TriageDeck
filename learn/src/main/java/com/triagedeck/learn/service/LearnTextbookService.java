@@ -2,11 +2,14 @@ package com.triagedeck.learn.service;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import com.triagedeck.learn.api.LearnChapterView;
 import com.triagedeck.learn.api.LearnTextbookDetailView;
+import com.triagedeck.learn.api.LearnTextbookDraft;
 import com.triagedeck.learn.api.LearnTextbookImportRequest;
 import com.triagedeck.learn.api.LearnTextbookView;
 import com.triagedeck.learn.config.LearnProperties;
@@ -110,7 +113,13 @@ public class LearnTextbookService {
         List<String> pointNames = new ArrayList<>();
         List<String> pointDescriptions = new ArrayList<>();
         if (chapter.knowledgePoints() != null) {
+            // 同一章节内 code 重复时后者覆盖：导出改回传、人工录入都会重复，
+            // 直接撞唯一索引会变成 500，很难排查（ADR-0039）
+            Map<String, LearnTextbookImportRequest.KnowledgePoint> byCode = new LinkedHashMap<>();
             for (LearnTextbookImportRequest.KnowledgePoint point : chapter.knowledgePoints()) {
+                byCode.put(normalize(point.code()), point);
+            }
+            for (LearnTextbookImportRequest.KnowledgePoint point : byCode.values()) {
                 String code = normalize(point.code());
                 String name = normalize(point.name());
                 if (code.isEmpty() || name.isEmpty()) {
@@ -175,6 +184,22 @@ public class LearnTextbookService {
             pieces.add(remaining);
         }
         return pieces;
+    }
+
+    /**
+     * 导出为与导入同构的草稿（ADR-0039）：管理员可以「下载 → 修改 → 回传」。
+     * 正文字段由该章节的切片按 ordinal 拼回。
+     */
+    @Transactional(readOnly = true)
+    public LearnTextbookDraft export(UUID id) {
+        LearnTextbookDetailView detail = detail(id);
+        List<LearnTextbookImportRequest.Chapter> chapters =
+                TextbookTreeBuilder.nest(detail.chapters(), repository.chunkContents(id));
+        return new LearnTextbookDraft(
+                new LearnTextbookImportRequest.Textbook(
+                        detail.subject(), detail.grade(), detail.publisher(), detail.edition(), detail.title()),
+                chapters,
+                List.of());
     }
 
     /** 供检索服务按学科/年级召回；返回章节树里的全部知识点 id 便于校验。 */

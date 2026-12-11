@@ -39,8 +39,9 @@ spring:
           jwk-set-uri: ${KEYCLOAK_JWK_SET_URI:http://localhost:8081/realms/triagedeck/protocol/openid-connect/certs}
   servlet:
     multipart:
-      # 学习中心试卷图片：单文件 8MB、单请求 40MB（最多 9 张 + 表单开销）
-      max-file-size: 8MB
+      # 学习中心：试卷图片单文件 8MB（服务层再校验），教材 docx/pdf 可到 20MB；
+      # 单请求 40MB（最多 9 张图片 + 表单开销）
+      max-file-size: 20MB
       max-request-size: 40MB
   threads:
     virtual:
@@ -110,7 +111,10 @@ app:
     upload-dir: ${LEARN_UPLOAD_DIR:./learn-data}
     max-image-bytes: ${LEARN_MAX_IMAGE_BYTES:8388608}
     max-images-per-task: ${LEARN_MAX_IMAGES_PER_TASK:9}
-    max-textbook-bytes: ${LEARN_MAX_TEXTBOOK_BYTES:2097152}
+    max-textbook-bytes: ${LEARN_MAX_TEXTBOOK_BYTES:8388608}
+    # 教材文档（docx/pdf）解析上限与页数上限（ADR-0039）
+    max-document-bytes: ${LEARN_MAX_DOCUMENT_BYTES:20971520}
+    max-parse-pages: ${LEARN_MAX_PARSE_PAGES:1500}
     max-chunk-chars: 2000
     corpus-resource: ${LEARN_CORPUS_RESOURCE:classpath:learn/corpus/demo-textbooks.json}
     recall-limit: ${LEARN_RECALL_LIMIT:8}
