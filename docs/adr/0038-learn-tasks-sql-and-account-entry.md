@@ -119,5 +119,5 @@ and (cast(:childId as uuid) is null or t.child_id = cast(:childId as uuid))
 
 ## 提交记录
 
-- commit-id：`494c9e9`
+- commit-id：`737ab5b`
 - 提交信息：`learn(fix): 修复任务列表与阶段汇总 SQL 500，学习中心增加登录/注册入口与当前用户 [ai-generated]`
