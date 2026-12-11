@@ -50,7 +50,7 @@
 | 当前用户与退出 | `LearnApp` 顶栏（档案昵称优先，回落 Keycloak 用户名）+ `signoutLearn()` | — | `learn_profile` | 手工登录/退出 |
 | 孩子 / 年级 / 教材 | `LearnProfileService`、`LearnChildRepository` | #26–#31 | `learn_child`、`learn_child_grade` | 手工 + 服务测试 |
 | 教材上传与 RAG | `LearnTextbookService`、`LearnRetrievalService` | #32–#35 | `learn_textbook*`、`learn_knowledge_point` | 手工导入示例教材并检查召回 |
-| 教材管理（admin） | `LearnTextbookParseService`、`Docx/PdfTextbookParser`、`LearnBodyLimitFilter`、`TextbookPanel` | #52–#54 | `learn_textbook*` | `DocxTextbookParserTest` `PdfTextbookParserTest` `TextbookTreeBuilderTest` `LearnTextbookServiceTest` `LearnBodyLimitFilterTest` |
+| 教材管理（admin） | `LearnTextbookJobService`、`LearnTextbookParseService`、`Docx/PdfTextbookParser`、`LearnBodyLimitFilter`、`TextbookPanel` | #53–#58 | `learn_textbook*`、`learn_textbook_job` | `DocxTextbookParserTest` `PdfTextbookParserTest` `TextbookTreeBuilderTest` `LearnTextbookServiceTest` `LearnTextbookJobServiceTest` `LearnBodyLimitFilterTest` |
 | 上传任务与进度 | `LearnTaskService`、`LearnUploadStore` | #36–#43 | `learn_upload_task`、`learn_task_image` | 手工上传 + 轮询 |
 | 错题识别与标注 | `LearnAnalysisService`、`AnnotationCanvas` | #43–#46 | `learn_annotation` | 模板/解析单测 |
 | 单任务总结 | `LearnSummaryService` | #47–#48 | `learn_summary` | `LearnSummaryServiceTest` |

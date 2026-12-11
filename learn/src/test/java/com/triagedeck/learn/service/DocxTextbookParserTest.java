@@ -2,6 +2,7 @@ package com.triagedeck.learn.service;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.util.ArrayList;
 import java.util.List;
 
 import com.triagedeck.learn.api.LearnTextbookImportRequest;
@@ -25,7 +26,7 @@ class DocxTextbookParserTest {
                 paragraph("1.2 小数乘小数", "Heading2"),
                 paragraph("0.8 × 0.6 = 0.48。", null));
 
-        LearnParsedDocument parsed = new DocxTextbookParser().parse(new ByteArrayInputStream(docx), "教材");
+        LearnParsedDocument parsed = new DocxTextbookParser().parse(new ByteArrayInputStream(docx), "教材", 8_000_000, null);
         List<LearnTextbookImportRequest.Chapter> chapters = TextbookTreeBuilder.build(parsed.blocks());
 
         assertThat(chapters).hasSize(1);
@@ -42,7 +43,7 @@ class DocxTextbookParserTest {
     void should_warn_and_fall_back_to_single_chapter_without_headings() throws Exception {
         byte[] docx = docx(paragraph("没有任何标题样式的正文。", null));
 
-        LearnParsedDocument parsed = new DocxTextbookParser().parse(new ByteArrayInputStream(docx), "教材");
+        LearnParsedDocument parsed = new DocxTextbookParser().parse(new ByteArrayInputStream(docx), "教材", 8_000_000, null);
         List<LearnTextbookImportRequest.Chapter> chapters = TextbookTreeBuilder.build(parsed.blocks());
 
         assertThat(chapters).hasSize(1);
@@ -57,13 +58,36 @@ class DocxTextbookParserTest {
                 paragraph("2.1 认识东南西北", null),
                 paragraph("地图上北下南。", null));
 
-        LearnParsedDocument parsed = new DocxTextbookParser().parse(new ByteArrayInputStream(docx), "教材");
+        LearnParsedDocument parsed = new DocxTextbookParser().parse(new ByteArrayInputStream(docx), "教材", 8_000_000, null);
         List<LearnTextbookImportRequest.Chapter> chapters = TextbookTreeBuilder.build(parsed.blocks());
 
         assertThat(chapters).hasSize(1);
         assertThat(chapters.get(0).title()).isEqualTo("第二单元 位置与方向");
         assertThat(chapters.get(0).children()).hasSize(1);
         assertThat(chapters.get(0).children().get(0).title()).isEqualTo("2.1 认识东南西北");
+    }
+
+    @Test
+    void should_report_progress_up_to_one_hundred() throws Exception {
+        byte[] docx = docx(paragraph("第一单元 小数乘法", "Heading1"), paragraph("正文。", null));
+        List<Integer> progress = new ArrayList<>();
+
+        new DocxTextbookParser().parse(new ByteArrayInputStream(docx), "教材", 8_000_000, progress::add);
+
+        assertThat(progress).isNotEmpty();
+        assertThat(progress).isSorted();
+        assertThat(progress.get(progress.size() - 1)).isEqualTo(100);
+    }
+
+    @Test
+    void should_reject_document_when_text_exceeds_limit() throws Exception {
+        byte[] docx = docx(paragraph("这一段的正文明显超过十个字符。", null));
+
+        DocxTextbookParser.TextTooLargeException exception = org.junit.jupiter.api.Assertions.assertThrows(
+                DocxTextbookParser.TextTooLargeException.class,
+                () -> new DocxTextbookParser().parse(new ByteArrayInputStream(docx), "教材", 10, null));
+
+        assertThat(exception.limit()).isEqualTo(10);
     }
 
     private record Item(String text, String style) {

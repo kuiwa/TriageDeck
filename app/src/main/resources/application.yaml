@@ -39,10 +39,10 @@ spring:
           jwk-set-uri: ${KEYCLOAK_JWK_SET_URI:http://localhost:8081/realms/triagedeck/protocol/openid-connect/certs}
   servlet:
     multipart:
-      # 学习中心：试卷图片单文件 8MB（服务层再校验），教材 docx/pdf 可到 20MB；
-      # 单请求 40MB（最多 9 张图片 + 表单开销）
-      max-file-size: 20MB
-      max-request-size: 40MB
+      # 学习中心：试卷图片单文件 8MB（服务层再校验），教材 docx/pdf 可到 100MB（ADR-0041）；
+      # 单请求 120MB（最多 9 张图片 + 表单开销；nginx 同步放宽到 120m）
+      max-file-size: 100MB
+      max-request-size: 120MB
   threads:
     virtual:
       enabled: true
@@ -50,6 +50,10 @@ spring:
 server:
   port: 8080
   shutdown: graceful
+  tomcat:
+    # 超过 multipart 上限时 Tomcat 默认只吞 2MB 剩余请求体，连接会被重置而不是返回 400。
+    # 教材单文件上限 100MB（ADR-0041），设为 -1 让客户端一定拿到契约错误响应。
+    max-swallow-size: -1
 
 management:
   endpoints:
@@ -112,9 +116,10 @@ app:
     max-image-bytes: ${LEARN_MAX_IMAGE_BYTES:8388608}
     max-images-per-task: ${LEARN_MAX_IMAGES_PER_TASK:9}
     max-textbook-bytes: ${LEARN_MAX_TEXTBOOK_BYTES:8388608}
-    # 教材文档（docx/pdf）解析上限与页数上限（ADR-0039）
-    max-document-bytes: ${LEARN_MAX_DOCUMENT_BYTES:20971520}
+    # 教材文档（docx/pdf）解析上限与页数上限（ADR-0039 / ADR-0041：100MB）
+    max-document-bytes: ${LEARN_MAX_DOCUMENT_BYTES:104857600}
     max-parse-pages: ${LEARN_MAX_PARSE_PAGES:1500}
+    max-parse-text-chars: ${LEARN_MAX_PARSE_TEXT_CHARS:8000000}
     max-chunk-chars: 2000
     corpus-resource: ${LEARN_CORPUS_RESOURCE:classpath:learn/corpus/demo-textbooks.json}
     recall-limit: ${LEARN_RECALL_LIMIT:8}

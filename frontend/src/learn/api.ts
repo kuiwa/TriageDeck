@@ -51,6 +51,10 @@ async function learnFetch(path: string, init: RequestInit = {}, retry = true): P
 
 async function json<T>(response: Response, fallbackCode: string): Promise<T> {
   if (!response.ok) {
+    // 413 由 nginx 直接返回 HTML 错误页，读不到契约 envelope，这里给出可读文案
+    if (response.status === 413) {
+      throw new ApiRequestError("PAYLOAD_TOO_LARGE", "文件过大，请压缩或拆分后重试");
+    }
     let code = fallbackCode;
     let message = "";
     try {
@@ -159,6 +163,24 @@ export interface DraftChapter {
 
 export interface LearnCapabilities {
   canCurate: boolean;
+}
+
+/** 教材解析任务（ADR-0041）：大文件在后台解析，前端轮询进度。 */
+export type TextbookJobStatus = "PENDING" | "PARSING" | "READY" | "FAILED";
+
+export interface TextbookJob {
+  id: string;
+  fileName: string;
+  byteSize: number;
+  status: TextbookJobStatus;
+  progress: number;
+  message: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TextbookJobDetail extends TextbookJob {
+  draft: TextbookDraft | null;
 }
 
 export interface TaskImage {
@@ -279,14 +301,25 @@ export const learnApi = {
   capabilities: () =>
     learnFetch("/api/learn/capabilities").then(r => json<LearnCapabilities>(r, "CAPABILITIES_FAILED")),
 
-  /** 解析 docx/pdf 得到草稿，不落库。 */
-  parseTextbook: (file: File) => {
+  /** 建教材解析任务（202）：文件先落盘，解析在后台，前端按任务查进度。 */
+  createTextbookJob: (file: File) => {
     const form = new FormData();
     form.append("file", file);
-    return learnFetch("/api/learn/textbooks/parse", { method: "POST", body: form }).then(r =>
-      json<TextbookDraft>(r, "PARSE_FAILED"),
+    return learnFetch("/api/learn/textbook-jobs", { method: "POST", body: form }).then(r =>
+      json<TextbookJob>(r, "JOB_FAILED"),
     );
   },
+
+  textbookJob: (id: string) =>
+    learnFetch(`/api/learn/textbook-jobs/${id}`).then(r => json<TextbookJobDetail>(r, "JOB_FAILED")),
+
+  textbookJobs: (limit = 20) =>
+    learnFetch(`/api/learn/textbook-jobs?limit=${limit}`).then(r => json<TextbookJob[]>(r, "JOB_FAILED")),
+
+  deleteTextbookJob: (id: string) =>
+    learnFetch(`/api/learn/textbook-jobs/${id}`, { method: "DELETE" }).then(r =>
+      r.ok ? undefined : json<never>(r, "JOB_FAILED"),
+    ),
 
   exportTextbook: (id: string) =>
     learnFetch(`/api/learn/textbooks/${id}/export`).then(r => json<TextbookDraft>(r, "EXPORT_FAILED")),

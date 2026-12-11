@@ -1,7 +1,7 @@
 # 数据库说明 v1（schema-v1）
 
 > 状态：v0.9 待评审。**逐列定义见 `02b-contract.md §2`**，本文件只做 ER、索引用途、造数与校验清单。
-> SQL 唯一副本：`app/src/main/resources/db/migration/V1__init.sql`（T01 落地，按契约 §2 逐列生成）；后续为 `V2__weather_observation.sql`、`V3__site_visit.sql`、`V4__guestbook_message.sql`、`V5__learn.sql`（学习中心，含唯一用到的扩展 `pg_trgm`）。
+> SQL 唯一副本：`app/src/main/resources/db/migration/V1__init.sql`（T01 落地，按契约 §2 逐列生成）；后续为 `V2__weather_observation.sql`、`V3__site_visit.sql`、`V4__guestbook_message.sql`、`V5__learn.sql`（学习中心，含唯一用到的扩展 `pg_trgm`）、`V6__learn_textbook_job.sql`（教材解析任务，ADR-0041）。
 
 ## 1. ER 概览
 
@@ -110,6 +110,7 @@ erDiagram
 | `learn_annotation` | 归一化标注框 + 章节/知识点 | `idx_learn_annotation_task`、`idx_learn_annotation_image` |
 | `learn_summary` | 单任务总结（一任务一行） | PK `task_id` |
 | `learn_stage_report` / `learn_stage_report_task` | 阶段汇总与选中任务 | `idx_learn_stage_report_owner` |
+| `learn_textbook_job` | 教材 docx/pdf 解析任务（进度、失败原因、草稿 JSON） | `idx_learn_textbook_job_owner` |
 
 ## 3. 索引与查询对应
 

@@ -701,11 +701,12 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
 
-  /api/learn/textbooks/parse:
+  /api/learn/textbook-jobs:
     post:
       tags: [learn]
-      operationId: parseLearnTextbook
-      summary: 解析 docx/pdf 为草稿（#52，权限 learn:curate；不落库）
+      operationId: createLearnTextbookJob
+      summary: 建教材解析任务（#55，权限 learn:curate；202）
+      description: 文件流式落盘后立即返回，解析在后台执行；用 #57 轮询进度。
       requestBody:
         required: true
         content:
@@ -714,16 +715,68 @@ paths:
               type: object
               required: [file]
               properties:
-                file: { type: string, format: binary, description: .docx 或 .pdf，≤20MB }
+                file: { type: string, format: binary, description: .docx 或 .pdf，≤100MB }
       responses:
-        '200':
-          description: 草稿（含 warnings，须管理员校对后再导入）
+        '202':
+          description: 任务已创建（status=PENDING）
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/LearnTextbookDraft' }
+              schema: { $ref: '#/components/schemas/LearnTextbookJobView' }
         '400': { $ref: '#/components/responses/ValidationFailed' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+    get:
+      tags: [learn]
+      operationId: listLearnTextbookJobs
+      summary: 最近解析任务（#56，权限 learn:curate）
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
+      responses:
+        '200':
+          description: 按创建时间倒序
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/LearnTextbookJobView' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/learn/textbook-jobs/{id}:
+    get:
+      tags: [learn]
+      operationId: getLearnTextbookJob
+      summary: 任务进度与草稿（#57，权限 learn:curate）
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: READY 时 draft 非空，FAILED 时 message 为可展示原因
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LearnTextbookJobDetail' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [learn]
+      operationId: deleteLearnTextbookJob
+      summary: 删除解析任务与草稿（#58，权限 learn:curate）
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '204': { description: 已删除 }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
 
   /api/learn/capabilities:
     get:
@@ -1704,6 +1757,30 @@ components:
         code: { type: string, maxLength: 64 }
         name: { type: string, maxLength: 200 }
         description: { type: string, maxLength: 1000 }
+
+    LearnTextbookJobView:
+      type: object
+      required: [id, fileName, byteSize, status, progress, message, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        fileName: { type: string }
+        byteSize: { type: integer, format: int64 }
+        status: { type: string, enum: [PENDING, PARSING, READY, FAILED] }
+        progress: { type: integer, minimum: 0, maximum: 100 }
+        message: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    LearnTextbookJobDetail:
+      allOf:
+        - $ref: '#/components/schemas/LearnTextbookJobView'
+        - type: object
+          properties:
+            draft:
+              allOf:
+                - $ref: '#/components/schemas/LearnTextbookDraft'
+              nullable: true
+              description: 仅 status=READY 时非空
 
     LearnTextbookDraft:
       type: object

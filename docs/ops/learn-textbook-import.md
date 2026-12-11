@@ -8,7 +8,9 @@
 1. 用 admin 账号登录 `https://learn.kevivian.com/`。
 2. 打开「教材知识库」→ 下方出现「导入 / 更新教材」区。
 3. 选择文件：
-   - `.docx` / `.pdf`：先解析成**草稿**（不落库），下方文本框出现 JSON，并在上方列出注意事项；
+   - `.docx` / `.pdf`（≤100MB）：先建**解析任务**，界面显示进度条；解析完成（`READY`）后
+     草稿自动填进下方文本框，同时列出注意事项；失败则显示原因，可点「重试」。
+     大文件在后台解析，不必停留在页面上，进度可在「最近任务」里继续查看；
    - `.json`：直接填入文本框（用于回传上次导出的内容）。
 4. **校对本节最关键**：把 `textbook.subject`、`textbook.grade` 改成与孩子年级
    完全一致的写法（见 §4），补全 `title`，检查章节层级与知识点。
@@ -29,10 +31,18 @@ curl -sS -X POST https://learn.kevivian.com/api/learn/textbooks/import \
   -H 'Content-Type: application/json' \
   --data-binary @textbook.json
 
-# 3) 解析 docx/pdf 为草稿（输出可直接改成 textbook.json）
-curl -sS -X POST https://learn.kevivian.com/api/learn/textbooks/parse \
+# 3) 建解析任务（202），再用返回的 id 轮询；READY 时 draft 就是草稿
+JOB=$(curl -sS -X POST https://learn.kevivian.com/api/learn/textbook-jobs \
   -H "Authorization: Bearer $TOKEN" \
-  -F "file=@三年级数学.docx"
+  -F "file=@三年级数学.docx" | python3 -c 'import json,sys;print(json.load(sys.stdin)["id"])')
+while :; do
+  BODY=$(curl -sS https://learn.kevivian.com/api/learn/textbook-jobs/$JOB -H "Authorization: Bearer $TOKEN")
+  STATUS=$(printf '%s' "$BODY" | python3 -c 'import json,sys;print(json.load(sys.stdin)["status"])')
+  echo "status=$STATUS"
+  [ "$STATUS" = READY ] || [ "$STATUS" = FAILED ] && break
+  sleep 2
+done
+printf '%s' "$BODY" | python3 -c 'import json,sys;d=json.load(sys.stdin);print(json.dumps(d["draft"],ensure_ascii=False,indent=2))' > draft.json
 
 # 4) 导出（与导入同构）
 curl -sS https://learn.kevivian.com/api/learn/textbooks/<id>/export \
@@ -71,7 +81,8 @@ curl -sS -X DELETE https://learn.kevivian.com/api/learn/textbooks/<id> \
 | 章节路径 | 服务端自动拼「A / B / C」，≤500 |
 | 知识点 `code` / `name` / `description` | 必填 ≤64、必填 ≤200、≤1000 |
 | 知识点 `code` 重复（同章节） | **后者覆盖**，不报错 |
-| `.docx` / `.pdf` 解析 | 文件 ≤20MB（`LEARN_MAX_DOCUMENT_BYTES`），pdf ≤1500 页（`LEARN_MAX_PARSE_PAGES`） |
+| `.docx` / `.pdf` 上传 | 单文件 ≤100MB（`LEARN_MAX_DOCUMENT_BYTES`）；nginx learn 站点 120m |
+| `.docx` / `.pdf` 解析 | pdf ≤1500 页（`LEARN_MAX_PARSE_PAGES`）；docx 正文 ≤800 万字（`LEARN_MAX_PARSE_TEXT_CHARS`） |
 
 幂等键：`(subject, grade, publisher, edition)`。同键的 `UPLOADED` 教材整本替换；
 同键的 `BUILTIN`（内置示例）不可覆盖、不可删除。
@@ -106,15 +117,22 @@ select subject, grade, publisher, edition, title, source from learn_textbook ord
 
 - `.docx`：用段落样式（Heading1/2）判定层级，最可靠；没有样式时退回「第X单元 / 1.1」编号识别；
   两者都没有则整本作为「全文」单章，并在 `warnings` 里提示。
-- `.pdf`：只能按字号与编号启发式判断，误差明显；
-  扫描版（无文本层）解析为空 → 返回 400，需先 OCR 或改用 docx。
+- `.pdf`：只能按字号与编号启发式判断，误差明显。
+- **扫描版 PDF**（只有图片、没有文字层）：多页且可提取文字 <50 字 → 任务 `FAILED`，
+  提示「改用带文字层的 PDF 或先转成 .docx」；本期不做 OCR。
 - 解析永远只是**草稿**：确认后再导入，避免错误结构污染检索语料。
+- 原文件在解析结束（成功或失败）后立即删除，草稿存在数据库里；任务可在界面删除。
 
 ## 6. 常见错误
 
-| 现象 | 原因 |
+| 现象 | 原因 / 处理 |
 |---|---|
-| 400 `VALIDATION_FAILED` | 必填缺失、超长、超 8MB、文件超 20MB、pdf 超页数、非 docx/pdf |
+| 上传瞬间 `413` | 请求没到应用：nginx `client_max_body_size` 太小时会直接返回 HTML 错误页。learn 站点应为 `120m`（ADR-0041），改完 `nginx -t && systemctl reload nginx` |
+| 400 `VALIDATION_FAILED` | 必填缺失、超长、超 8MB、文件超 100MB、非 docx/pdf |
+| 任务 `FAILED`「PDF 共 N 页，超过 1500 页」 | 拆分 PDF 后分别上传 |
+| 任务 `FAILED`「没有可提取的文字」 | 扫描件；先 OCR 或改用带文字层的 PDF / .docx |
+| 任务 `FAILED`「文档解析失败，可能是文件损坏或已加密」 | 解除密码、重新导出后再传 |
+| 任务一直 `PARSING` | 大文件解析需要时间；服务重启会把超过 30 分钟的任务置 `FAILED` |
 | 401 | token 过期（默认 5 分钟）或未带 Bearer |
 | 403 | 当前账号不是 admin（缺 `learn:curate`） |
 | 导入后错题定位不到章节 | §4 的学科/年级不一致，或该教材 `content` 太短/太笼统 |

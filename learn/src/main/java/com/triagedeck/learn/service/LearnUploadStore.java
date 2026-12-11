@@ -1,10 +1,16 @@
 package com.triagedeck.learn.service;
 
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.FileTime;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Comparator;
 import java.util.Locale;
 import java.util.UUID;
 
@@ -76,12 +82,81 @@ public class LearnUploadStore {
     }
 
     public void deleteTask(UUID taskId) {
-        Path dir = resolveInternal(taskId.toString());
+        deleteDirectory(taskId.toString());
+    }
+
+    /** 教材文档上传目录（不放进任务图片目录，便于整体清理，ADR-0041）。 */
+    private static final String JOB_ROOT = "textbook-jobs";
+
+    /**
+     * 流式保存教材文档（不整本进堆），返回相对路径与实际字节数。
+     * 超过 {@code limit} 立即中断并删除半成品。
+     */
+    public StoredFile saveJobDocument(UUID jobId, String extension, InputStream in, long limit) {
+        String relative = JOB_ROOT + "/" + jobId + "/source" + extension;
+        Path target = resolveInternal(relative);
+        long total = 0;
+        try {
+            Files.createDirectories(target.getParent());
+            try (OutputStream out = Files.newOutputStream(target,
+                    StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING)) {
+                byte[] chunk = new byte[64 * 1024];
+                int read;
+                while ((read = in.read(chunk)) != -1) {
+                    total += read;
+                    if (total > limit) {
+                        throw new DocumentTooLargeException(total);
+                    }
+                    out.write(chunk, 0, read);
+                }
+            }
+        } catch (IOException | RuntimeException e) {
+            deleteDirectory(JOB_ROOT + "/" + jobId);
+            throw e instanceof IOException io
+                    ? new UncheckedIOException("Cannot write job document " + relative, io)
+                    : (RuntimeException) e;
+        }
+        return new StoredFile(relative, total);
+    }
+
+    public Path resolveJobFile(String relativePath) {
+        return resolve(relativePath);
+    }
+
+    public void deleteJob(UUID jobId) {
+        deleteDirectory(JOB_ROOT + "/" + jobId);
+    }
+
+    /** 清理崩溃残留：解析结束即删文件，理论上这里只会有重启时的半成品。 */
+    public int pruneStaleJobFiles(Duration olderThan) {
+        Path root = resolveInternal(JOB_ROOT);
+        if (!Files.isDirectory(root)) {
+            return 0;
+        }
+        Instant cutoff = Instant.now().minus(olderThan);
+        int removed = 0;
+        try (var dirs = Files.list(root)) {
+            for (Path dir : dirs.toList()) {
+                FileTime modified = Files.getLastModifiedTime(dir);
+                if (modified.toInstant().isAfter(cutoff)) {
+                    continue;
+                }
+                deleteDirectory(JOB_ROOT + "/" + dir.getFileName());
+                removed++;
+            }
+        } catch (IOException e) {
+            log.warn("action=learn_job_prune_failed reason={}", e.getClass().getSimpleName());
+        }
+        return removed;
+    }
+
+    private void deleteDirectory(String relativePath) {
+        Path dir = resolveInternal(relativePath);
         if (!Files.exists(dir)) {
             return;
         }
         try (var stream = Files.walk(dir)) {
-            stream.sorted(java.util.Comparator.reverseOrder()).forEach(path -> {
+            stream.sorted(Comparator.reverseOrder()).forEach(path -> {
                 try {
                     Files.deleteIfExists(path);
                 } catch (IOException e) {
@@ -113,5 +188,24 @@ public class LearnUploadStore {
             case "image/webp" -> ".webp";
             default -> ".jpg";
         };
+    }
+
+    /** 落盘结果：相对路径 + 实际字节数（数据库只存相对路径）。 */
+    public record StoredFile(String relativePath, long byteSize) {
+    }
+
+    /** 流式拷贝时超过上限：由调用方转成 400，并已删除半成品。 */
+    public static final class DocumentTooLargeException extends RuntimeException {
+
+        private final long bytes;
+
+        DocumentTooLargeException(long bytes) {
+            super("document exceeds limit after " + bytes + " bytes");
+            this.bytes = bytes;
+        }
+
+        public long bytes() {
+            return bytes;
+        }
     }
 }

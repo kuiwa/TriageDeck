@@ -1,25 +1,26 @@
 package com.triagedeck.learn.api;
 
-import java.io.ByteArrayOutputStream;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 import com.triagedeck.learn.config.LearnProperties;
+import com.triagedeck.learn.repo.LearnTextbookJobRepository;
 import com.triagedeck.learn.repo.LearnTextbookRepository;
-import com.triagedeck.learn.service.LearnTextbookParseService;
+import com.triagedeck.learn.service.LearnTextbookJobService;
 import com.triagedeck.learn.service.LearnTextbookService;
 import com.triagedeck.security.auth.CurrentActor;
 import com.triagedeck.security.auth.PermissionService;
 
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import org.apache.poi.xwpf.usermodel.XWPFDocument;
-import org.apache.poi.xwpf.usermodel.XWPFParagraph;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -27,43 +28,57 @@ import org.springframework.security.web.method.annotation.AuthenticationPrincipa
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.server.ResponseStatusException;
 
-/** 教材端点的路由与序列化（解析、能力位），不启动应用上下文（ADR-0039）。 */
+/** 教材端点的路由与序列化（解析任务、能力位），不启动应用上下文（ADR-0041）。 */
 class LearnTextbookControllerTest {
+
+    private static final UUID JOB_ID = UUID.fromString("11111111-1111-1111-1111-111111111111");
 
     private final LearnProperties properties = new LearnProperties();
     private final LearnTextbookService service =
             new LearnTextbookService(new EmptyRepository(), properties);
-    private final LearnTextbookParseService parseService = new LearnTextbookParseService(properties);
+    private final StubJobService jobService = new StubJobService();
 
     private MockMvc mvc() {
         return MockMvcBuilders
-                .standaloneSetup(new LearnTextbookController(service, parseService, properties,
+                .standaloneSetup(new LearnTextbookController(service, jobService, properties,
                         new PermissionService("")))
                 .setCustomArgumentResolvers(new AuthenticationPrincipalArgumentResolver())
                 .build();
     }
 
     @Test
-    void should_parse_docx_into_draft() throws Exception {
+    void should_create_job_with_accepted_status() throws Exception {
         MockMultipartFile file = new MockMultipartFile("file", "三年级数学.docx",
-                "application/vnd.openxmlformats-officedocument.wordprocessingml.document", docx());
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                "dummy".getBytes());
 
-        mvc().perform(multipart("/api/learn/textbooks/parse").file(file))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.textbook.title").value("三年级数学"))
-                .andExpect(jsonPath("$.chapters[0].title").value("第一单元 小数乘法"))
-                .andExpect(jsonPath("$.chapters[0].children[0].title").value("1.1 小数乘整数"))
-                .andExpect(jsonPath("$.warnings[0]").exists());
+        mvc().perform(multipart("/api/learn/textbook-jobs").file(file))
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.id").value(JOB_ID.toString()))
+                .andExpect(jsonPath("$.status").value("PENDING"))
+                .andExpect(jsonPath("$.fileName").value("三年级数学.docx"));
     }
 
     @Test
-    void should_reject_unsupported_document_type() throws Exception {
-        MockMultipartFile file = new MockMultipartFile("file", "notes.txt", "text/plain",
-                "hello".getBytes());
+    void should_return_draft_when_job_is_ready() throws Exception {
+        mvc().perform(get("/api/learn/textbook-jobs/" + JOB_ID))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("READY"))
+                .andExpect(jsonPath("$.progress").value(100))
+                .andExpect(jsonPath("$.draft.chapters[0].title").value("第一单元 小数乘法"))
+                .andExpect(jsonPath("$.draft.warnings[0]").exists());
+    }
 
-        mvc().perform(multipart("/api/learn/textbooks/parse").file(file))
-                .andExpect(status().isBadRequest());
+    @Test
+    void should_return_404_for_unknown_job() throws Exception {
+        mvc().perform(get("/api/learn/textbook-jobs/" + UUID.randomUUID()))
+                .andExpect(status().isNotFound());
+
+        mvc().perform(delete("/api/learn/textbook-jobs/" + UUID.randomUUID()))
+                .andExpect(status().isNotFound());
     }
 
     @Test
@@ -86,23 +101,38 @@ class LearnTextbookControllerTest {
         };
     }
 
-    private static byte[] docx() throws Exception {
-        try (XWPFDocument document = new XWPFDocument()) {
-            paragraph(document, "第一单元 小数乘法", "Heading1");
-            paragraph(document, "先按整数乘法计算，再点小数点。", null);
-            paragraph(document, "1.1 小数乘整数", "Heading2");
-            paragraph(document, "3.5 × 4 = 14。", null);
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            document.write(out);
-            return out.toByteArray();
-        }
-    }
+    /** 只验证路由与序列化：任务生命周期在 {@code LearnTextbookJobServiceTest} 里覆盖。 */
+    private static final class StubJobService extends LearnTextbookJobService {
 
-    private static void paragraph(XWPFDocument document, String text, String style) {
-        XWPFParagraph paragraph = document.createParagraph();
-        paragraph.createRun().setText(text);
-        if (style != null) {
-            paragraph.setStyle(style);
+        private final Instant now = Instant.parse("2026-12-11T00:00:00Z");
+
+        StubJobService() {
+            super(new LearnTextbookJobRepository(null), null, null, new LearnProperties(), null);
+        }
+
+        @Override
+        public LearnTextbookJobView create(CurrentActor actor, MultipartFile file) {
+            return new LearnTextbookJobView(JOB_ID, "三年级数学.docx", 5L, "PENDING", 0, "",
+                    now, now);
+        }
+
+        @Override
+        public LearnTextbookJobDetail detail(CurrentActor actor, UUID jobId) {
+            if (!JOB_ID.equals(jobId)) {
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+            }
+            LearnTextbookDraft draft = new LearnTextbookDraft(
+                    new LearnTextbookImportRequest.Textbook("", "", "", "", "三年级数学"),
+                    List.of(new LearnTextbookImportRequest.Chapter("第一单元 小数乘法", null, "", "",
+                            List.of(), List.of())),
+                    List.of("请补全学科与年级"));
+            return new LearnTextbookJobDetail(JOB_ID, "三年级数学.docx", 5L, "READY", 100, "",
+                    now, now, draft);
+        }
+
+        @Override
+        public void delete(CurrentActor actor, UUID jobId) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
     }
 
