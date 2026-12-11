@@ -138,5 +138,5 @@
 
 ## 提交记录
 
-- commit-id：待回填
+- commit-id：`d9caf5a`
 - 提交信息：`learn(enhance): 管理员教材导入界面与 docx/pdf 解析，知识点覆盖与请求体上限加固 [ai-generated]`
