@@ -337,6 +337,10 @@ services:
       APP_LEARN_URL: ${APP_LEARN_URL:-}
       AI_VISION_MODEL: ${AI_VISION_MODEL:-}
       LEARN_UPLOAD_DIR: /var/lib/triagedeck/learn
+      # 扫描版 PDF 的 OCR 上限与并发（ADR-0042）
+      LEARN_MAX_OCR_PAGES: ${LEARN_MAX_OCR_PAGES:-300}
+      LEARN_OCR_DPI: ${LEARN_OCR_DPI:-150}
+      LEARN_OCR_CONCURRENCY: ${LEARN_OCR_CONCURRENCY:-3}
       # 入库的示例教材（自编）；置空可禁用
       LEARN_CORPUS_RESOURCE: ${LEARN_CORPUS_RESOURCE:-classpath:learn/corpus/demo-textbooks.json}
     ports:

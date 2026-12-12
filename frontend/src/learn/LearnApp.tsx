@@ -871,6 +871,7 @@ function TextbookPanel(props: {
           <h2>导入 / 更新教材</h2>
           <p className="learn-hint">
             选择 .docx / .pdf（≤{MAX_DOCUMENT_MB}MB）会先建解析任务，进度可在下方查看；解析完成后再确认导入。
+            扫描版 PDF（没有文字层）会用视觉模型逐页识别，约数秒一页，页数多时需要等几分钟。
             也可以直接选 .json。学科与年级必须与孩子在「我的档案」里的年级写法完全一致，否则错题定位匹配不到。
           </p>
           <div className="learn-form">

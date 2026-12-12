@@ -194,7 +194,8 @@
 | 教材知识点 `code` | 同一章节内重复 → **后者覆盖**（不再触发唯一索引 500） | 自动去重 |
 | 教材文档上传 | 仅 `.docx` / `.pdf`；单文件 ≤100MB（`app.learn.max-document-bytes`，ADR-0041）；超限 400；nginx 120m | 400 `VALIDATION_FAILED` |
 | 教材文档解析 | pdf ≤1500 页（`app.learn.max-parse-pages`）；docx 正文 ≤800 万字；超出任务 `FAILED` 并给出拆分提示 | 任务 `FAILED` |
-| 教材扫描件 | 多页 PDF 可提取文字 <50 字 → 任务 `FAILED`（提示改带文字层的 PDF 或转 .docx） | 任务 `FAILED` |
+| 教材扫描件 | 按页判定：没有文字层（<20 字）且含位图的页交给视觉模型 OCR；单本 ≤300 页（`app.learn.max-ocr-pages`），超出任务 `FAILED` 并提示拆分（ADR-0042） | 任务 `FAILED` |
+| 教材 OCR | `app.learn.ocr-dpi`（默认 150）、`app.learn.ocr-concurrency`（默认 3）；未配置 `AI_VISION_MODEL` 时扫描件任务 `FAILED` 并提示配置 | 任务 `FAILED` / 草稿 warnings |
 | 阶段汇总时间窗 | `from ≤ to` 且跨度 ≤366 天 | 400 `VALIDATION_FAILED` |
 | 任务图片名 | 去掉路径分隔符与控制字符，最长 200 | 自动清洗 |
 
@@ -1077,6 +1078,8 @@
 - **同步只做落盘**：文件按 64KB 流式写入 `learn-data/textbook-jobs/<jobId>/`，解析在后台虚拟线程执行；
   大文件不再占用 HTTP 线程（ADR-0041）。
 - 解析结束（成功或失败）立即删除原文件；草稿存 `draft_json`。
+- 扫描页（没有文字层且含位图）在后台逐页调用视觉模型 OCR（ADR-0042），进度照常推进到 100；
+  OCR 结果并入 `draft`，并在 `warnings` 里列出被识别的页码。
 - 服务重启把停滞超过 30 分钟的 `PENDING`/`PARSING` 置 `FAILED`。
 - 错误：400（格式/大小/空文件）、401、403。
 
@@ -1098,7 +1101,7 @@
 ```
 
 - 其它状态 `draft` 为 `null`；`FAILED` 时 `message` 是可直接展示的原因
-  （页数超限 / 扫描件 / 正文过长 / 文件损坏或加密）。
+  （页数超限 / OCR 未配置 / OCR 页数超限 / 正文过长 / 文件损坏或加密）。
 - `textbook.subject`/`grade` 留空是预期行为：解析无法可靠得知，需管理员填写。
 - 老式 `.doc` 不支持（提示另存为 .docx）。错误：401、403、404。
 

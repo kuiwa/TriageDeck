@@ -83,6 +83,7 @@ curl -sS -X DELETE https://learn.kevivian.com/api/learn/textbooks/<id> \
 | 知识点 `code` 重复（同章节） | **后者覆盖**，不报错 |
 | `.docx` / `.pdf` 上传 | 单文件 ≤100MB（`LEARN_MAX_DOCUMENT_BYTES`）；nginx learn 站点 120m |
 | `.docx` / `.pdf` 解析 | pdf ≤1500 页（`LEARN_MAX_PARSE_PAGES`）；docx 正文 ≤800 万字（`LEARN_MAX_PARSE_TEXT_CHARS`） |
+| 扫描页 OCR | 单本 ≤300 页（`LEARN_MAX_OCR_PAGES`）；`LEARN_OCR_DPI`（150）、`LEARN_OCR_CONCURRENCY`（3）；需配置 `AI_VISION_MODEL` |
 
 幂等键：`(subject, grade, publisher, edition)`。同键的 `UPLOADED` 教材整本替换；
 同键的 `BUILTIN`（内置示例）不可覆盖、不可删除。
@@ -118,8 +119,13 @@ select subject, grade, publisher, edition, title, source from learn_textbook ord
 - `.docx`：用段落样式（Heading1/2）判定层级，最可靠；没有样式时退回「第X单元 / 1.1」编号识别；
   两者都没有则整本作为「全文」单章，并在 `warnings` 里提示。
 - `.pdf`：只能按字号与编号启发式判断，误差明显。
-- **扫描版 PDF**（只有图片、没有文字层）：多页且可提取文字 <50 字 → 任务 `FAILED`，
-  提示「改用带文字层的 PDF 或先转成 .docx」；本期不做 OCR。
+- **扫描版 PDF**（只有图片、没有文字层）：按页判断，只有「可提取文字 <20 字且含位图」的页
+  才交给视觉模型逐页 OCR（ADR-0042），其余页仍按字号启发式解析，最后按页序合并。
+  - 单本 OCR 页数超过 `LEARN_MAX_OCR_PAGES`（默认 300）→ `FAILED`，提示拆分。
+  - 未配置 `AI_VISION_MODEL` → `FAILED`，提示管理员配置后重试。
+  - 识别失败的单页会写进 `warnings`（「第 N 页 OCR 失败，请人工补录」）；全部失败才整体 `FAILED`。
+  - 模型只做文字与标题层级识别，结果是**草稿**；公式、表格、手写体可能漏识别，请核对后再导入。
+  - 页面图片会发送给配置的模型服务商（当前 DeepSeek）；教材只能由管理员上传，请勿上传未授权内容。
 - 解析永远只是**草稿**：确认后再导入，避免错误结构污染检索语料。
 - 原文件在解析结束（成功或失败）后立即删除，草稿存在数据库里；任务可在界面删除。
 
@@ -130,7 +136,11 @@ select subject, grade, publisher, edition, title, source from learn_textbook ord
 | 上传瞬间 `413` | 请求没到应用：nginx `client_max_body_size` 太小时会直接返回 HTML 错误页。learn 站点应为 `120m`（ADR-0041），改完 `nginx -t && systemctl reload nginx` |
 | 400 `VALIDATION_FAILED` | 必填缺失、超长、超 8MB、文件超 100MB、非 docx/pdf |
 | 任务 `FAILED`「PDF 共 N 页，超过 1500 页」 | 拆分 PDF 后分别上传 |
-| 任务 `FAILED`「没有可提取的文字」 | 扫描件；先 OCR 或改用带文字层的 PDF / .docx |
+| 任务 `FAILED`「没有可提取的文字」 | 已由 ADR-0042 取代：扫描页会自动 OCR；仍失败时看下一条 |
+| 任务 `FAILED`「需要视觉模型 OCR」 | 服务端没配 `AI_VISION_MODEL`：在 `.env` 写 `AI_VISION_MODEL=deepseek-flash` 后重启 app |
+| 任务 `FAILED`「超过单本 300 页上限」 | 扫描页太多：拆分 PDF，或调大 `LEARN_MAX_OCR_PAGES` 后重试 |
+| 任务 `READY` 但 `warnings` 有「第 N 页 OCR 失败」 | 该页模型没返回可用文字：在草稿里手工补录 |
+| 扫描版解析很慢 | 约 2–5 秒/页，300 页约 5–8 分钟（3 并发）；进度条会持续更新 |
 | 任务 `FAILED`「文档解析失败，可能是文件损坏或已加密」 | 解除密码、重新导出后再传 |
 | 任务一直 `PARSING` | 大文件解析需要时间；服务重启会把超过 30 分钟的任务置 `FAILED` |
 | 401 | token 过期（默认 5 分钟）或未带 Bearer |
