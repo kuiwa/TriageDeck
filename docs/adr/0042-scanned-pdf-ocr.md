@@ -22,12 +22,13 @@ ADR-0041 当初把 OCR 显式排除在本期之外，只给了这条提示。实
 - 仓库已有 `platform.model.ModelGateway#describeImage`（`ai` 模块实现，`learn` 已用于错题识别），
   是跨模块唯一允许的模型调用方式（AGENTS §3）。
 - `.env` 已配置 `AI_BASE_URL=https://api.deepseek.com` / `AI_MODEL=deepseek-flash`；
-  实测 `deepseek-flash` 支持图片输入，单页 A4（150 dpi，约 140KB PNG）OCR 耗时约 2–5 秒，
-  中文正文与标题层级识别准确。
+  实测（本地 DeepSeek 官方 `deepseek-flash`，以及生产 SiliconFlow 的 `deepseek-ai/DeepSeek-V4.1-Flash`）
+  两者都支持图片输入：单页 A4（150 dpi）OCR 约 2–5 秒，中文正文与标题层级识别准确；
+  SiliconFlow 的 `PaddlePaddle/PaddleOCR-VL-1.5` 只返回纯文本、不适合本 JSON 协议，未采用。
 - 教材只能由管理员上传（`learn:curate`），调用频次与费用可控。
 
 用户确认：**用现有视觉模型做 OCR**；**按页判断**（只 OCR 没有文字层的页）；单本 OCR 页数上限
-**300**；顺带把 `AI_VISION_MODEL=deepseek-flash` 写入示例配置与服务器 `.env`。
+**300**；顺带把 `AI_VISION_MODEL` 写入示例配置与服务器 `.env`（按服务商填对应模型名）。
 
 ## 决策
 
@@ -92,7 +93,7 @@ record PdfDocumentScan(String title, int pageCount, List<PdfPageScan> pages)
 | `app.learn.max-ocr-pages` | 300 | `LEARN_MAX_OCR_PAGES` |
 | `app.learn.ocr-dpi` | 150 | `LEARN_OCR_DPI`；过低影响识别率，过高增加请求体 |
 | `app.learn.ocr-concurrency` | 3 | `LEARN_OCR_CONCURRENCY`；控制模型并发 |
-| `AI_VISION_MODEL` | 空 | `.env.example` 与服务器 `.env` 写 `deepseek-flash` |
+| `AI_VISION_MODEL` | 空 | 必须与服务商的图片模型配套：DeepSeek 官方 `deepseek-flash`；SiliconFlow `deepseek-ai/DeepSeek-V4.1-Flash` 或 `Qwen/Qwen3-VL-32B-Instruct` |
 
 视觉模型未配置时，带文字层的 PDF 与 .docx 解析完全不受影响。
 
@@ -143,8 +144,23 @@ record PdfDocumentScan(String title, int pageCount, List<PdfPageScan> pages)
 
 ## 提交记录
 
-- 分支 `t42-scanned-pdf-ocr`，实施提交与 PR 见文末（合并后回填）。
+- 分支 `t42-scanned-pdf-ocr`，提交 `443a6b5`，PR #68，squash 合并 `e82139e`。
+- CI `test` 通过，CD 成功后线上镜像为 `e82139e`。
 
 ## 生产验证
 
-（发布后回填：扫描版 PDF 上传 → 进度 → READY 草稿；未配置视觉模型时的失败文案。）
+- 环境：`https://learn.kevivian.com`（app 容器 `e82139e`），`AI_BASE_URL=https://api.siliconflow.cn/v1`，
+  `AI_VISION_MODEL=deepseek-ai/DeepSeek-V4.1-Flash`（SiliconFlow 上 `deepseek-flash` 不可用；
+  `PaddlePaddle/PaddleOCR-VL-1.5` 只回纯文本、不遵守 JSON 协议，未采用）。
+- 用 3 页纯图片 PDF（无文字层）走完整流程：`202 → PARSING 52 → READY 100`，
+  草稿得到 3 个单元标题与各自的「课题 → 正文」结构，
+  `warnings` 为「第 1–3 页是扫描图片，已用视觉模型逐页识别（共 3 页），请重点核对文字与标题层级」；
+  删除任务返回 200。
+- 文字层 PDF 路径回归：单测覆盖（不调用视觉模型），线上既有教材列表/导出不受影响。
+
+### 运维注意
+
+- 改动 `.env` 后必须用 **`docker compose -f compose.server.yml up -d --no-deps app`** 重建 app。
+  只写 `docker compose up -d --no-deps app` 会用 `docker-compose.yml` 的 `build:` 在服务器本地构建，
+  得到缺少新端点的旧镜像（本次验证时踩到，已用 `-f compose.server.yml` 恢复）。
+- `AI_VISION_MODEL` 必须与 `AI_BASE_URL` 的服务商配套（见上）；换服务商时同步改这两项。
