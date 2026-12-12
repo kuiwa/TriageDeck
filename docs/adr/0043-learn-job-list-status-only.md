@@ -73,4 +73,16 @@
 
 ## 提交记录
 
-（发布后补 commit-id 与 PR 链接）
+- 实现：`7a05b27`（分支 `t43-hide-list-progress`），PR #70，squash 合并为 main `1bff863`
+  「T43(learn): 教材解析任务列表只显示状态，去掉重复进度」。
+- CI `test` 成功；CD 部署镜像 `1bff863a5cb07cab0dcc6c411e60ee477253cde9` 成功，容器 healthy。
+
+## 生产验证（2026-12-12）
+
+- 线上 `learn/index.html` 引用 `/assets/learn-IGtYpYll.js`，该产物中「最近任务」列表项只剩
+  `fileName · size · 状态（失败附原因）`，不再渲染百分比；当前任务卡片仍渲染 `progress`；
+  轮询里出现 `next.status !== 前一状态 → 刷新列表` 的分支。
+- 用 admin token 走了一遍真实接口：`POST /api/learn/textbook-jobs` → `202 PENDING`，
+  轮询 `→ READY 100`，`GET /textbook-jobs?limit=5` 返回 `[('READY',100,…),('READY',100,…),('FAILED',0,…)]`，
+  `DELETE` → `200`。后端行为与改动前一致（本 ADR 未动后端）。
+
