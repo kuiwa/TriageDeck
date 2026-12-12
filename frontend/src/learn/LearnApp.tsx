@@ -725,19 +725,21 @@ function TextbookPanel(props: {
   // 后台解析：PENDING/PARSING 时轮询，READY 自动填入草稿，FAILED 保留原因（ADR-0041）
   useEffect(() => {
     if (!job || (job.status !== "PENDING" && job.status !== "PARSING")) return;
+    const currentStatus = job.status;
     const timer = window.setInterval(() => {
       void learnApi
         .textbookJob(job.id)
         .then(next => {
           setJob(next);
+          // 列表只显示状态，状态一变就刷新，避免与上方任务卡片不一致（ADR-0043）
+          if (next.status !== currentStatus) {
+            void reloadJobs();
+          }
           if (next.status === "READY" && next.draft) {
             setDraftText(
               JSON.stringify({ textbook: next.draft.textbook, chapters: next.draft.chapters }, null, 2),
             );
             setWarnings(next.draft.warnings ?? []);
-            void reloadJobs();
-          } else if (next.status === "FAILED") {
-            void reloadJobs();
           }
         })
         .catch(e => {
@@ -921,7 +923,6 @@ function TextbookPanel(props: {
                   <span>
                     {item.fileName} · {formatBytes(item.byteSize)} ·{" "}
                     {JOB_STATUS_LABEL[item.status] ?? item.status}
-                    {item.status === "PARSING" && ` ${item.progress}%`}
                     {item.status === "FAILED" && item.message ? `（${item.message}）` : ""}
                   </span>
                   <button className="learn-link" onClick={() => void removeJob(item)}>
