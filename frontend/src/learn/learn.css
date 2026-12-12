@@ -145,7 +145,8 @@
   background: #fff;
 }
 
-.learn-form.compact input {
+.learn-form.compact input,
+.learn-form.compact select {
   min-width: 120px;
 }
 
