@@ -195,8 +195,16 @@ public class LearnTextbookJobService {
         if (e instanceof PdfTextbookParser.PdfPageLimitExceededException limit) {
             return "PDF 共 " + limit.pages() + " 页，超过 " + limit.limit() + " 页上限，请拆分后上传";
         }
-        if (e instanceof PdfTextbookParser.ScannedPdfException) {
-            return "该 PDF 没有可提取的文字（可能是扫描图片），请改用带文字层的 PDF 或先转成 .docx";
+        if (e instanceof LearnTextbookParseService.OcrUnavailableException unavailable) {
+            return "该 PDF 有 " + unavailable.pages() + " 页是扫描图片（没有文字层），需要视觉模型 OCR；"
+                    + "请先在服务端配置 AI_VISION_MODEL 后重试，或改用带文字层的 PDF / .docx";
+        }
+        if (e instanceof LearnTextbookParseService.OcrPageLimitExceededException limit) {
+            return "该 PDF 有 " + limit.pages() + " 页需要 OCR，超过单本 " + limit.limit()
+                    + " 页上限，请拆分后上传";
+        }
+        if (e instanceof LearnTextbookParseService.OcrFailedException) {
+            return "扫描页识别失败（视觉模型未返回可用文字），请稍后重试或改用带文字层的 PDF / .docx";
         }
         if (e instanceof DocxTextbookParser.TextTooLargeException tooLarge) {
             return "文档正文超过 " + (tooLarge.limit() / 10000) + " 万字，请拆分后上传";

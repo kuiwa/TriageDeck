@@ -41,6 +41,7 @@ class LearnTextbookJobServiceTest {
     private InMemoryJobRepository repository;
     private LearnUploadStore uploadStore;
     private LearnTextbookJobService service;
+    private StubModelGateway gateway;
 
     @BeforeEach
     void setUp() {
@@ -49,8 +50,15 @@ class LearnTextbookJobServiceTest {
         repository = new InMemoryJobRepository();
         uploadStore = new LearnUploadStore(properties);
         uploadStore.initialize();
-        service = new LearnTextbookJobService(repository, uploadStore,
-                new LearnTextbookParseService(properties), properties, new ObjectMapper());
+        gateway = new StubModelGateway(true, "vision");
+        service = service(properties, gateway);
+    }
+
+    private LearnTextbookJobService service(LearnProperties properties, StubModelGateway modelGateway) {
+        return new LearnTextbookJobService(repository, uploadStore,
+                new LearnTextbookParseService(properties,
+                        new VisionOcrClient(modelGateway, new ObjectMapper())),
+                properties, new ObjectMapper());
     }
 
     @Test
@@ -66,6 +74,38 @@ class LearnTextbookJobServiceTest {
         assertThat(finished.draft().chapters()).isNotEmpty();
         assertThat(finished.draft().chapters().get(0).title()).isEqualTo("第一单元 小数乘法");
         assertThat(finished.draft().warnings()).isNotEmpty();
+        assertThat(jobFiles()).isEmpty();
+    }
+
+    @Test
+    void should_parse_scanned_pdf_with_vision_model_ocr() throws Exception {
+        gateway.replyImages((prompt, image) -> Optional.of("""
+                {"blocks":[{"level":1,"text":"第一单元 分数"},{"level":0,"text":"把一个圆平均分成 8 份。"}]}
+                """));
+        MockMultipartFile file = new MockMultipartFile("file", "扫描版.pdf", "application/pdf",
+                PdfFixtures.imagePdf());
+
+        LearnTextbookJobView created = service.create(ADMIN, file);
+        LearnTextbookJobDetail finished = awaitStatus(created.id(), "READY");
+
+        assertThat(finished.draft()).isNotNull();
+        assertThat(finished.draft().chapters().get(0).title()).isEqualTo("第一单元 分数");
+        assertThat(finished.draft().warnings()).anyMatch(warning -> warning.contains("扫描图片"));
+        assertThat(jobFiles()).isEmpty();
+    }
+
+    @Test
+    void should_fail_scanned_pdf_with_vision_model_hint_when_not_configured() throws Exception {
+        LearnProperties properties = new LearnProperties();
+        properties.setUploadDir(tempDir.toString());
+        service = service(properties, new StubModelGateway(true, ""));
+        MockMultipartFile file = new MockMultipartFile("file", "扫描版.pdf", "application/pdf",
+                PdfFixtures.imagePdf());
+
+        LearnTextbookJobView created = service.create(ADMIN, file);
+        LearnTextbookJobDetail finished = awaitStatus(created.id(), "FAILED");
+
+        assertThat(finished.message()).contains("扫描图片").contains("AI_VISION_MODEL");
         assertThat(jobFiles()).isEmpty();
     }
 

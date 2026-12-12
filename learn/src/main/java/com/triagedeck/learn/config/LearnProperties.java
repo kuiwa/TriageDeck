@@ -35,6 +35,15 @@ public class LearnProperties {
     /** 解析 docx 时可接受的正文总字数上限，超出提示拆分（ADR-0041）。 */
     private int maxParseTextChars = 8_000_000;
 
+    /** 单本教材允许 OCR 的扫描页数上限，超出直接失败并提示拆分（ADR-0042）。 */
+    private int maxOcrPages = 300;
+
+    /** OCR 时 PDF 页的渲染分辨率（dpi）：过低影响识别率，过高增加请求体（ADR-0042）。 */
+    private int ocrDpi = 150;
+
+    /** OCR 同时调用视觉模型的并发数（ADR-0042）。 */
+    private int ocrConcurrency = 3;
+
     /** 单条切片字符上限（契约 §1.6）。 */
     private int maxChunkChars = 2000;
 
@@ -108,6 +117,30 @@ public class LearnProperties {
 
     public void setMaxParseTextChars(int maxParseTextChars) {
         this.maxParseTextChars = maxParseTextChars;
+    }
+
+    public int getMaxOcrPages() {
+        return maxOcrPages;
+    }
+
+    public void setMaxOcrPages(int maxOcrPages) {
+        this.maxOcrPages = maxOcrPages;
+    }
+
+    public int getOcrDpi() {
+        return ocrDpi;
+    }
+
+    public void setOcrDpi(int ocrDpi) {
+        this.ocrDpi = ocrDpi;
+    }
+
+    public int getOcrConcurrency() {
+        return ocrConcurrency;
+    }
+
+    public void setOcrConcurrency(int ocrConcurrency) {
+        this.ocrConcurrency = ocrConcurrency;
     }
 
     public int getMaxChunkChars() {

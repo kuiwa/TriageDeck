@@ -41,7 +41,7 @@
 2. 每条 `测试` 列改为**真实存在的测试类名**，并在 `docs/ai-log/Txx.md` 记录实测结论。
 3. 端点列必须能在 `02b-contract.md §3` 找到同编号小节。
 
-## 学习中心（任务 #34–#36、#40，ADR-0037 / ADR-0038 / ADR-0039）
+## 学习中心（任务 #34–#36、#40–#42，ADR-0037 / ADR-0038 / ADR-0039 / ADR-0041 / ADR-0042）
 
 | 需求 | 实现位置 | 端点 | 表 | 测试 |
 |---|---|---|---|---|
@@ -51,6 +51,7 @@
 | 孩子 / 年级 / 教材 | `LearnProfileService`、`LearnChildRepository` | #26–#31 | `learn_child`、`learn_child_grade` | 手工 + 服务测试 |
 | 教材上传与 RAG | `LearnTextbookService`、`LearnRetrievalService` | #32–#35 | `learn_textbook*`、`learn_knowledge_point` | 手工导入示例教材并检查召回 |
 | 教材管理（admin） | `LearnTextbookJobService`、`LearnTextbookParseService`、`Docx/PdfTextbookParser`、`LearnBodyLimitFilter`、`TextbookPanel` | #53–#58 | `learn_textbook*`、`learn_textbook_job` | `DocxTextbookParserTest` `PdfTextbookParserTest` `TextbookTreeBuilderTest` `LearnTextbookServiceTest` `LearnTextbookJobServiceTest` `LearnBodyLimitFilterTest` |
+| 扫描版 PDF OCR | `LearnTextbookParseService`、`VisionOcrClient`、`PdfPageImageRenderer`、`PdfTextbookParser#scan`（ADR-0042） | #55–#58 | `learn_textbook_job` | `VisionOcrClientTest` `LearnTextbookParseServiceTest` `PdfTextbookParserTest` `LearnTextbookJobServiceTest` |
 | 上传任务与进度 | `LearnTaskService`、`LearnUploadStore` | #36–#43 | `learn_upload_task`、`learn_task_image` | 手工上传 + 轮询 |
 | 错题识别与标注 | `LearnAnalysisService`、`AnnotationCanvas` | #43–#46 | `learn_annotation` | 模板/解析单测 |
 | 单任务总结 | `LearnSummaryService` | #47–#48 | `learn_summary` | `LearnSummaryServiceTest` |

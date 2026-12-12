@@ -120,6 +120,10 @@ app:
     max-document-bytes: ${LEARN_MAX_DOCUMENT_BYTES:104857600}
     max-parse-pages: ${LEARN_MAX_PARSE_PAGES:1500}
     max-parse-text-chars: ${LEARN_MAX_PARSE_TEXT_CHARS:8000000}
+    # 扫描版 PDF：只对没有文字层且含位图的页做 OCR（ADR-0042）
+    max-ocr-pages: ${LEARN_MAX_OCR_PAGES:300}
+    ocr-dpi: ${LEARN_OCR_DPI:150}
+    ocr-concurrency: ${LEARN_OCR_CONCURRENCY:3}
     max-chunk-chars: 2000
     corpus-resource: ${LEARN_CORPUS_RESOURCE:classpath:learn/corpus/demo-textbooks.json}
     recall-limit: ${LEARN_RECALL_LIMIT:8}
