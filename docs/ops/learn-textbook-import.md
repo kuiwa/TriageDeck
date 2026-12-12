@@ -137,7 +137,8 @@ select subject, grade, publisher, edition, title, source from learn_textbook ord
 | 400 `VALIDATION_FAILED` | 必填缺失、超长、超 8MB、文件超 100MB、非 docx/pdf |
 | 任务 `FAILED`「PDF 共 N 页，超过 1500 页」 | 拆分 PDF 后分别上传 |
 | 任务 `FAILED`「没有可提取的文字」 | 已由 ADR-0042 取代：扫描页会自动 OCR；仍失败时看下一条 |
-| 任务 `FAILED`「需要视觉模型 OCR」 | 服务端没配 `AI_VISION_MODEL`：在 `.env` 写 `AI_VISION_MODEL=deepseek-flash` 后重启 app |
+| 任务 `FAILED`「需要视觉模型 OCR」 | 服务端没配 `AI_VISION_MODEL`：在 `.env` 写服务商支持的图片模型（DeepSeek 官方 `deepseek-flash`，SiliconFlow `deepseek-ai/DeepSeek-V4.1-Flash`）后重启 app |
+| 改完 `.env` 后接口变 404 / 缺新端点 | 重建 app 时漏了 `-f`：必须 `docker compose -f compose.server.yml up -d --no-deps app`，否则会按 `docker-compose.yml` 在服务器本地 build |
 | 任务 `FAILED`「超过单本 300 页上限」 | 扫描页太多：拆分 PDF，或调大 `LEARN_MAX_OCR_PAGES` 后重试 |
 | 任务 `READY` 但 `warnings` 有「第 N 页 OCR 失败」 | 该页模型没返回可用文字：在草稿里手工补录 |
 | 扫描版解析很慢 | 约 2–5 秒/页，300 页约 5–8 分钟（3 并发）；进度条会持续更新 |
