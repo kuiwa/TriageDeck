@@ -13,6 +13,7 @@ import {
   type DraftChapter,
   type Task,
   type TaskImage,
+  type Textbook,
   type TextbookDraft,
   type TextbookJob,
 } from "./api";
@@ -34,6 +35,22 @@ const STATUS_LABEL: Record<string, string> = {
   SUMMARIZED: "已总结",
   FAILED: "失败",
 };
+
+/** 年级下拉的排序：常见叫法优先，其它按中文排序排在后面（ADR-0044）。 */
+const GRADE_ORDER = ["一年级", "二年级", "三年级", "四年级", "五年级", "六年级",
+  "七年级", "八年级", "九年级", "高一", "高二", "高三"];
+
+function distinctValues(values: string[]): string[] {
+  return Array.from(new Set(values));
+}
+
+function sortGrades(values: string[]): string[] {
+  const rank = (value: string) => {
+    const index = GRADE_ORDER.indexOf(value);
+    return index < 0 ? GRADE_ORDER.length : index;
+  };
+  return [...values].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b, "zh"));
+}
 
 export function LearnApp() {
   const [ready, setReady] = useState(false);
@@ -238,6 +255,7 @@ function ProfilePanel(props: {
   const [childName, setChildName] = useState("");
   const [gradeDraft, setGradeDraft] = useState<Record<string, { grade: string; subject: string; publisher: string; edition: string }>>({});
   const [profile, setProfile] = useState<{ displayName: string; role: string; configured: boolean } | null>(null);
+  const [textbooks, setTextbooks] = useState<Textbook[]>([]);
 
   useEffect(() => {
     void learnApi.profile().then(p => {
@@ -248,6 +266,23 @@ function ProfilePanel(props: {
       }
     }).catch(() => undefined);
   }, []);
+
+  // 年级/学科/出版社/版本只能从知识库已有教材里选，避免写法不一致导致错题定位匹配不到（ADR-0044）
+  useEffect(() => {
+    void learnApi.textbooks().then(setTextbooks).catch(() => undefined);
+  }, []);
+
+  const kbGrades = sortGrades(distinctValues(textbooks.map(book => book.grade)));
+
+  const gradeOptions = (draft: { grade: string; subject: string; publisher: string; edition: string }) => {
+    const ofGrade = textbooks.filter(book => book.grade === draft.grade);
+    const subjects = distinctValues(ofGrade.map(book => book.subject));
+    const ofSubject = ofGrade.filter(book => book.subject === draft.subject);
+    const publishers = distinctValues(ofSubject.map(book => book.publisher));
+    const ofPublisher = ofSubject.filter(book => book.publisher === draft.publisher);
+    const editions = distinctValues(ofPublisher.map(book => book.edition));
+    return { subjects, publishers, editions };
+  };
 
   const run = async (action: () => Promise<unknown>) => {
     try {
@@ -292,7 +327,10 @@ function ProfilePanel(props: {
 
       <section className="learn-card">
         <h2>孩子与年级</h2>
-        <p className="learn-hint">一个账号可以添加多个孩子；一个孩子可以有多个年级，但同一时刻只有一个生效。</p>
+        <p className="learn-hint">
+          一个账号可以添加多个孩子；一个孩子可以有多个年级，但同一时刻只有一个生效。
+          年级、学科、出版社、版本只能从知识库已有教材中选择（写法不一致会导致错题定位匹配不到）。
+        </p>
         <div className="learn-form">
           <label>
             孩子昵称
@@ -314,7 +352,13 @@ function ProfilePanel(props: {
 
         <div className="learn-children">
           {props.children.map(child => {
-            const draft = gradeDraft[child.id] ?? { grade: "", subject: "数学", publisher: "", edition: "" };
+            const draft = gradeDraft[child.id] ?? { grade: "", subject: "", publisher: "", edition: "" };
+            const { subjects, publishers, editions } = gradeOptions(draft);
+            const ready =
+              draft.grade !== "" &&
+              subjects.includes(draft.subject) &&
+              publishers.includes(draft.publisher) &&
+              editions.includes(draft.edition);
             return (
               <div key={child.id} className="learn-child">
                 <div className="learn-child-head">
@@ -348,44 +392,92 @@ function ProfilePanel(props: {
                   {child.grades.length === 0 && <li className="empty">还没有年级，先添加一个。</li>}
                 </ul>
                 <div className="learn-form compact">
-                  <input
-                    placeholder="年级，如 三年级"
+                  <select
                     value={draft.grade}
-                    onChange={e => setGradeDraft({ ...gradeDraft, [child.id]: { ...draft, grade: e.target.value } })}
-                  />
-                  <input
-                    placeholder="学科，如 数学"
+                    disabled={kbGrades.length === 0}
+                    onChange={e =>
+                      setGradeDraft({
+                        ...gradeDraft,
+                        [child.id]: { grade: e.target.value, subject: "", publisher: "", edition: "" },
+                      })
+                    }
+                  >
+                    <option value="">年级</option>
+                    {kbGrades.map(grade => (
+                      <option key={grade} value={grade}>
+                        {grade}
+                      </option>
+                    ))}
+                  </select>
+                  <select
                     value={draft.subject}
-                    onChange={e => setGradeDraft({ ...gradeDraft, [child.id]: { ...draft, subject: e.target.value } })}
-                  />
-                  <input
-                    placeholder="教材出版社（可选）"
+                    disabled={!draft.grade}
+                    onChange={e =>
+                      setGradeDraft({
+                        ...gradeDraft,
+                        [child.id]: { ...draft, subject: e.target.value, publisher: "", edition: "" },
+                      })
+                    }
+                  >
+                    <option value="">学科</option>
+                    {subjects.map(subject => (
+                      <option key={subject} value={subject}>
+                        {subject}
+                      </option>
+                    ))}
+                  </select>
+                  <select
                     value={draft.publisher}
-                    onChange={e => setGradeDraft({ ...gradeDraft, [child.id]: { ...draft, publisher: e.target.value } })}
-                  />
-                  <input
-                    placeholder="版本（可选）"
+                    disabled={!subjects.includes(draft.subject)}
+                    onChange={e =>
+                      setGradeDraft({ ...gradeDraft, [child.id]: { ...draft, publisher: e.target.value, edition: "" } })
+                    }
+                  >
+                    {!publishers.includes("") && <option value="">出版社</option>}
+                    {publishers.map(publisher => (
+                      <option key={publisher} value={publisher}>
+                        {publisher || "未标注出版社"}
+                      </option>
+                    ))}
+                  </select>
+                  <select
                     value={draft.edition}
-                    onChange={e => setGradeDraft({ ...gradeDraft, [child.id]: { ...draft, edition: e.target.value } })}
-                  />
+                    disabled={!publishers.includes(draft.publisher)}
+                    onChange={e =>
+                      setGradeDraft({ ...gradeDraft, [child.id]: { ...draft, edition: e.target.value } })
+                    }
+                  >
+                    {!editions.includes("") && <option value="">版本</option>}
+                    {editions.map(edition => (
+                      <option key={edition} value={edition}>
+                        {edition || "未标注版本"}
+                      </option>
+                    ))}
+                  </select>
                   <button
-                    disabled={!draft.grade.trim() || !draft.subject.trim()}
+                    disabled={!ready}
                     onClick={() =>
                       run(async () => {
                         await learnApi.addGrade(child.id, {
-                          grade: draft.grade.trim(),
-                          subject: draft.subject.trim(),
-                          publisher: draft.publisher.trim(),
-                          edition: draft.edition.trim(),
+                          grade: draft.grade,
+                          subject: draft.subject,
+                          publisher: draft.publisher,
+                          edition: draft.edition,
                           effective: child.grades.length === 0,
                         });
-                        setGradeDraft({ ...gradeDraft, [child.id]: { grade: "", subject: draft.subject, publisher: "", edition: "" } });
+                        setGradeDraft({
+                          ...gradeDraft,
+                          [child.id]: { grade: draft.grade, subject: draft.subject, publisher: "", edition: "" },
+                        });
                       })
                     }
                   >
                     添加年级
                   </button>
                 </div>
+                {kbGrades.length === 0 && (
+                  <p className="learn-warn">知识库还没有教材，请先让管理员在「教材知识库」导入后再添加年级。</p>
+                )}
               </div>
             );
           })}
