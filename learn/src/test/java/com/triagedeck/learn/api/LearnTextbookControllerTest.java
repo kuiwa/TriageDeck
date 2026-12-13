@@ -73,6 +73,15 @@ class LearnTextbookControllerTest {
     }
 
     @Test
+    void should_return_reference_markdown_for_uploaded_job() throws Exception {
+        mvc().perform(get("/api/learn/textbook-jobs/" + JOB_ID + "/reference"))
+                .andExpect(status().isOk());
+
+        mvc().perform(get("/api/learn/textbook-jobs/" + UUID.randomUUID() + "/reference"))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
     void should_return_404_for_unknown_job() throws Exception {
         mvc().perform(get("/api/learn/textbook-jobs/" + UUID.randomUUID()))
                 .andExpect(status().isNotFound());
@@ -128,6 +137,14 @@ class LearnTextbookControllerTest {
                     List.of("请补全学科与年级"));
             return new LearnTextbookJobDetail(JOB_ID, "三年级数学.docx", 5L, "READY", 100, "",
                     "", now, now, draft);
+        }
+
+        @Override
+        public String reference(CurrentActor actor, UUID jobId) {
+            if (!JOB_ID.equals(jobId)) {
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+            }
+            return "# 第一单元\n\n正文\n";
         }
 
         @Override

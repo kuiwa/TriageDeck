@@ -665,6 +665,26 @@
   box-shadow: 0 0 0 3px rgba(59, 91, 219, 0.12);
 }
 
+/* 校对参考 Markdown（ADR-0045）：默认折叠，展开后才渲染 */
+.learn-reference {
+  margin: 0 0 12px;
+  border: 1px solid #d7dae6;
+  border-radius: 10px;
+  background: #fbfcff;
+  padding: 8px 12px;
+}
+
+.learn-reference summary {
+  cursor: pointer;
+  font-size: 13px;
+  color: #3b5bdb;
+}
+
+.learn-reference .markdown {
+  max-height: 320px;
+  overflow: auto;
+}
+
 .learn-warn-list {
   margin: 0 0 12px;
   padding: 10px 14px 10px 28px;
