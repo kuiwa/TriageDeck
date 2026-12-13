@@ -1,6 +1,6 @@
 # ADR-0045 教材导入 v2：结构归一、知识点生成、JSON 主输入与页码
 
-- 状态：实施中
+- 状态：已实施（仓库侧）
 - 日期：2026-12-13
 - 影响：`:learn`（解析链路与标注）、迁移 `V7__learn_import_v2.sql`、`docs/02b-contract.md`、
   `docs/api/openapi.yaml`、前端学习中心教材面板与标注面板、新增依赖 `commonmark`
@@ -155,4 +155,13 @@
 
 ## 提交记录
 
-（实施后回填 commit id 与提交信息）
+- `46bdec2` T46(learn): 教材导入 v2——结构归一、知识点生成、JSON 主输入与页码
+
+## 生产验证（待合并后回填）
+
+- 本地端到端（真实 MinerU 3.4.4 `middle.json`，166 页人教版七年级上册，经本地 Postgres 16 + 仓库 Flyway）：
+  `6 单元 / 138 章 / 132 个知识点 / 79,873 字（覆盖率 92.6%）/ 259 条切片 / 138 章带页码`；
+  章节树里没有「目录」「朱自清」「本册封面及单元页图片说明」；首个单元页码从第 7 页开始。
+- 参考 Markdown（203 个标题）与 JSON 标题序列不一致时按预期给 warning，不合并。
+- `./gradlew :learn:test` 80 项通过；`./gradlew build`、`npm run typecheck`、`npm run build` 通过。
+- 生产部署后需按 `docs/ops/learn-textbook-import.md §2.5` 用同一份 JSON + MD 复验一次。
