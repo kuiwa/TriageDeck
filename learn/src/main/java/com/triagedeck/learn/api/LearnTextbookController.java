@@ -99,12 +99,27 @@ public class LearnTextbookController {
         return service.export(id);
     }
 
-    /** #55 建解析任务：流式落盘后立即返回 202，解析在后台进行。 */
+    /**
+     * #55 建解析任务：流式落盘后立即返回 202，解析在后台进行。
+     *
+     * <p>{@code reference} 是可选的 MinerU Markdown：只用于校对预览与标题序列比对，
+     * 不参与建库（ADR-0045 §1）。</p>
+     */
     @PostMapping(value = "/api/learn/textbook-jobs", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @RequirePermission(obj = "learn", act = "curate")
-    public ResponseEntity<LearnTextbookJobView> createJob(@AuthenticationPrincipal CurrentActor actor,
-                                                           @RequestPart("file") MultipartFile file) {
-        return ResponseEntity.status(HttpStatus.ACCEPTED).body(jobService.create(actor, file));
+    public ResponseEntity<LearnTextbookJobView> createJob(
+            @AuthenticationPrincipal CurrentActor actor,
+            @RequestPart("file") MultipartFile file,
+            @RequestPart(value = "reference", required = false) MultipartFile reference) {
+        return ResponseEntity.status(HttpStatus.ACCEPTED).body(jobService.create(actor, file, reference));
+    }
+
+    /** 校对参考 Markdown 原文（未上传时为 404）。 */
+    @GetMapping(value = "/api/learn/textbook-jobs/{id}/reference", produces = "text/markdown;charset=UTF-8")
+    @RequirePermission(obj = "learn", act = "curate")
+    public ResponseEntity<String> reference(@AuthenticationPrincipal CurrentActor actor,
+                                            @PathVariable UUID id) {
+        return ResponseEntity.ok(jobService.reference(actor, id));
     }
 
     /** #56 最近任务（默认 20，最多 50）。 */

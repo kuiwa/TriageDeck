@@ -34,6 +34,8 @@ public class LearnTextbookJobRepository {
             String message,
             String draftJson,
             String warningsJson,
+            String referenceName,
+            String referencePath,
             Instant createdAt,
             Instant updatedAt) {
     }
@@ -45,13 +47,15 @@ public class LearnTextbookJobRepository {
     }
 
     public void insert(UUID id, String ownerSubject, String fileName, String contentType,
-                       long byteSize, String storagePath, Instant now) {
+                       long byteSize, String storagePath, String referenceName,
+                       String referencePath, Instant now) {
         jdbc.update(
                 "insert into learn_textbook_job "
                         + "(id, owner_subject, file_name, content_type, byte_size, storage_path, "
+                        + " reference_name, reference_path, "
                         + " status, progress, message, warnings_json, created_at, updated_at) "
                         + "values (:id, :owner, :fileName, :contentType, :byteSize, :storagePath, "
-                        + " 'PENDING', 0, '', '[]', :now, :now)",
+                        + " :referenceName, :referencePath, 'PENDING', 0, '', '[]', :now, :now)",
                 new MapSqlParameterSource()
                         .addValue("id", id)
                         .addValue("owner", ownerSubject)
@@ -59,6 +63,8 @@ public class LearnTextbookJobRepository {
                         .addValue("contentType", contentType == null ? "" : contentType)
                         .addValue("byteSize", byteSize)
                         .addValue("storagePath", storagePath)
+                        .addValue("referenceName", referenceName == null ? "" : referenceName)
+                        .addValue("referencePath", referencePath == null ? "" : referencePath)
                         .addValue("now", Timestamp.from(now)));
     }
 
@@ -136,6 +142,8 @@ public class LearnTextbookJobRepository {
                 rs.getString("message"),
                 rs.getString("draft_json"),
                 rs.getString("warnings_json"),
+                rs.getString("reference_name"),
+                rs.getString("reference_path"),
                 rs.getTimestamp("created_at").toInstant(),
                 rs.getTimestamp("updated_at").toInstant());
     }

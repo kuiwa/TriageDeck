@@ -117,11 +117,12 @@ public class LearnTextbookRepository {
     }
 
     public void insertChapter(UUID id, UUID textbookId, UUID parentId, int ordinal,
-                              String title, String path, Instant now) {
+                              String title, String path, Integer pageFrom, Integer pageTo, Instant now) {
         jdbc.update(
                 "insert into learn_textbook_chapter "
-                        + "(id, textbook_id, parent_id, ordinal, title, path, created_at) "
-                        + "values (:id, :textbookId, :parentId, :ordinal, :title, :path, :now)",
+                        + "(id, textbook_id, parent_id, ordinal, title, path, page_from, page_to, created_at) "
+                        + "values (:id, :textbookId, :parentId, :ordinal, :title, :path, "
+                        + " :pageFrom, :pageTo, :now)",
                 new MapSqlParameterSource()
                         .addValue("id", id)
                         .addValue("textbookId", textbookId)
@@ -129,7 +130,23 @@ public class LearnTextbookRepository {
                         .addValue("ordinal", ordinal)
                         .addValue("title", title)
                         .addValue("path", path)
+                        .addValue("pageFrom", pageFrom)
+                        .addValue("pageTo", pageTo)
                         .addValue("now", Timestamp.from(now)));
+    }
+
+    /** 章节正文预览：首个切片的前 120 字；跳过自动加的「章节：…」前缀行。 */
+    private static String preview(String content) {
+        if (content == null) {
+            return "";
+        }
+        String body = content;
+        int newline = body.indexOf('\n');
+        if (newline > 0 && body.substring(0, newline).startsWith("章节：")) {
+            body = body.substring(newline + 1);
+        }
+        String flat = body.replaceAll("\\s+", " ").strip();
+        return flat.length() <= 120 ? flat : flat.substring(0, 120);
     }
 
     public void insertKnowledgePoint(UUID id, UUID chapterId, String code, String name, String description) {
@@ -163,8 +180,13 @@ public class LearnTextbookRepository {
     /** 章节 + 知识点（两级树，按 textbook 的 ordinal 展开，前端自行按 parentId 组装）。 */
     public List<LearnChapterView> chapters(UUID textbookId) {
         List<LearnChapterView> flat = jdbc.query(
-                "select id, parent_id, ordinal, title, path from learn_textbook_chapter "
-                        + "where textbook_id = :textbookId order by ordinal, id",
+                "select c.id, c.parent_id, c.ordinal, c.title, c.path, c.page_from, c.page_to, "
+                        + "  (select coalesce(sum(ch.char_count), 0) from learn_textbook_chunk ch "
+                        + "    where ch.chapter_id = c.id) as char_count, "
+                        + "  (select ch.content from learn_textbook_chunk ch "
+                        + "    where ch.chapter_id = c.id order by ch.ordinal limit 1) as preview_source "
+                        + "from learn_textbook_chapter c "
+                        + "where c.textbook_id = :textbookId order by c.ordinal, c.id",
                 new MapSqlParameterSource("textbookId", textbookId),
                 (rs, rowNum) -> new LearnChapterView(
                         rs.getObject("id", UUID.class),
@@ -172,6 +194,10 @@ public class LearnTextbookRepository {
                         rs.getInt("ordinal"),
                         rs.getString("title"),
                         rs.getString("path"),
+                        rs.getInt("char_count"),
+                        preview(rs.getString("preview_source")),
+                        (Integer) rs.getObject("page_from"),
+                        (Integer) rs.getObject("page_to"),
                         List.of()));
         if (flat.isEmpty()) {
             return flat;
@@ -200,9 +226,35 @@ public class LearnTextbookRepository {
                 }
             }
             result.add(new LearnChapterView(chapter.id(), chapter.parentId(), chapter.ordinal(),
-                    chapter.title(), chapter.path(), own));
+                    chapter.title(), chapter.path(), chapter.charCount(), chapter.preview(),
+                    chapter.pageFrom(), chapter.pageTo(), own));
         }
-        return result;
+        return sortTree(result);
+    }
+
+    /**
+     * 按树顺序展开：ordinal 是「同级」序号，直接 order by ordinal 会把不同父节点的子章混排，
+     * 前端按数组顺序缩进显示时就乱了。这里用父引用在内存里重排（教材章节数百级，成本可忽略）。
+     */
+    private static List<LearnChapterView> sortTree(List<LearnChapterView> flat) {
+        java.util.Map<UUID, List<LearnChapterView>> byParent = new java.util.LinkedHashMap<>();
+        for (LearnChapterView chapter : flat) {
+            byParent.computeIfAbsent(chapter.parentId(), key -> new java.util.ArrayList<>()).add(chapter);
+        }
+        byParent.values().forEach(list -> list.sort(
+                java.util.Comparator.comparingInt(LearnChapterView::ordinal)
+                        .thenComparing(LearnChapterView::title)));
+        List<LearnChapterView> ordered = new java.util.ArrayList<>(flat.size());
+        appendLevel(byParent, null, ordered);
+        return ordered;
+    }
+
+    private static void appendLevel(java.util.Map<UUID, List<LearnChapterView>> byParent,
+                                    UUID parentId, List<LearnChapterView> out) {
+        for (LearnChapterView chapter : byParent.getOrDefault(parentId, List.of())) {
+            out.add(chapter);
+            appendLevel(byParent, chapter.id(), out);
+        }
     }
 
     /** 每个章节的切片正文按 ordinal 拼回（导出用；章节无切片时不出现）。 */
@@ -270,7 +322,8 @@ public class LearnTextbookRepository {
         // 关键词取查询里最长的若干连续片段没有意义；直接把整段作为 LIKE 模式与 trigram 输入。
         String like = "%" + q.replace("\\", "\\\\").replace("%", "\\%") + "%";
         return jdbc.query(
-                "select ch.chapter_id, c.path, ch.knowledge_point_id, k.name, ch.content, "
+                "select ch.chapter_id, c.path, c.page_from, c.page_to, "
+                        + "  ch.knowledge_point_id, k.name, ch.content, "
                         + "  similarity(ch.content, :q) + case when ch.content ilike :like then 0.35 else 0 end as score "
                         + "from learn_textbook_chunk ch "
                         + "join learn_textbook t on t.id = ch.textbook_id "
@@ -289,6 +342,8 @@ public class LearnTextbookRepository {
                 (rs, rowNum) -> new LearnRetrievalCandidate(
                         rs.getObject("chapter_id", UUID.class),
                         rs.getString("path"),
+                        (Integer) rs.getObject("page_from"),
+                        (Integer) rs.getObject("page_to"),
                         rs.getObject("knowledge_point_id", UUID.class),
                         rs.getString("name"),
                         rs.getString("content"),

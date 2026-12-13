@@ -6,6 +6,9 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
+/**
+ * 标注请求：{@code stem}（题干）可选，手工标注可以不填；模型标注会自动带上（ADR-0045 §7）。
+ */
 public record LearnAnnotationRequest(
         @NotNull UUID imageId,
         @NotNull Double x,
@@ -14,6 +17,7 @@ public record LearnAnnotationRequest(
         @NotNull Double h,
         @NotBlank @Size(max = 200) String label,
         @Size(max = 32) String errorType,
+        @Size(max = 500) String stem,
         UUID chapterId,
         UUID knowledgePointId) {
 }

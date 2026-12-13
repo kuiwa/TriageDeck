@@ -27,13 +27,25 @@ public record LearnTextbookImportRequest(
             @NotBlank @Size(max = 200) String title) {
     }
 
+    /**
+     * 章节节点。{@code pageFrom/pageTo} 只在输入带页码（MinerU JSON）时才有值，
+     * 其余来源为 null（ADR-0045 §5）。
+     */
     public record Chapter(
             @NotBlank @Size(max = 200) String title,
             @Size(max = 64) String code,
             @Size(max = 1000) String description,
             @Size(max = 20000) String content,
             List<@Valid Chapter> children,
-            List<@Valid KnowledgePoint> knowledgePoints) {
+            List<@Valid KnowledgePoint> knowledgePoints,
+            Integer pageFrom,
+            Integer pageTo) {
+
+        /** 兼容无页码的调用方（解析器、测试、手工 JSON）。 */
+        public Chapter(String title, String code, String description, String content,
+                       List<Chapter> children, List<KnowledgePoint> knowledgePoints) {
+            this(title, code, description, content, children, knowledgePoints, null, null);
+        }
     }
 
     public record KnowledgePoint(

@@ -1,18 +1,21 @@
 # 学习中心教材导入（管理员）
 
 > 面向 **admin**。普通用户（`learner`）只能上传自己任务里的试卷照片，看不到本页任何入口。
-> 实现背景见 ADR-0037（学习中心）与 ADR-0039（导入界面、docx/pdf 解析、请求体加固）。
+> 实现背景见 ADR-0037（学习中心）、ADR-0039（导入界面、docx/pdf 解析、请求体加固）
+> 与 ADR-0045（结构归一、知识点生成、JSON 主输入、页码）。
 
 ## 1. 界面操作（推荐）
 
 1. 用 admin 账号登录 `https://learn.kevivian.com/`。
 2. 打开「教材知识库」→ 下方出现「导入 / 更新教材」区。
-3. 选择文件：
-   - `.docx` / `.pdf`（≤100MB）：先建**解析任务**，界面显示进度条；解析完成（`READY`）后
-     草稿自动填进下方文本框，同时列出注意事项；失败则显示原因，可点「重试」。
-     大文件在后台解析，不必停留在页面上；「最近任务」列出最近几次上传的**状态**
-     （当前只支持单文件上传，进度只在上方任务卡片上显示一条，见 ADR-0043）；
-   - `.json`：直接填入文本框（用于回传上次导出的内容）。
+3. 选择主文件（MinerU 导出的 `.json` 最准，也支持 `.docx` / `.pdf`，≤100MB）：
+   先建**解析任务**，界面显示进度条；解析完成（`READY`）后草稿自动填进下方文本框，
+   同时显示「识别结果」统计与注意事项；失败则显示原因，可点「重试」。
+   大文件在后台解析，不必停留在页面上；「最近任务」列出最近几次上传的**状态**
+   （当前只支持单文件上传，进度只在上方任务卡片上显示一条，见 ADR-0043）。
+   可选把 MinerU 导出的 `.md` 放进「校对参考（可选 .md）」：只用于对照预览与标题序列比对，
+   **不会**参与建库、也不会合并进草稿（ADR-0045）。
+   直接编辑草稿仍走「导出 → 修改 → 导入」（导入接口只收 JSON 请求体）。
 4. **校对本节最关键**：把 `textbook.subject`、`textbook.grade` 改成与孩子年级
    完全一致的写法（见 §4），补全 `title`，检查章节层级与知识点。
 5. 点「导入」。成功后右侧/下方显示章节树；同名教材（键见 §3）会被整本替换。
@@ -57,6 +60,27 @@ curl -sS -X DELETE https://learn.kevivian.com/api/learn/textbooks/<id> \
 `triagedeck-spa` 关闭了 direct grant，不能拿用户名密码换 token；需要脚本化时可用
 `triagedeck-guest` 客户端（`directAccessGrantsEnabled=true`）的 password grant。
 
+## 2.5 MinerU 导出流程（推荐）
+
+1. 在 MinerU（WebUI 或 CLI）解析 PDF，选择导出 **JSON**（`middle.json` / structured content 均可）
+   与可选的 **Markdown**。
+2. 学习中心「导入 / 更新教材」：主文件选 JSON，校对参考选 Markdown → 等任务 `READY`。
+3. 看「识别结果」一行：
+   - `N 章 / M 个知识点 / 正文 X 字（原始 Y 字）`：覆盖率低于 90% 时会额外警告；
+   - `已跳过`：目录 / 封面版权页 / 作者行 / 伪标题的数量，用来判断规则是否生效。
+4. 按语文教材的经验值：一本 166 页的人教版七年级上册应为 **6 个单元 / ~138 章 / ~132 个知识点 /
+   正文约 7.9 万字**（覆盖率 ~92%）。明显偏离说明导出选项或教材写法不同，请人工核对。
+5. 图片会被丢弃（教材详情页不展示图片，存储没有收益）：warnings 会写「已忽略 N 个图片块」。
+6. 补全 `subject` / `grade` / `title` 后导入。
+
+支持的 JSON 形状（自动识别）：
+
+| 形状 | 典型来源 |
+|---|---|
+| `{ "pdf_info": [ { "page_idx", "para_blocks": [...] } ] }` | MinerU 3.x `middle.json`（旧版） |
+| `{ "pages": [ { "page_idx", "blocks": [...] } ] }` | structured content / V2 |
+| `[ { "type", "text", "text_level", "page_idx" } ]` | content_list V1 |
+
 ## 3. 请求体与限制
 
 ```json
@@ -75,6 +99,8 @@ curl -sS -X DELETE https://learn.kevivian.com/api/learn/textbooks/<id> \
 | 项 | 限制 |
 |---|---|
 | 请求体 | ≤8MB（`LEARN_MAX_TEXTBOOK_BYTES`）；按实际读取字节计数，chunked 也无法绕过 |
+| 切片长度 | 默认 500 字（`LEARN_MAX_CHUNK_CHARS`，上限 2000）；正文统一加「章节：<path>」前缀 |
+| 章节定位阈值 | 相似度低于 `LEARN_RECALL_MIN_SCORE`（默认 0.15）时不挂章节 |
 | `subject` / `grade` / `title` | 必填；≤32 / ≤16 / ≤200 |
 | `publisher` / `edition` | 可选；≤64 / ≤32 |
 | `chapters` | 至少 1 个，可递归 `children` |
@@ -82,7 +108,9 @@ curl -sS -X DELETE https://learn.kevivian.com/api/learn/textbooks/<id> \
 | 章节路径 | 服务端自动拼「A / B / C」，≤500 |
 | 知识点 `code` / `name` / `description` | 必填 ≤64、必填 ≤200、≤1000 |
 | 知识点 `code` 重复（同章节） | **后者覆盖**，不报错 |
-| `.docx` / `.pdf` 上传 | 单文件 ≤100MB（`LEARN_MAX_DOCUMENT_BYTES`）；nginx learn 站点 120m |
+| 主文件上传 | `.json` / `.docx` / `.pdf`，≤100MB（`LEARN_MAX_DOCUMENT_BYTES`）；nginx learn 站点 120m |
+| 校对参考 `.md` | ≤8MB（`LEARN_MAX_REFERENCE_BYTES`）；只做预览与标题比对，不参与建库 |
+| 章节 `pageFrom` / `pageTo` | 可选；只有 MinerU JSON 带页码，其它来源为 null |
 | `.docx` / `.pdf` 解析 | pdf ≤1500 页（`LEARN_MAX_PARSE_PAGES`）；docx 正文 ≤800 万字（`LEARN_MAX_PARSE_TEXT_CHARS`） |
 | 扫描页 OCR | 单本 ≤300 页（`LEARN_MAX_OCR_PAGES`）；`LEARN_OCR_DPI`（150）、`LEARN_OCR_CONCURRENCY`（3）；需配置 `AI_VISION_MODEL` |
 
@@ -120,7 +148,22 @@ select subject, grade, publisher, edition, title, source from learn_textbook ord
 
 ## 5. 解析质量说明
 
-- `.docx`：用段落样式（Heading1/2）判定层级，最可靠；没有样式时退回「第X单元 / 1.1」编号识别；
+所有格式解析完都会过一遍**语义归一**（ADR-0045）：
+
+1. 剔除目录页、首个单元之前的封面/版权页；
+2. 把 `链接材料：`、`提示：`、`本册封面…说明` 这类伪标题降回正文；
+3. 按内容重判层级：单元（`第X单元`）→ 课文（`1 春`、`《朝花夕拾》`）→ 栏目
+   （`预习`、`思考·探究·积累`、`写作`…）；
+4. 2–5 个汉字的独立署名行（`朱自清`）丢弃并计数；
+5. 单元少于 2 个时**不做**语文式改写，沿用文件自带层级（保护数学/英语教材）。
+
+因此「一上传就 40 多个顶级章节、目录和作者名都成章」的问题已消失；但如果教材不是
+「单元—课文」结构，会在 warnings 里说明「已沿用文件自带的标题层级」。
+
+**知识点**由结构生成：单元不生成，课文与栏目各生成 1 个（名称=真实标题，描述=正文首段 120 字）。
+这是「位置标签」，保证切片有挂点、标注与总结能定位到具体课文；需要更细的教学法知识点时在草稿里手工增补。
+
+- `.docx`：用段落样式（Heading1/2）判定层级；没有样式时退回「第X单元 / 1.1」编号识别；
   两者都没有则整本作为「全文」单章，并在 `warnings` 里提示。
 - `.pdf`：只能按字号与编号启发式判断，误差明显。
 - **扫描版 PDF**（只有图片、没有文字层）：按页判断，只有「可提取文字 <20 字且含位图」的页
@@ -141,6 +184,8 @@ select subject, grade, publisher, edition, title, source from learn_textbook ord
 | 400 `VALIDATION_FAILED` | 必填缺失、超长、超 8MB、文件超 100MB、非 docx/pdf |
 | 任务 `FAILED`「PDF 共 N 页，超过 1500 页」 | 拆分 PDF 后分别上传 |
 | 任务 `FAILED`「没有可提取的文字」 | 已由 ADR-0042 取代：扫描页会自动 OCR；仍失败时看下一条 |
+| 章节树有 40+ 个顶级章节 | 多半不是「单元—课文」写法：warnings 会提示「已沿用文件自带层级」；改用 MinerU JSON 或手工整理 |
+| 知识点为 0 | 旧版本解析器不生成知识点（ADR-0045 已修）；确认镜像版本后重传 |
 | 任务 `FAILED`「需要视觉模型 OCR」 | 服务端没配 `AI_VISION_MODEL`：在 `.env` 写服务商支持的图片模型（DeepSeek 官方 `deepseek-flash`，SiliconFlow `deepseek-ai/DeepSeek-V4.1-Flash`）后重启 app |
 | 改完 `.env` 后接口变 404 / 缺新端点 | 重建 app 时漏了 `-f`：必须 `docker compose -f compose.server.yml up -d --no-deps app`，否则会按 `docker-compose.yml` 在服务器本地 build |
 | 任务 `FAILED`「超过单本 300 页上限」 | 扫描页太多：拆分 PDF，或调大 `LEARN_MAX_OCR_PAGES` 后重试 |

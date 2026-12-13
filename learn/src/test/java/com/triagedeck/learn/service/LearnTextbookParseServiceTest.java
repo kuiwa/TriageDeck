@@ -123,7 +123,7 @@ class LearnTextbookParseServiceTest {
 
     private LearnTextbookParseService service() {
         return new LearnTextbookParseService(properties,
-                new VisionOcrClient(gateway, new ObjectMapper()));
+                new VisionOcrClient(gateway, new ObjectMapper()), new ObjectMapper());
     }
 
     private Path write(String name, byte[] bytes) throws Exception {

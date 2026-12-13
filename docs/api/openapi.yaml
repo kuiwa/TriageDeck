@@ -616,6 +616,26 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /api/learn/textbook-jobs/{id}/reference:
+    get:
+      tags: [learn]
+      operationId: getLearnTextbookJobReference
+      summary: 校对参考 Markdown 原文（#57b，权限 learn:curate）
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: 参考文件原文；未上传参考文件时 404
+          content:
+            text/markdown:
+              schema: { type: string }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   /api/learn/textbooks:
     get:
       tags: [learn]
@@ -715,7 +735,8 @@ paths:
               type: object
               required: [file]
               properties:
-                file: { type: string, format: binary, description: .docx 或 .pdf，≤100MB }
+                file: { type: string, format: binary, description: 主文件：MinerU JSON / .docx / .pdf，≤100MB }
+                reference: { type: string, format: binary, description: 可选校对参考 .md，≤8MB，不参与建库 }
       responses:
         '202':
           description: 任务已创建（status=PENDING）
@@ -1677,13 +1698,17 @@ components:
 
     LearnChapterView:
       type: object
-      required: [id, ordinal, title, path, knowledgePoints]
+      required: [id, ordinal, title, path, charCount, preview, knowledgePoints]
       properties:
         id: { type: string, format: uuid }
         parentId: { type: string, format: uuid, nullable: true }
         ordinal: { type: integer }
         title: { type: string }
         path: { type: string }
+        charCount: { type: integer, description: 本章切片总字数 }
+        preview: { type: string, description: 首个切片前 120 字 }
+        pageFrom: { type: integer, nullable: true }
+        pageTo: { type: integer, nullable: true }
         knowledgePoints:
           type: array
           items: { $ref: '#/components/schemas/LearnKnowledgePointView' }
@@ -1760,7 +1785,7 @@ components:
 
     LearnTextbookJobView:
       type: object
-      required: [id, fileName, byteSize, status, progress, message, createdAt, updatedAt]
+      required: [id, fileName, byteSize, status, progress, message, referenceName, createdAt, updatedAt]
       properties:
         id: { type: string, format: uuid }
         fileName: { type: string }
@@ -1768,6 +1793,7 @@ components:
         status: { type: string, enum: [PENDING, PARSING, READY, FAILED] }
         progress: { type: integer, minimum: 0, maximum: 100 }
         message: { type: string }
+        referenceName: { type: string, description: 非空表示本次上传了校对参考 Markdown }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
 
@@ -1800,6 +1826,24 @@ components:
         warnings:
           type: array
           items: { type: string }
+        stats:
+          allOf:
+            - $ref: '#/components/schemas/LearnTextbookDraftStats'
+          nullable: true
+
+    LearnTextbookDraftStats:
+      type: object
+      required: [chapters, knowledgePoints, charCount, sourceChars, droppedToc, droppedFront, droppedAuthors, demoted, demotedToBody]
+      properties:
+        chapters: { type: integer }
+        knowledgePoints: { type: integer }
+        charCount: { type: integer, format: int64 }
+        sourceChars: { type: integer, format: int64 }
+        droppedToc: { type: integer }
+        droppedFront: { type: integer }
+        droppedAuthors: { type: integer }
+        demoted: { type: integer }
+        demotedToBody: { type: integer }
 
     LearnImageView:
       type: object
@@ -1813,7 +1857,7 @@ components:
 
     LearnAnnotationView:
       type: object
-      required: [id, imageId, x, y, w, h, label, errorType, confidence, source]
+      required: [id, imageId, x, y, w, h, label, errorType, stem, confidence, source]
       properties:
         id: { type: string, format: uuid }
         imageId: { type: string, format: uuid }
@@ -1823,6 +1867,7 @@ components:
         h: { type: number, exclusiveMinimum: 0, maximum: 1 }
         label: { type: string }
         errorType: { type: string }
+        stem: { type: string, maxLength: 500, description: 题干；匹配教材时优先于 label }
         chapterId: { type: string, format: uuid, nullable: true }
         chapterPath: { type: string, nullable: true }
         knowledgePointId: { type: string, format: uuid, nullable: true }
@@ -1841,6 +1886,7 @@ components:
         h: { type: number, exclusiveMinimum: 0, maximum: 1 }
         label: { type: string, minLength: 1, maxLength: 200 }
         errorType: { type: string, maxLength: 32 }
+        stem: { type: string, maxLength: 500 }
         chapterId: { type: string, format: uuid, nullable: true }
         knowledgePointId: { type: string, format: uuid, nullable: true }
 

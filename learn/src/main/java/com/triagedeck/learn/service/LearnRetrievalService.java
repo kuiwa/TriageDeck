@@ -30,8 +30,16 @@ public class LearnRetrievalService {
         return repository.recall(query, subject, grade, properties.getRecallLimit());
     }
 
+    /**
+     * 取最相似的一个候选，但低于 {@code app.learn.recall-min-score} 时返回空。
+     *
+     * <p>此前是「永远返回第一名」：教材没覆盖的错题也会被硬挂到一个章节上，
+     * 总结里就会出现完全无关的定位（ADR-0045 §6）。</p>
+     */
     public Optional<LearnRetrievalCandidate> best(String query, String subject, String grade) {
-        return recall(query, subject, grade).stream().findFirst();
+        return recall(query, subject, grade).stream()
+                .filter(candidate -> candidate.score() >= properties.getRecallMinScore())
+                .findFirst();
     }
 
     /** 把候选整理成提示词里的编号清单；模型只允许引用这些编号。 */
@@ -40,6 +48,13 @@ public class LearnRetrievalService {
         for (int i = 0; i < candidates.size(); i++) {
             LearnRetrievalCandidate candidate = candidates.get(i);
             sb.append('[').append(i + 1).append("] 章节：").append(candidate.chapterPath());
+            if (candidate.pageFrom() != null) {
+                sb.append("（第 ").append(candidate.pageFrom());
+                if (candidate.pageTo() != null && !candidate.pageTo().equals(candidate.pageFrom())) {
+                    sb.append('–').append(candidate.pageTo());
+                }
+                sb.append(" 页）");
+            }
             if (candidate.knowledgePointName() != null && !candidate.knowledgePointName().isBlank()) {
                 sb.append("；知识点：").append(candidate.knowledgePointName());
             }

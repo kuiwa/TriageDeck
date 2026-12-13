@@ -19,6 +19,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.IntConsumer;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.triagedeck.learn.api.LearnTextbookDraft;
 import com.triagedeck.learn.api.LearnTextbookImportRequest;
 import com.triagedeck.learn.config.LearnProperties;
@@ -38,6 +39,9 @@ import org.springframework.stereotype.Service;
  *
  * <p>扫描版 PDF（ADR-0042）：按页判断，只有「没有文字层 + 含位图」的页才交给视觉模型 OCR，
  * 其余页仍用字号启发式解析，最后按页序合并。</p>
+ *
+ * <p>所有格式解析完统一过 {@link TextbookStructureNormalizer}（语义分层）与
+ * {@link KnowledgePointGenerator}（生成知识点），见 ADR-0045。</p>
  */
 @Service
 public class LearnTextbookParseService {
@@ -53,10 +57,13 @@ public class LearnTextbookParseService {
     private final VisionOcrClient ocrClient;
     private final DocxTextbookParser docxParser = new DocxTextbookParser();
     private final PdfTextbookParser pdfParser = new PdfTextbookParser();
+    private final ContentListTextbookParser contentListParser;
 
-    public LearnTextbookParseService(LearnProperties properties, VisionOcrClient ocrClient) {
+    public LearnTextbookParseService(LearnProperties properties, VisionOcrClient ocrClient,
+                                     ObjectMapper objectMapper) {
         this.properties = properties;
         this.ocrClient = ocrClient;
+        this.contentListParser = new ContentListTextbookParser(objectMapper);
     }
 
     /** 解析文档为标题块 + 提示；进度 0..100，失败时抛出可读异常由调用方转成任务失败原因。 */
@@ -66,18 +73,36 @@ public class LearnTextbookParseService {
         String name = fileName == null ? "" : fileName.strip();
         String lower = name.toLowerCase(Locale.ROOT);
         String baseTitle = stripExtension(name);
+        LearnParsedDocument raw;
         if (lower.endsWith(".docx") || isContentType(contentType, "wordprocessingml.document")) {
             try (InputStream in = new BufferedInputStream(Files.newInputStream(file))) {
-                return docxParser.parse(in, baseTitle, properties.getMaxParseTextChars(), reporter);
+                raw = docxParser.parse(in, baseTitle, properties.getMaxParseTextChars(), reporter);
             }
-        }
-        if (lower.endsWith(".pdf") || isContentType(contentType, "pdf")) {
-            return parsePdf(file, baseTitle, reporter);
-        }
-        if (lower.endsWith(".doc")) {
+        } else if (lower.endsWith(".pdf") || isContentType(contentType, "pdf")) {
+            raw = parsePdf(file, baseTitle, reporter);
+        } else if (lower.endsWith(".json") || isContentType(contentType, "json")) {
+            try (InputStream in = new BufferedInputStream(Files.newInputStream(file))) {
+                raw = contentListParser.parse(in, baseTitle);
+            }
+            reporter.accept(100);
+        } else if (lower.endsWith(".doc")) {
             throw new UnsupportedDocumentException("老式 .doc 暂不支持，请在 Word 里另存为 .docx 后重新上传");
+        } else if (lower.endsWith(".md")) {
+            throw new UnsupportedDocumentException(
+                    "Markdown 请作为「校对参考」上传；主文件请用 MinerU 导出的 JSON 或 .docx / .pdf");
+        } else {
+            throw new UnsupportedDocumentException(
+                    "只支持 .json / .docx / .pdf（Markdown 走「校对参考」）；其它格式请改用 JSON 导入");
         }
-        throw new UnsupportedDocumentException("只支持 .docx 与 .pdf；其它格式请改用 JSON 导入");
+        return normalize(raw);
+    }
+
+    /** 统一语义分层：所有格式都在这里改写成 单元 / 课文 / 栏目（ADR-0045 §2）。 */
+    private static LearnParsedDocument normalize(LearnParsedDocument raw) {
+        TextbookStructureNormalizer.Result result = TextbookStructureNormalizer.normalize(raw.blocks());
+        List<String> warnings = new ArrayList<>(raw.warnings());
+        warnings.addAll(result.report().warnings());
+        return new LearnParsedDocument(raw.title(), result.blocks(), warnings, result.report());
     }
 
     private LearnParsedDocument parsePdf(Path file, String title, IntConsumer progress) throws IOException {
@@ -209,13 +234,44 @@ public class LearnTextbookParseService {
 
     /** 把解析结果组装成与导入请求同构的草稿（学科/年级留空，由管理员填写）。 */
     public LearnTextbookDraft toDraft(LearnParsedDocument parsed) {
-        List<LearnTextbookImportRequest.Chapter> chapters = TextbookTreeBuilder.build(parsed.blocks());
+        List<LearnTextbookImportRequest.Chapter> chapters =
+                KnowledgePointGenerator.apply(TextbookTreeBuilder.build(parsed.blocks()));
         List<String> warnings = new ArrayList<>(parsed.warnings());
         warnings.add("请补全学科与年级：错题定位按「学科 + 年级」精确匹配孩子的生效年级");
+
+        TextbookStructureNormalizer.Report report = parsed.report() == null
+                ? TextbookStructureNormalizer.Report.empty() : parsed.report();
+        int[] counts = new int[2];
+        long charCount = countChapters(chapters, counts);
+        if (report.sourceChars() > 0 && charCount * 10 < report.sourceChars() * 9) {
+            warnings.add("正文覆盖率偏低（" + charCount + " / " + report.sourceChars()
+                    + " 字），请核对是否漏识别了正文或标题层级判定有误");
+        }
+        LearnTextbookDraft.Stats stats = new LearnTextbookDraft.Stats(
+                counts[0], counts[1], charCount, report.sourceChars(),
+                report.droppedToc(), report.droppedFront(), report.droppedAuthors(),
+                report.demoted(), report.demotedToBody());
         return new LearnTextbookDraft(
                 new LearnTextbookImportRequest.Textbook("", "", "", "", truncate(parsed.title(), 200)),
                 chapters,
-                warnings);
+                warnings,
+                stats);
+    }
+
+    /** 统计章节数（含续章与子章）、知识点数与正文总字数。 */
+    private static long countChapters(List<LearnTextbookImportRequest.Chapter> chapters, int[] counts) {
+        long chars = 0;
+        for (LearnTextbookImportRequest.Chapter chapter : chapters) {
+            counts[0]++;
+            chars += chapter.content() == null ? 0 : chapter.content().length();
+            if (chapter.knowledgePoints() != null) {
+                counts[1] += chapter.knowledgePoints().size();
+            }
+            if (chapter.children() != null) {
+                chars += countChapters(chapter.children(), counts);
+            }
+        }
+        return chars;
     }
 
     private static boolean isContentType(String contentType, String needle) {

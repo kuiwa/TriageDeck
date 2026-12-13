@@ -14,6 +14,7 @@ public record LearnTextbookJobDetail(
         String status,
         int progress,
         String message,
+        String referenceName,
         Instant createdAt,
         Instant updatedAt,
         LearnTextbookDraft draft) {

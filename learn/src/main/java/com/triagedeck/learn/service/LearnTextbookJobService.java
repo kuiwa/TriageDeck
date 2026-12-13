@@ -3,8 +3,11 @@ package com.triagedeck.learn.service;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
@@ -14,6 +17,7 @@ import java.util.concurrent.Executors;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.triagedeck.learn.api.LearnTextbookDraft;
+import com.triagedeck.learn.api.LearnTextbookImportRequest;
 import com.triagedeck.learn.api.LearnTextbookJobDetail;
 import com.triagedeck.learn.api.LearnTextbookJobView;
 import com.triagedeck.learn.config.LearnProperties;
@@ -91,8 +95,13 @@ public class LearnTextbookJobService {
         }
     }
 
-    /** 建任务：流式落盘后立即返回，解析在后台执行。 */
-    public LearnTextbookJobView create(CurrentActor actor, MultipartFile file) {
+    /**
+     * 建任务：流式落盘后立即返回，解析在后台执行。
+     *
+     * @param file     主文件：MinerU JSON、.docx 或 .pdf（唯一入库来源）
+     * @param reference 可选校对参考 Markdown：只用于预览与标题序列比对，不参与建库
+     */
+    public LearnTextbookJobView create(CurrentActor actor, MultipartFile file, MultipartFile reference) {
         if (file == null || file.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         }
@@ -100,7 +109,7 @@ public class LearnTextbookJobService {
         String extension = extensionOf(fileName);
         if (extension == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "只支持 .docx 与 .pdf；其它格式请改用 JSON 导入");
+                    "只支持 .json / .docx / .pdf；Markdown 请放在「校对参考」里");
         }
         if (file.getSize() > properties.getMaxDocumentBytes()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
@@ -116,12 +125,38 @@ public class LearnTextbookJobService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "文件超过 " + megabytes(properties.getMaxDocumentBytes()) + "MB 上限");
         }
+        String referenceName = "";
+        String referencePath = "";
+        if (reference != null && !reference.isEmpty()) {
+            referenceName = safeFileName(reference.getOriginalFilename());
+            if (!referenceName.toLowerCase(Locale.ROOT).endsWith(".md")) {
+                uploadStore.deleteJob(jobId);
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "校对参考只支持 .md");
+            }
+            if (reference.getSize() > properties.getMaxReferenceBytes()) {
+                uploadStore.deleteJob(jobId);
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                        "校对参考超过 " + megabytes(properties.getMaxReferenceBytes()) + "MB 上限");
+            }
+            try (InputStream in = reference.getInputStream()) {
+                referencePath = uploadStore.saveJobReference(jobId, in, properties.getMaxReferenceBytes())
+                        .relativePath();
+            } catch (IOException e) {
+                uploadStore.deleteJob(jobId);
+                throw new UncheckedIOException("Cannot read reference", e);
+            } catch (LearnUploadStore.DocumentTooLargeException e) {
+                uploadStore.deleteJob(jobId);
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                        "校对参考超过 " + megabytes(properties.getMaxReferenceBytes()) + "MB 上限");
+            }
+        }
         Instant now = Instant.now();
         repository.insert(jobId, actor.subject(), fileName,
                 file.getContentType() == null ? "" : file.getContentType(),
-                stored.byteSize(), stored.relativePath(), now);
+                stored.byteSize(), stored.relativePath(), referenceName, referencePath, now);
         executor.submit(() -> run(jobId));
-        log.info("action=learn_textbook_job_created jobId={} bytes={}", jobId, stored.byteSize());
+        log.info("action=learn_textbook_job_created jobId={} bytes={} reference={}",
+                jobId, stored.byteSize(), !referencePath.isEmpty());
         return view(repository.find(jobId).orElseThrow());
     }
 
@@ -138,13 +173,28 @@ public class LearnTextbookJobService {
             }
         }
         return new LearnTextbookJobDetail(job.id(), job.fileName(), job.byteSize(), job.status(),
-                job.progress(), job.message(), job.createdAt(), job.updatedAt(), draft);
+                job.progress(), job.message(), job.referenceName(), job.createdAt(), job.updatedAt(), draft);
     }
 
     public List<LearnTextbookJobView> list(CurrentActor actor, int limit) {
         int effective = limit < 1 ? DEFAULT_LIST_LIMIT : Math.min(limit, MAX_LIST_LIMIT);
         return repository.findRecent(actor.subject(), effective).stream().map(LearnTextbookJobService::view)
                 .toList();
+    }
+
+    /** 参考 Markdown 原文（前端预览用）；未上传时 404。 */
+    public String reference(CurrentActor actor, UUID jobId) {
+        LearnTextbookJobRepository.JobRow job = repository.find(jobId, actor.subject())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        if (job.referencePath() == null || job.referencePath().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+        try {
+            return Files.readString(uploadStore.resolveJobReference(job.referencePath()),
+                    StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
     }
 
     public void delete(CurrentActor actor, UUID jobId) {
@@ -178,17 +228,53 @@ public class LearnTextbookJobService {
             if (draft.chapters().isEmpty()) {
                 throw new EmptyDocumentException();
             }
+            draft = withReferenceWarnings(job, draft);
             repository.updateReady(jobId, objectMapper.writeValueAsString(draft),
                     objectMapper.writeValueAsString(draft.warnings()), Instant.now());
-            log.info("action=learn_textbook_job_ready jobId={} chapters={}", jobId, draft.chapters().size());
+            log.info("action=learn_textbook_job_ready jobId={} chapters={} chars={}", jobId,
+                    draft.chapters().size(), draft.stats() == null ? 0 : draft.stats().charCount());
         } catch (Exception e) {
             String message = failureMessage(e);
             log.warn("action=learn_textbook_job_failed jobId={} reason={}", jobId,
                     e.getClass().getSimpleName());
             repository.updateState(jobId, LearnTextbookJobStatus.FAILED.name(), 0, message, Instant.now());
         } finally {
-            uploadStore.deleteJob(jobId);
+            // 参考 Markdown 要留到任务删除，供前端反复对照；这里只删主文件
+            uploadStore.deleteJobSource(jobId);
         }
+    }
+
+    /**
+     * 参考 Markdown 只做两件事：给前端预览、比对标题序列。不一致时提示管理员核对，
+     * 但绝不拿它去修正 JSON 结果（ADR-0045 §1）。
+     */
+    private LearnTextbookDraft withReferenceWarnings(LearnTextbookJobRepository.JobRow job,
+                                                     LearnTextbookDraft draft) {
+        if (job.referencePath() == null || job.referencePath().isBlank()) {
+            return draft;
+        }
+        List<String> warnings = new ArrayList<>(draft.warnings());
+        try {
+            String markdown = Files.readString(uploadStore.resolveJobReference(job.referencePath()),
+                    StandardCharsets.UTF_8);
+            warnings.addAll(MarkdownReferenceExtractor.compare(
+                    titlesOf(draft.chapters()), MarkdownReferenceExtractor.headings(markdown)));
+        } catch (IOException | RuntimeException e) {
+            warnings.add("读取校对参考失败（" + e.getClass().getSimpleName() + "），已忽略参考文件");
+        }
+        return new LearnTextbookDraft(draft.textbook(), draft.chapters(), warnings, draft.stats());
+    }
+
+    /** 草稿里的标题序列（含续章与子章），用于与参考 Markdown 比对。 */
+    private static List<String> titlesOf(List<LearnTextbookImportRequest.Chapter> chapters) {
+        List<String> titles = new ArrayList<>();
+        for (LearnTextbookImportRequest.Chapter chapter : chapters) {
+            titles.add(chapter.title());
+            if (chapter.children() != null) {
+                titles.addAll(titlesOf(chapter.children()));
+            }
+        }
+        return titles;
     }
 
     private static String failureMessage(Exception e) {
@@ -212,6 +298,9 @@ public class LearnTextbookJobService {
         if (e instanceof LearnTextbookParseService.UnsupportedDocumentException unsupported) {
             return unsupported.getMessage();
         }
+        if (e instanceof ContentListTextbookParser.UnsupportedDocumentException unsupported) {
+            return unsupported.getMessage();
+        }
         if (e instanceof EmptyDocumentException) {
             return "文档里没有可导入的文字，请检查文件内容";
         }
@@ -223,7 +312,7 @@ public class LearnTextbookJobService {
 
     private static LearnTextbookJobView view(LearnTextbookJobRepository.JobRow job) {
         return new LearnTextbookJobView(job.id(), job.fileName(), job.byteSize(), job.status(),
-                job.progress(), job.message(), job.createdAt(), job.updatedAt());
+                job.progress(), job.message(), job.referenceName(), job.createdAt(), job.updatedAt());
     }
 
     private static String safeFileName(String name) {
@@ -239,7 +328,7 @@ public class LearnTextbookJobService {
         return cleaned.length() <= 200 ? cleaned : cleaned.substring(cleaned.length() - 200);
     }
 
-    /** 只接受 .docx / .pdf（大小写不敏感），其它格式在落盘前拒绝。 */
+    /** 主文件只接受 .json / .docx / .pdf（大小写不敏感）；Markdown 走参考文件。 */
     private static String extensionOf(String fileName) {
         String lower = fileName.toLowerCase(Locale.ROOT);
         if (lower.endsWith(".docx")) {
@@ -247,6 +336,9 @@ public class LearnTextbookJobService {
         }
         if (lower.endsWith(".pdf")) {
             return ".pdf";
+        }
+        if (lower.endsWith(".json")) {
+            return ".json";
         }
         return null;
     }

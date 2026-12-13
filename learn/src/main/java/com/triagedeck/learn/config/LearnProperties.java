@@ -44,8 +44,14 @@ public class LearnProperties {
     /** OCR 同时调用视觉模型的并发数（ADR-0042）。 */
     private int ocrConcurrency = 3;
 
-    /** 单条切片字符上限（契约 §1.6）。 */
-    private int maxChunkChars = 2000;
+    /** 单条切片字符上限（契约 §1.6）；默认 500 更利于中文 trigram 召回（ADR-0045 §6）。 */
+    private int maxChunkChars = 500;
+
+    /** 参考文件（MinerU 导出的 .md）上限，默认 8MB（ADR-0045 §1）。 */
+    private long maxReferenceBytes = 8L * 1024 * 1024;
+
+    /** 自动定位章节的最低相似度；低于该值不挂章节，避免「匹配不到也硬挂」（ADR-0045 §6）。 */
+    private double recallMinScore = 0.15;
 
     /** 示例教材语料（classpath），首次启动时导入；置空可禁用。 */
     private String corpusResource = "classpath:learn/corpus/demo-textbooks.json";
@@ -149,6 +155,22 @@ public class LearnProperties {
 
     public void setMaxChunkChars(int maxChunkChars) {
         this.maxChunkChars = maxChunkChars;
+    }
+
+    public long getMaxReferenceBytes() {
+        return maxReferenceBytes;
+    }
+
+    public void setMaxReferenceBytes(long maxReferenceBytes) {
+        this.maxReferenceBytes = maxReferenceBytes;
+    }
+
+    public double getRecallMinScore() {
+        return recallMinScore;
+    }
+
+    public void setRecallMinScore(double recallMinScore) {
+        this.recallMinScore = recallMinScore;
     }
 
     public String getCorpusResource() {

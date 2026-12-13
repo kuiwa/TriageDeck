@@ -112,6 +112,12 @@ export interface Chapter {
   ordinal: number;
   title: string;
   path: string;
+  /** 本章切片总字数（ADR-0045 §4）：用来确认正文确实入库。 */
+  charCount: number;
+  /** 首个切片的前 120 字。 */
+  preview: string;
+  pageFrom: number | null;
+  pageTo: number | null;
   knowledgePoints: KnowledgePoint[];
 }
 
@@ -150,6 +156,19 @@ export interface TextbookDraft {
   };
   chapters: DraftChapter[];
   warnings: string[];
+  stats?: TextbookDraftStats | null;
+}
+
+export interface TextbookDraftStats {
+  chapters: number;
+  knowledgePoints: number;
+  charCount: number;
+  sourceChars: number;
+  droppedToc: number;
+  droppedFront: number;
+  droppedAuthors: number;
+  demoted: number;
+  demotedToBody: number;
 }
 
 export interface DraftChapter {
@@ -159,6 +178,8 @@ export interface DraftChapter {
   content?: string;
   children?: DraftChapter[];
   knowledgePoints?: { code: string; name: string; description?: string }[];
+  pageFrom?: number | null;
+  pageTo?: number | null;
 }
 
 export interface LearnCapabilities {
@@ -175,6 +196,8 @@ export interface TextbookJob {
   status: TextbookJobStatus;
   progress: number;
   message: string;
+  /** 非空表示本次还上传了校对参考 Markdown。 */
+  referenceName: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -202,6 +225,7 @@ export interface Annotation {
   h: number;
   label: string;
   errorType: string;
+  stem: string;
   chapterId: string | null;
   chapterPath: string | null;
   knowledgePointId: string | null;
@@ -302,12 +326,20 @@ export const learnApi = {
     learnFetch("/api/learn/capabilities").then(r => json<LearnCapabilities>(r, "CAPABILITIES_FAILED")),
 
   /** 建教材解析任务（202）：文件先落盘，解析在后台，前端按任务查进度。 */
-  createTextbookJob: (file: File) => {
+  createTextbookJob: (file: File, reference?: File | null) => {
     const form = new FormData();
     form.append("file", file);
+    if (reference) form.append("reference", reference);
     return learnFetch("/api/learn/textbook-jobs", { method: "POST", body: form }).then(r =>
       json<TextbookJob>(r, "JOB_FAILED"),
     );
+  },
+
+  /** 校对参考 Markdown 原文；未上传时后端 404。 */
+  textbookJobReference: async (id: string): Promise<string> => {
+    const response = await learnFetch(`/api/learn/textbook-jobs/${id}/reference`);
+    if (!response.ok) throw new ApiRequestError("JOB_FAILED", `HTTP ${response.status}`);
+    return response.text();
   },
 
   textbookJob: (id: string) =>
@@ -373,6 +405,7 @@ export const learnApi = {
       h: number;
       label: string;
       errorType: string;
+      stem?: string;
       chapterId: string | null;
       knowledgePointId: string | null;
     },
@@ -391,6 +424,7 @@ export const learnApi = {
       h: number;
       label: string;
       errorType: string;
+      stem?: string;
       chapterId: string | null;
       knowledgePointId: string | null;
     },

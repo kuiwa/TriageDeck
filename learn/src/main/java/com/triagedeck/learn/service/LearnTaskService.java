@@ -246,6 +246,7 @@ public class LearnTaskService {
         UUID id = UUID.randomUUID();
         taskRepository.insertAnnotation(id, taskId, imageId, box[0], box[1], box[2], box[3],
                 truncate(request.label().strip(), 200), normalizeErrorType(request.errorType()),
+                normalizeStem(request.stem()),
                 assignment.chapterId(), assignment.knowledgePointId(), 1.0,
                 AnnotationSource.MANUAL.name(), Instant.now());
         return taskRepository.findAnnotations(taskId).stream()
@@ -269,6 +270,7 @@ public class LearnTaskService {
         Assignment assignment = resolveAssignment(request.chapterId(), request.knowledgePointId());
         boolean updated = taskRepository.updateAnnotation(taskId, annotationId, box[0], box[1], box[2], box[3],
                 truncate(request.label().strip(), 200), normalizeErrorType(request.errorType()),
+                normalizeStem(request.stem()),
                 assignment.chapterId(), assignment.knowledgePointId(), Instant.now());
         if (!updated) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
@@ -321,6 +323,14 @@ public class LearnTaskService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         }
         return new double[] { x, y, w, h };
+    }
+
+    /** 题干可为空（手工标注），给上限保护；换行压成空格便于检索。 */
+    private static String normalizeStem(String value) {
+        if (value == null || value.isBlank()) {
+            return "";
+        }
+        return truncate(value.strip().replaceAll("\\s+", " "), 500);
     }
 
     private static String normalizeErrorType(String value) {
