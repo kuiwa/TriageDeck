@@ -26,8 +26,17 @@ public final class TextbookStructureNormalizer {
                     + "专题学习活动|名著导读|整本书阅读|任务[一二三]).*$");
     private static final Pattern DEMOTE = Pattern.compile(
             "^(链接材料[:：]?|提示[:：]?|新教材最新配套同步资料|新教材最新配套同步资源|"
-                    + "本册封面及单元页图片说明).*$");
+                    + "本册封面及单元页图片说明|阅读).*$");
+    /** 作者名候选；是否真的丢弃还要看上下文（ADR-0046 §2.2）。 */
     private static final Pattern AUTHOR = Pattern.compile("^[\\p{IsHan}·]{2,5}$");
+    /** 「…四首 / 二则 / 三篇」课文下的篇目标题，如《古代诗歌四首》里的「观沧海」。 */
+    private static final Pattern VERSE_LESSON = Pattern.compile(".*[二两三四五六七八九十]\\s*(首|则|篇)$");
+    private static final Pattern VERSE_SUBTITLE = Pattern.compile("^[\\p{IsHan}·]{2,16}$");
+    /** 附录/后记单独成根，不再挂到最后一个单元里。 */
+    private static final Pattern APPENDIX = Pattern.compile("^(后记|编后记|附录|索引|致谢)$");
+    /** 文末封面页残留：学科名或「义务教育教科书」。 */
+    private static final Pattern BACK_COVER = Pattern.compile(
+            "^(语文|数学|英语|物理|化学|生物|历史|地理|道德与法治|义务教育.{0,6}教科书|教科书)$");
     /** 练习题条目：MinerU 常把「三解释下列加点的词。」这类编号段落标成标题。 */
     private static final Pattern EXERCISE_ITEM = Pattern.compile(
             "^([一二三四五六七八九十]+[、.．]|\\d+[、.．]|\\d+\\)|[（(][一二三四五六七八九十\\d]+[）)]).*$");
@@ -77,6 +86,10 @@ public final class TextbookStructureNormalizer {
                         ? length(block.title())
                         : length(block.text()))
                 .sum();
+        // 英语教材用 UNIT / 附录重建；语文规则拿去套会整体失效（ADR-0046 §2.3）。
+        if (EnglishTextbookNormalizer.matches(raw)) {
+            return EnglishTextbookNormalizer.normalize(raw, sourceChars);
+        }
         if (!hasSemanticStructure(raw)) {
             return new Result(raw, new Report(0, 0, 0, 0, 0, sourceChars, List.of(
                     "未识别到单元 / 课文 / 栏目结构，已沿用文件自带的标题层级；请人工核对章节树")));
@@ -90,7 +103,16 @@ public final class TextbookStructureNormalizer {
             return new Result(raw, new Report(0, 0, 0, 0, 0, sourceChars, List.of(
                     "只识别到 " + unitHeadings + " 个单元，已沿用文件自带的标题层级；如属语文教材请核对标题")));
         }
+        return normalizeChinese(raw, sourceChars);
+    }
 
+    /**
+     * 中文教材：单元 → 课文 → 栏目（ADR-0045 §2，ADR-0046 §2.2）。
+     *
+     * <p>作者行与篇目名都是 2–5 个汉字，只能靠上下文区分：作者出现在「编号课文」之后、
+     * 「栏目」之前；而《古代诗歌四首》里的「观沧海」后面跟的是另一首诗，必须保留。</p>
+     */
+    private static Result normalizeChinese(List<TextbookTreeBuilder.Block> raw, long sourceChars) {
         List<TextbookTreeBuilder.Block> out = new ArrayList<>(raw.size());
         List<String> warnings = new ArrayList<>();
         int droppedToc = 0;
@@ -100,8 +122,15 @@ public final class TextbookStructureNormalizer {
         int demotedToBody = 0;
         boolean inToc = false;
         boolean seenUnit = false;
+        // 「…四首 / 二则」课文打开后，后续无编号短标题按篇处理，直到下一个单元/课文
+        boolean verseLesson = false;
+        String previousTitle = "";
+        int previousLevel = 0;
+        // 只有足够长的文档才用「文末 10%」判断封面页，短文档（测试/节选）不适用
+        int endThreshold = raw.size() < 20 ? Integer.MAX_VALUE : raw.size() - Math.max(3, raw.size() / 10);
 
-        for (TextbookTreeBuilder.Block block : raw) {
+        for (int index = 0; index < raw.size(); index++) {
+            TextbookTreeBuilder.Block block = raw.get(index);
             boolean heading = block.level() > 0;
             String title = heading ? cleanHeading(block.title()) : "";
             String text = heading ? "" : cleanText(block.text());
@@ -138,14 +167,41 @@ public final class TextbookStructureNormalizer {
             }
             if (isUnit(title)) {
                 out.add(new TextbookTreeBuilder.Block(1, title, "", block.page()));
+                verseLesson = false;
+                previousTitle = title;
+                previousLevel = 1;
                 continue;
             }
             if (isLesson(title)) {
                 out.add(new TextbookTreeBuilder.Block(2, title, "", block.page()));
+                verseLesson = VERSE_LESSON.matcher(title).matches();
+                previousTitle = title;
+                previousLevel = 2;
                 continue;
             }
             if (isColumn(title)) {
                 out.add(new TextbookTreeBuilder.Block(3, title, "", block.page()));
+                previousTitle = title;
+                previousLevel = 3;
+                continue;
+            }
+            // 附录必须早于「篇目」判断：后记跟在「…四则」课文后面，否则会被当成篇目挂进去
+            if (APPENDIX.matcher(title).matches()) {
+                out.add(new TextbookTreeBuilder.Block(1, title, "", block.page()));
+                verseLesson = false;
+                previousTitle = title;
+                previousLevel = 1;
+                continue;
+            }
+            if (verseLesson && VERSE_SUBTITLE.matcher(title).matches()) {
+                out.add(new TextbookTreeBuilder.Block(3, title, "", block.page()));
+                previousTitle = title;
+                previousLevel = 3;
+                continue;
+            }
+            if (index >= endThreshold && BACK_COVER.matcher(title).matches()) {
+                demotedToBody++;
+                out.add(new TextbookTreeBuilder.Block(0, null, title, block.page()));
                 continue;
             }
             if (DEMOTE.matcher(title).matches()) {
@@ -153,7 +209,7 @@ public final class TextbookStructureNormalizer {
                 out.add(new TextbookTreeBuilder.Block(0, null, title, block.page()));
                 continue;
             }
-            if (AUTHOR.matcher(title).matches()) {
+            if (isAuthorLine(title, previousTitle, previousLevel, raw, index)) {
                 droppedAuthors++;
                 continue;
             }
@@ -164,6 +220,8 @@ public final class TextbookStructureNormalizer {
             }
             demoted++;
             out.add(new TextbookTreeBuilder.Block(2, title, "", block.page()));
+            previousTitle = title;
+            previousLevel = 2;
         }
 
         if (droppedToc > 0) {
@@ -183,6 +241,27 @@ public final class TextbookStructureNormalizer {
         }
         return new Result(out, new Report(droppedToc, droppedFront, droppedAuthors, demoted,
                 demotedToBody, sourceChars, warnings));
+    }
+
+    /**
+     * 作者行只在「编号课文之后 + 下一个标题是栏目」时丢弃（ADR-0046 §2.2）。
+     * 少了上下文条件，`观沧海`、`咏雪` 这类两三个字的篇目会被当作者删掉。
+     */
+    private static boolean isAuthorLine(String title, String previousTitle, int previousLevel,
+                                        List<TextbookTreeBuilder.Block> raw, int index) {
+        if (!AUTHOR.matcher(title).matches() || previousLevel != 2) {
+            return false;
+        }
+        if (!LESSON.matcher(previousTitle).matches()) {
+            return false;
+        }
+        for (int next = index + 1; next < raw.size(); next++) {
+            TextbookTreeBuilder.Block block = raw.get(next);
+            if (block.level() > 0) {
+                return isColumn(cleanHeading(block.title()));
+            }
+        }
+        return false;
     }
 
     /** 至少要认出单元，否则视为规则不适配（非语文教材）。 */
@@ -254,20 +333,19 @@ public final class TextbookStructureNormalizer {
     }
 
     /**
-     * 全角/EM 空格视为「有意义的间隔」（保留成一个空格）；半角空格只在
-     * 「单字被空格拆开」时删除（{@code 义 务 教 育} → {@code 义务教育}、{@code 目 录} → {@code 目录}），
-     * 词与词之间的空格（{@code 第一单元 小数乘法}）必须保留。
+     * 全角/EM 空格与其他空白一样先归一成半角，再跑「单字被空格拆开」的合并：
+     * {@code 义　务　教　育 → 义务教育}、{@code 咏　雪 → 咏雪}。
+     * 词与词之间的空格（{@code 第一单元 小数乘法}）仍必须保留。
      */
     private static String normalizeSpaces(String value) {
         if (value == null) {
             return "";
         }
-        char sentinel = '\u0001';
-        String text = value.replace('\u2002', sentinel)
-                .replace('\u2003', sentinel)
-                .replace('\u3000', sentinel);
+        String text = value.replace('\u2002', ' ')
+                .replace('\u2003', ' ')
+                .replace('\u3000', ' ');
         text = JOIN_SPLIT_CHARS.matcher(text).replaceAll(match -> joinIfSingleChars(match.group()));
-        return text.replace(sentinel, ' ').replaceAll(" {2,}", " ");
+        return text.replaceAll(" {2,}", " ");
     }
 
     /** 一段「汉字 + 若干空格 + 汉字」；若每个连续汉字段都只有一个字，就把空格删掉。 */
