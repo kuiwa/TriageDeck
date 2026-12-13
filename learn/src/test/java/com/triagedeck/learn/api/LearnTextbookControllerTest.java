@@ -111,9 +111,9 @@ class LearnTextbookControllerTest {
         }
 
         @Override
-        public LearnTextbookJobView create(CurrentActor actor, MultipartFile file) {
+        public LearnTextbookJobView create(CurrentActor actor, MultipartFile file, MultipartFile reference) {
             return new LearnTextbookJobView(JOB_ID, "三年级数学.docx", 5L, "PENDING", 0, "",
-                    now, now);
+                    "", now, now);
         }
 
         @Override
@@ -127,7 +127,7 @@ class LearnTextbookControllerTest {
                             List.of(), List.of())),
                     List.of("请补全学科与年级"));
             return new LearnTextbookJobDetail(JOB_ID, "三年级数学.docx", 5L, "READY", 100, "",
-                    now, now, draft);
+                    "", now, now, draft);
         }
 
         @Override
@@ -161,7 +161,8 @@ class LearnTextbookControllerTest {
 
         @Override
         public void insertChapter(UUID id, UUID textbookId, UUID parentId, int ordinal,
-                                  String title, String path, java.time.Instant now) {
+                                  String title, String path, Integer pageFrom, Integer pageTo,
+                                  java.time.Instant now) {
         }
 
         @Override

@@ -49,7 +49,7 @@ class LearnStageReportServiceTest {
 
     private static LearnAnnotationView annotation(String label, String errorType, String chapterPath) {
         return new LearnAnnotationView(UUID.randomUUID(), UUID.randomUUID(),
-                0.1, 0.1, 0.2, 0.2, label, errorType, UUID.randomUUID(), chapterPath,
+                0.1, 0.1, 0.2, 0.2, label, errorType, "", UUID.randomUUID(), chapterPath,
                 null, null, 0.7, "MODEL");
     }
 }

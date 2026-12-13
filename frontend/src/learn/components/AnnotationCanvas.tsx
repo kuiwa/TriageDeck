@@ -28,6 +28,7 @@ export function AnnotationCanvas(props: {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [label, setLabel] = useState("");
+  const [stem, setStem] = useState("");
   const [errorType, setErrorType] = useState(ERROR_TYPES[0]);
   const [chapterId, setChapterId] = useState("");
   const [chapters, setChapters] = useState<Chapter[]>([]);
@@ -45,6 +46,7 @@ export function AnnotationCanvas(props: {
     setSelectedId(null);
     setDraft(null);
     setLabel("");
+    setStem("");
     setChapterId("");
   }, [task.id]);
 
@@ -139,11 +141,13 @@ export function AnnotationCanvas(props: {
         h: draft.h,
         label: label.trim(),
         errorType,
+        stem: stem.trim(),
         chapterId: chapterId || null,
         knowledgePointId: point,
       });
       setDraft(null);
       setLabel("");
+      setStem("");
       await props.onChanged();
     } catch (e) {
       props.onError(e instanceof Error ? e.message : String(e));
@@ -161,6 +165,7 @@ export function AnnotationCanvas(props: {
         h: selected.h,
         label: label.trim(),
         errorType,
+        stem: stem.trim(),
         chapterId: chapterId || null,
         knowledgePointId: null,
       });
@@ -186,6 +191,7 @@ export function AnnotationCanvas(props: {
     setSelectedId(annotation.id);
     setDraft(null);
     setLabel(annotation.label);
+    setStem(annotation.stem ?? "");
     setErrorType(annotation.errorType || ERROR_TYPES[0]);
     setChapterId(annotation.chapterId ?? "");
   };
@@ -263,6 +269,16 @@ export function AnnotationCanvas(props: {
           />
         </label>
         <label>
+          题干（可选，参与教材匹配）
+          <textarea
+            value={stem}
+            onChange={e => setStem(e.target.value)}
+            rows={2}
+            maxLength={500}
+            placeholder="抄写题目原文，比「第3题错了」更容易定位到章节"
+          />
+        </label>
+        <label>
           错因
           <select value={errorType} onChange={e => setErrorType(e.target.value)}>
             {ERROR_TYPES.map(type => (
@@ -312,6 +328,7 @@ export function AnnotationCanvas(props: {
                   {annotation.chapterPath ? ` · ${annotation.chapterPath}` : ""}
                   {annotation.source === "MODEL" ? " · 模型识别" : " · 手工"}
                   {annotation.knowledgePointName ? ` · ${annotation.knowledgePointName}` : ""}
+                  {annotation.stem ? " · 含题干" : ""}
                 </small>
               </button>
             </li>

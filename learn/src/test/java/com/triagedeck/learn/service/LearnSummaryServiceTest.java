@@ -39,7 +39,8 @@ class LearnSummaryServiceTest {
     void should_fall_back_to_recall_candidate_when_no_annotation_has_chapter() {
         List<LearnAnnotationView> annotations = List.of(annotation("小数乘法", "概念错误", null));
         List<LearnRetrievalCandidate> candidates = List.of(new LearnRetrievalCandidate(
-                UUID.randomUUID(), "第一单元 小数乘法 / 1.3 积的近似数", null, null, "近似数", 0.42));
+                UUID.randomUUID(), "第一单元 小数乘法 / 1.3 积的近似数", 42, 43,
+                null, "近似数", "近似数正文", 0.42));
 
         String markdown = service.template(annotations, candidates);
 
@@ -48,7 +49,7 @@ class LearnSummaryServiceTest {
 
     private static LearnAnnotationView annotation(String label, String errorType, String chapterPath) {
         return new LearnAnnotationView(UUID.randomUUID(), UUID.randomUUID(),
-                0.1, 0.1, 0.2, 0.2, label, errorType,
+                0.1, 0.1, 0.2, 0.2, label, errorType, "",
                 chapterPath == null ? null : UUID.randomUUID(), chapterPath,
                 null, null, 0.8, "MODEL");
     }

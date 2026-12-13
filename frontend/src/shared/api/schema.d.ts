@@ -452,6 +452,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/learn/textbook-jobs/{id}/reference": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 校对参考 Markdown 原文（#57b，权限 learn:curate） */
+        get: operations["getLearnTextbookJobReference"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/learn/textbooks": {
         parameters: {
             query?: never;
@@ -1145,6 +1162,12 @@ export interface components {
             ordinal: number;
             title: string;
             path: string;
+            /** @description 本章切片总字数 */
+            charCount: number;
+            /** @description 首个切片前 120 字 */
+            preview: string;
+            pageFrom?: number | null;
+            pageTo?: number | null;
             knowledgePoints: components["schemas"]["LearnKnowledgePointView"][];
         };
         LearnTextbookView: {
@@ -1206,6 +1229,8 @@ export interface components {
             status: "PENDING" | "PARSING" | "READY" | "FAILED";
             progress: number;
             message: string;
+            /** @description 非空表示本次上传了校对参考 Markdown */
+            referenceName: string;
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
@@ -1225,6 +1250,20 @@ export interface components {
             };
             chapters: components["schemas"]["LearnChapterImport"][];
             warnings?: string[];
+            stats?: components["schemas"]["LearnTextbookDraftStats"] | null;
+        };
+        LearnTextbookDraftStats: {
+            chapters: number;
+            knowledgePoints: number;
+            /** Format: int64 */
+            charCount: number;
+            /** Format: int64 */
+            sourceChars: number;
+            droppedToc: number;
+            droppedFront: number;
+            droppedAuthors: number;
+            demoted: number;
+            demotedToBody: number;
         };
         LearnImageView: {
             /** Format: uuid */
@@ -1247,6 +1286,8 @@ export interface components {
             h: number;
             label: string;
             errorType: string;
+            /** @description 题干；匹配教材时优先于 label */
+            stem: string;
             /** Format: uuid */
             chapterId?: string | null;
             chapterPath?: string | null;
@@ -1266,6 +1307,7 @@ export interface components {
             h: number;
             label: string;
             errorType?: string;
+            stem?: string;
             /** Format: uuid */
             chapterId?: string | null;
             /** Format: uuid */
@@ -2314,6 +2356,31 @@ export interface operations {
             404: components["responses"]["NotFound"];
         };
     };
+    getLearnTextbookJobReference: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 参考文件原文；未上传参考文件时 404 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/markdown": string;
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
     listLearnTextbooks: {
         parameters: {
             query?: {
@@ -2476,9 +2543,14 @@ export interface operations {
                 "multipart/form-data": {
                     /**
                      * Format: binary
-                     * @description .docx 或 .pdf，≤100MB
+                     * @description 主文件：MinerU JSON / .docx / .pdf，≤100MB
                      */
                     file: string;
+                    /**
+                     * Format: binary
+                     * @description 可选校对参考 .md，≤8MB，不参与建库
+                     */
+                    reference?: string;
                 };
             };
         };

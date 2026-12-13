@@ -87,6 +87,8 @@ public class LearnUploadStore {
 
     /** 教材文档上传目录（不放进任务图片目录，便于整体清理，ADR-0041）。 */
     private static final String JOB_ROOT = "textbook-jobs";
+    /** 校对参考文件（MinerU 导出的 .md）：独立目录，避免被「解析结束即删原文件」清掉。 */
+    private static final String REFERENCE_ROOT = "textbook-references";
 
     /**
      * 流式保存教材文档（不整本进堆），返回相对路径与实际字节数。
@@ -123,8 +125,46 @@ public class LearnUploadStore {
         return resolve(relativePath);
     }
 
+    /** 保存校对参考 Markdown（≤ limit 字节），返回相对路径。 */
+    public StoredFile saveJobReference(UUID jobId, InputStream in, long limit) {
+        String relative = REFERENCE_ROOT + "/" + jobId + "/reference.md";
+        Path target = resolveInternal(relative);
+        long total = 0;
+        try {
+            Files.createDirectories(target.getParent());
+            try (OutputStream out = Files.newOutputStream(target,
+                    StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING)) {
+                byte[] chunk = new byte[64 * 1024];
+                int read;
+                while ((read = in.read(chunk)) != -1) {
+                    total += read;
+                    if (total > limit) {
+                        throw new DocumentTooLargeException(total);
+                    }
+                    out.write(chunk, 0, read);
+                }
+            }
+        } catch (IOException | RuntimeException e) {
+            deleteDirectory(REFERENCE_ROOT + "/" + jobId);
+            throw e instanceof IOException io
+                    ? new UncheckedIOException("Cannot write job reference " + relative, io)
+                    : (RuntimeException) e;
+        }
+        return new StoredFile(relative, total);
+    }
+
+    public Path resolveJobReference(String relativePath) {
+        return resolve(relativePath);
+    }
+
+    /** 解析结束删原文件：参考文件要留到任务删除，供前端反复对照。 */
+    public void deleteJobSource(UUID jobId) {
+        deleteDirectory(JOB_ROOT + "/" + jobId);
+    }
+
     public void deleteJob(UUID jobId) {
         deleteDirectory(JOB_ROOT + "/" + jobId);
+        deleteDirectory(REFERENCE_ROOT + "/" + jobId);
     }
 
     /** 清理崩溃残留：解析结束即删文件，理论上这里只会有重启时的半成品。 */

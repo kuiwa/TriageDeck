@@ -18,6 +18,8 @@ dependencies {
     // 教材导入：docx / pdf 解析（ADR-0039）
     implementation(libs.poi.ooxml)
     implementation(libs.pdfbox)
+    // 教材导入 v2：MinerU Markdown 参考文件解析（ADR-0045）
+    implementation(libs.commonmark)
     testImplementation(libs.spring.boot.test)
     testImplementation(libs.archunit)
     // 学习中心 SQL 回归（ADR-0038）：真库跑 Flyway + 具名参数查询

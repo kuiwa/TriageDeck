@@ -43,9 +43,10 @@ class LearnTextbookServiceTest {
         UUID unitId = UUID.randomUUID();
         UUID sectionId = UUID.randomUUID();
         repository.flat = List.of(
-                new LearnChapterView(unitId, null, 1, "第一单元", "第一单元", List.of(
-                        new LearnKnowledgePointView(UUID.randomUUID(), "M3-1", "小数乘法", "说明"))),
-                new LearnChapterView(sectionId, unitId, 1, "1.1 小节", "第一单元 / 1.1 小节", List.of()));
+                new LearnChapterView(unitId, null, 1, "第一单元", "第一单元", 48, "单元正文", null, null,
+                        List.of(new LearnKnowledgePointView(UUID.randomUUID(), "M3-1", "小数乘法", "说明"))),
+                new LearnChapterView(sectionId, unitId, 1, "1.1 小节", "第一单元 / 1.1 小节", 0, "",
+                        null, null, List.of()));
         repository.chunks.put(unitId, "单元正文");
         repository.chunks.put(sectionId, "小节正文");
 
@@ -97,7 +98,8 @@ class LearnTextbookServiceTest {
 
         @Override
         public void insertChapter(UUID id, UUID textbookId, UUID parentId, int ordinal,
-                                  String title, String path, Instant now) {
+                                  String title, String path, Integer pageFrom, Integer pageTo,
+                                  Instant now) {
         }
 
         @Override

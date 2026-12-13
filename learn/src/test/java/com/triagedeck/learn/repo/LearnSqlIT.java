@@ -93,7 +93,7 @@ class LearnSqlIT {
     void should_store_textbook_job_progress_and_draft() {
         UUID jobId = UUID.randomUUID();
         jobRepository.insert(jobId, OWNER, "三年级数学.docx", "application/pdf", 1024,
-                "textbook-jobs/" + jobId + "/source.docx", Instant.now());
+                "textbook-jobs/" + jobId + "/source.docx", "", "", Instant.now());
         assertThat(jobRepository.find(jobId, OWNER)).get()
                 .extracting(LearnTextbookJobRepository.JobRow::status).isEqualTo("PENDING");
 

@@ -107,7 +107,8 @@ public class LearnTextbookService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         }
         UUID chapterId = UUID.randomUUID();
-        repository.insertChapter(chapterId, textbookId, parentId, ordinal, title, path, now);
+        repository.insertChapter(chapterId, textbookId, parentId, ordinal, title, path,
+                chapter.pageFrom(), chapter.pageTo(), now);
 
         List<UUID> pointIds = new ArrayList<>();
         List<String> pointNames = new ArrayList<>();
@@ -144,24 +145,29 @@ public class LearnTextbookService {
         }
     }
 
+    /**
+     * 写入切片。正文统一加 {@code 章节：<path>} 前缀：错题标签常常只写「比喻」「济南的冬天」，
+     * 没有路径时这类查询只能靠正文里偶然出现的字，命中率很低（ADR-0045 §6）。
+     */
     private void insertContentChunks(UUID textbookId, UUID chapterId, String path, String content,
                                      List<UUID> pointIds, List<String> pointNames,
                                      List<String> pointDescriptions) {
-        String body = content == null ? "" : content.strip();
-        if (body.isEmpty()) {
-            // 没有原文时用「章节路径 + 知识点」合成切片，保证检索至少能按知识点名称命中
-            StringBuilder synthesized = new StringBuilder("章节：").append(path);
+        StringBuilder body = new StringBuilder("章节：").append(path);
+        String text = content == null ? "" : content.strip();
+        if (text.isEmpty()) {
+            // 没有原文时补上知识点，保证检索至少能按知识点名称命中
             for (int i = 0; i < pointNames.size(); i++) {
-                synthesized.append('\n').append("知识点：").append(pointNames.get(i));
+                body.append('\n').append("知识点：").append(pointNames.get(i));
                 if (!pointDescriptions.get(i).isEmpty()) {
-                    synthesized.append('：').append(pointDescriptions.get(i));
+                    body.append('：').append(pointDescriptions.get(i));
                 }
             }
-            body = synthesized.toString();
+        } else {
+            body.append('\n').append(text);
         }
         int max = properties.getMaxChunkChars();
         int ordinal = 0;
-        for (String piece : split(body, max)) {
+        for (String piece : split(body.toString(), max)) {
             UUID pointId = pointIds.isEmpty() ? null : pointIds.get(Math.min(ordinal, pointIds.size() - 1));
             repository.insertChunk(UUID.randomUUID(), textbookId, chapterId, pointId, ordinal,
                     piece, piece.length());

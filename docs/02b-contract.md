@@ -189,10 +189,13 @@
 | 标注框 | `x,y ≥ 0`、`w,h > 0`、`x+w ≤ 1`、`y+h ≤ 1`（相对图片宽高的归一化值） | 400 `VALIDATION_FAILED` |
 | 标注 `label` | 必填；strip 后 1..200 | 400 `VALIDATION_FAILED` |
 | 标注 `errorType` | 可选；`计算错误` / `概念错误` / `审题错误` / `书写错误` / `其他`，缺省归为 `其他` | 自动归一 |
-| 教材导入请求体 | ≤8MB（`app.learn.max-textbook-bytes`，按**实际读取字节数**计数，chunked 无效绕过）；单条切片 ≤2000 字（超出按长度切分） | 400（超限）/ 自动切分 |
-| 教材章节 `content` | ≤20000 字（ADR-0039）；入库时按 2000 字切成切片 | 400 `VALIDATION_FAILED` |
+| 教材导入请求体 | ≤8MB（`app.learn.max-textbook-bytes`，按**实际读取字节数**计数，chunked 无效绕过）；单条切片 ≤2000 字（默认 500 字，超出按段落优先切分） | 400（超限）/ 自动切分 |
+| 教材章节 `content` | ≤20000 字（ADR-0039）；入库时按 `app.learn.max-chunk-chars`（默认 500）切成切片 | 400 `VALIDATION_FAILED` |
+| 教材章节 `pageFrom/pageTo` | 可选正整数，`pageFrom ≤ pageTo`；只在来源带页码（MinerU JSON）时有值（ADR-0045） | 400 `VALIDATION_FAILED` |
 | 教材知识点 `code` | 同一章节内重复 → **后者覆盖**（不再触发唯一索引 500） | 自动去重 |
-| 教材文档上传 | 仅 `.docx` / `.pdf`；单文件 ≤100MB（`app.learn.max-document-bytes`，ADR-0041）；超限 400；nginx 120m | 400 `VALIDATION_FAILED` |
+| 教材文档上传 | 主文件 `.json`（MinerU `pdf_info` / `pages` / `content_list` 三种形状）/ `.docx` / `.pdf`；单文件 ≤100MB（`app.learn.max-document-bytes`，ADR-0041）；超限 400；nginx 120m | 400 `VALIDATION_FAILED` |
+| 教材校对参考 | 可选 `.md`（MinerU 导出），≤8MB（`app.learn.max-reference-bytes`）；**只用于预览与标题序列比对，不参与建库**（ADR-0045） | 400 `VALIDATION_FAILED` |
+| 章节自动定位 | 相似度低于 `app.learn.recall-min-score`（默认 0.15）时不挂章节，不再「匹配不到也硬挂」（ADR-0045） | `chapter_id` 为 null |
 | 教材文档解析 | pdf ≤1500 页（`app.learn.max-parse-pages`）；docx 正文 ≤800 万字；超出任务 `FAILED` 并给出拆分提示 | 任务 `FAILED` |
 | 教材扫描件 | 按页判定：没有文字层（<20 字）且含位图的页交给视觉模型 OCR；单本 ≤300 页（`app.learn.max-ocr-pages`），超出任务 `FAILED` 并提示拆分（ADR-0042） | 任务 `FAILED` |
 | 教材 OCR | `app.learn.ocr-dpi`（默认 150）、`app.learn.ocr-concurrency`（默认 3）；未配置 `AI_VISION_MODEL` 时扫描件任务 `FAILED` 并提示配置 | 任务 `FAILED` / 草稿 warnings |
@@ -480,9 +483,12 @@
 | `ordinal` | `int` | 否 | `0` | 同级顺序 |
 | `title` | `varchar(200)` | 否 | — | 章节标题 |
 | `path` | `varchar(500)` | 否 | — | 物化路径，如 `第一单元 小数乘法 / 1.1 小数乘整数` |
+| `page_from` / `page_to` | `int` | 是 | — | 章节起止页（1 起）；`ck_learn_chapter_pages` 保证不倒置；来源无页码时为 null（ADR-0045 §5） |
 | `created_at` | `timestamptz` | 否 | `now()` | — |
 
 索引 `idx_learn_chapter_textbook (textbook_id, ordinal)`。
+
+章节视图另带 `charCount`（本章切片总字数）与 `preview`（首个切片前 120 字），用于确认正文确实入库（ADR-0045 §4）。
 
 ### 2.17 `learn_knowledge_point`（知识点）
 
@@ -551,6 +557,7 @@
 | `x` / `y` / `w` / `h` | `numeric(6,5)` | 否 | — | 归一化坐标，`ck_learn_annotation_box` 约束在 0..1 内 |
 | `label` | `varchar(200)` | 否 | — | 错题描述 |
 | `error_type` | `varchar(32)` | 否 | `''` | 见 §1.6 |
+| `stem` | `varchar(500)` | 否 | `''` | 视觉模型抽出的题干；匹配教材时优先于 `label`（ADR-0045） |
 | `chapter_id` | `uuid` | 是 | — | `on delete set null` |
 | `knowledge_point_id` | `uuid` | 是 | — | `on delete set null` |
 | `confidence` | `numeric(4,3)` | 否 | `0` | 0..1，手工标注为 1 |
@@ -1040,7 +1047,7 @@
 
 ### #33 `GET /api/learn/textbooks/{id}`
 
-权限 `learn:read`。返回教材元数据 + 章节树（`chapters` 含 `parentId`、`path` 与 `knowledgePoints`）。错误：404。
+权限 `learn:read`。返回教材元数据 + 章节树（`chapters` 含 `parentId`、`path`、`pageFrom/pageTo`、`charCount`、`preview` 与 `knowledgePoints`）。错误：404。
 
 ### #34 `POST /api/learn/textbooks/import`
 
@@ -1065,19 +1072,24 @@
 
 ### #55 `POST /api/learn/textbook-jobs`
 
-权限 `learn:curate`（仅 admin）。`multipart/form-data` 单个 part `file`：`.docx` 或 `.pdf`，≤100MB。
+权限 `learn:curate`（仅 admin）。`multipart/form-data`：
+
+| part | 必填 | 内容 |
+|---|---|---|
+| `file` | 是 | 主文件：MinerU JSON（`pdf_info` / `pages` / `content_list` 三种形状）、`.docx` 或 `.pdf`，≤100MB |
+| `reference` | 否 | MinerU 导出的 `.md`，≤8MB；**只用于校对预览与标题序列比对，不参与建库**（ADR-0045） |
 
 **202 Accepted**，返回任务：
 
 ```json
-{ "id": "uuid", "fileName": "三年级数学.docx", "byteSize": 1048576,
-  "status": "PENDING", "progress": 0, "message": "",
+{ "id": "uuid", "fileName": "book.json", "byteSize": 1048576,
+  "status": "PENDING", "progress": 0, "message": "", "referenceName": "book.md",
   "createdAt": "2026-12-11T02:00:00Z", "updatedAt": "2026-12-11T02:00:00Z" }
 ```
 
 - **同步只做落盘**：文件按 64KB 流式写入 `learn-data/textbook-jobs/<jobId>/`，解析在后台虚拟线程执行；
   大文件不再占用 HTTP 线程（ADR-0041）。
-- 解析结束（成功或失败）立即删除原文件；草稿存 `draft_json`。
+- 解析结束（成功或失败）立即删除主文件；草稿存 `draft_json`；参考 Markdown 保留到任务删除。
 - 扫描页（没有文字层且含位图）在后台逐页调用视觉模型 OCR（ADR-0042），进度照常推进到 100；
   OCR 结果并入 `draft`，并在 `warnings` 里列出被识别的页码。
 - 服务重启把停滞超过 30 分钟的 `PENDING`/`PARSING` 置 `FAILED`。
@@ -1096,18 +1108,27 @@
   "status": "READY", "progress": 100, "message": "",
   "createdAt": "…", "updatedAt": "…",
   "draft": { "textbook": { "subject": "", "grade": "", "publisher": "", "edition": "", "title": "三年级数学" },
-             "chapters": [ { "title": "第一单元", "content": "…", "children": [], "knowledgePoints": [] } ],
-             "warnings": ["请补全学科与年级：错题定位按「学科 + 年级」精确匹配孩子的生效年级"] } }
+             "chapters": [ { "title": "第一单元", "content": "…", "children": [], "knowledgePoints": [], "pageFrom": 7, "pageTo": 29 } ],
+             "warnings": ["请补全学科与年级：错题定位按「学科 + 年级」精确匹配孩子的生效年级"],
+             "stats": { "chapters": 144, "knowledgePoints": 138, "charCount": 77891, "sourceChars": 86252,
+                        "droppedToc": 9, "droppedFront": 8, "droppedAuthors": 31, "demoted": 56, "demotedToBody": 10 } } }
 ```
 
 - 其它状态 `draft` 为 `null`；`FAILED` 时 `message` 是可直接展示的原因
   （页数超限 / OCR 未配置 / OCR 页数超限 / 正文过长 / 文件损坏或加密）。
 - `textbook.subject`/`grade` 留空是预期行为：解析无法可靠得知，需管理员填写。
-- 老式 `.doc` 不支持（提示另存为 .docx）。错误：401、403、404。
+- 老式 `.doc` 不支持（提示另存为 .docx）；`.md` 不能作主文件（提示放到 `reference`）。
+- `stats` 用于校对：正文覆盖率 = `charCount / sourceChars`，低于 90% 会追加 warning（ADR-0045 §4）。
+- 错误：401、403、404。
+
+### #57b `GET /api/learn/textbook-jobs/{id}/reference`
+
+权限 `learn:curate`。返回校对参考 Markdown 原文（`text/markdown;charset=UTF-8`）；
+未上传参考文件时 404。错误：401、403、404。
 
 ### #58 `DELETE /api/learn/textbook-jobs/{id}`
 
-权限 `learn:curate`。删除任务与草稿（原文件解析结束时已删）。错误：401、403、404。
+权限 `learn:curate`。删除任务、草稿与参考 Markdown（主文件解析结束时已删）。错误：401、403、404。
 
 ### #53 `GET /api/learn/textbooks/{id}/export`
 

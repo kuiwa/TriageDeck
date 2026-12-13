@@ -197,8 +197,15 @@ public class LearnSummaryService {
         if (chapters.isEmpty() && candidates.isEmpty()) {
             sb.append("教材中未覆盖这些错题；请先导入对应教材，或手工把标注关联到章节。\n");
         } else if (!chapters.isEmpty()) {
-            chapters.forEach((path, count) ->
-                    sb.append("- ").append(path).append("（").append(count).append(" 处）\n"));
+            Map<String, String> pages = pageLabels(candidates);
+            chapters.forEach((path, count) -> {
+                sb.append("- ").append(path).append("（").append(count).append(" 处）");
+                String label = pages.get(path);
+                if (label != null) {
+                    sb.append("，").append(label);
+                }
+                sb.append('\n');
+            });
         } else {
             LearnRetrievalCandidate top = candidates.get(0);
             sb.append("- 按相似度最接近：").append(top.chapterPath());
@@ -222,6 +229,27 @@ public class LearnSummaryService {
             sb.append("- 把同一类错误单独整理成错题本，隔天再测一次。\n");
         }
         return sb.toString();
+    }
+
+    /** 章节路径 → 「第 X–Y 页」；教材没有页码时不出现在文案里（ADR-0045 §5）。 */
+    private static Map<String, String> pageLabels(List<LearnRetrievalCandidate> candidates) {
+        Map<String, String> labels = new LinkedHashMap<>();
+        for (LearnRetrievalCandidate candidate : candidates) {
+            if (candidate.chapterPath() == null || candidate.pageFrom() == null
+                    || labels.containsKey(candidate.chapterPath())) {
+                continue;
+            }
+            StringBuilder sb = new StringBuilder("第 ").append(candidate.pageFrom());
+            if (candidate.pageTo() != null && !candidate.pageTo().equals(candidate.pageFrom())) {
+                sb.append('–').append(candidate.pageTo());
+            }
+            String label = sb.append(" 页").toString();
+            labels.put(candidate.chapterPath(), label);
+            if (candidate.knowledgePointName() != null && !candidate.knowledgePointName().isBlank()) {
+                labels.putIfAbsent(candidate.chapterPath() + " / " + candidate.knowledgePointName(), label);
+            }
+        }
+        return labels;
     }
 
     private static String stripCodeFence(String value) {

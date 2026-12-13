@@ -16,6 +16,7 @@ import {
   type Textbook,
   type TextbookDraft,
   type TextbookJob,
+  type TextbookDraftStats,
 } from "./api";
 import { AnnotationCanvas } from "./components/AnnotationCanvas";
 import { MarkdownView } from "./components/MarkdownView";
@@ -798,10 +799,13 @@ function TextbookPanel(props: {
   const [detail, setDetail] = useState<Awaited<ReturnType<typeof learnApi.textbook>> | null>(null);
   const [draftText, setDraftText] = useState("");
   const [warnings, setWarnings] = useState<string[]>([]);
+  const [stats, setStats] = useState<TextbookDraftStats | null>(null);
   const [busy, setBusy] = useState(false);
   const [job, setJob] = useState<TextbookJob | null>(null);
   const [jobs, setJobs] = useState<TextbookJob[]>([]);
   const [pendingFile, setPendingFile] = useState<File | null>(null);
+  const [referenceFile, setReferenceFile] = useState<File | null>(null);
+  const [referenceText, setReferenceText] = useState("");
 
   const reload = () =>
     learnApi.textbooks().then(setTextbooks).catch(e => props.onError(String(e)));
@@ -832,6 +836,13 @@ function TextbookPanel(props: {
               JSON.stringify({ textbook: next.draft.textbook, chapters: next.draft.chapters }, null, 2),
             );
             setWarnings(next.draft.warnings ?? []);
+            setStats(next.draft.stats ?? null);
+            if (next.referenceName) {
+              void learnApi
+                .textbookJobReference(next.id)
+                .then(setReferenceText)
+                .catch(() => undefined);
+            }
           }
         })
         .catch(e => {
@@ -845,8 +856,12 @@ function TextbookPanel(props: {
   const fail = (e: unknown) => props.onError(e instanceof Error ? e.message : String(e));
 
   const startParse = async (file: File) => {
-    if (!/\.(docx|pdf)$/i.test(file.name)) {
-      props.onError("只支持 .docx / .pdf 解析；其它格式请改用 JSON 导入");
+    if (!/\.(json|docx|pdf)$/i.test(file.name)) {
+      props.onError("主文件只支持 .json / .docx / .pdf；Markdown 请放在「校对参考」里");
+      return;
+    }
+    if (referenceFile && !referenceFile.name.toLowerCase().endsWith(".md")) {
+      props.onError("校对参考只支持 .md");
       return;
     }
     if (file.size > MAX_DOCUMENT_MB * 1024 * 1024) {
@@ -856,7 +871,9 @@ function TextbookPanel(props: {
     try {
       setWarnings([]);
       setDraftText("");
-      const created = await learnApi.createTextbookJob(file);
+      setStats(null);
+      setReferenceText("");
+      const created = await learnApi.createTextbookJob(file, referenceFile);
       setPendingFile(file);
       setJob(created);
       await reloadJobs();
@@ -865,15 +882,10 @@ function TextbookPanel(props: {
     }
   };
 
+  // 所有主文件都走后台解析：JSON 由服务端按 MinerU 结构识别，得到带 stats 的草稿。
+  // 手工编辑仍用下方草稿文本框（导出 → 修改 → 导入）。
   const pickFile = async (file: File | undefined) => {
     if (!file) return;
-    if (file.name.toLowerCase().endsWith(".json")) {
-      setJob(null);
-      setPendingFile(null);
-      setWarnings([]);
-      setDraftText(await file.text());
-      return;
-    }
     await startParse(file);
   };
 
@@ -900,6 +912,7 @@ function TextbookPanel(props: {
       setDetail(saved);
       setDraftText("");
       setWarnings([]);
+      setStats(null);
       await reload();
     } catch (e) {
       fail(e);
@@ -964,18 +977,28 @@ function TextbookPanel(props: {
         <section className="learn-card">
           <h2>导入 / 更新教材</h2>
           <p className="learn-hint">
-            选择 .docx / .pdf（≤{MAX_DOCUMENT_MB}MB）会先建解析任务，进度可在下方查看；解析完成后再确认导入。
-            扫描版 PDF（没有文字层）会用视觉模型逐页识别，约数秒一页，页数多时需要等几分钟。
-            也可以直接选 .json。学科与年级必须与孩子在「我的档案」里的年级写法完全一致，否则错题定位匹配不到。
+            主文件用 MinerU 导出的 JSON（或 .docx / .pdf，≤{MAX_DOCUMENT_MB}MB）：会先建解析任务，
+            进度可在下方查看，解析完成后再确认导入。扫描版 PDF（没有文字层）会用视觉模型逐页识别，
+            约数秒一页。可选上传 MinerU 导出的 .md 作为「校对参考」，只用于对照预览，不参与入库。
+            学科与年级必须与孩子在「我的档案」里的年级写法完全一致，否则错题定位匹配不到。
           </p>
           <div className="learn-form">
             <label>
-              选择文件
+              主文件（JSON / docx / pdf）
               <input
                 type="file"
                 accept=".json,.docx,.pdf"
                 disabled={busy || parsing}
                 onChange={e => void pickFile(e.target.files?.[0])}
+              />
+            </label>
+            <label>
+              校对参考（可选 .md）
+              <input
+                type="file"
+                accept=".md"
+                disabled={busy || parsing}
+                onChange={e => setReferenceFile(e.target.files?.[0] ?? null)}
               />
             </label>
           </div>
@@ -984,7 +1007,10 @@ function TextbookPanel(props: {
             <div className="learn-job">
               <div className="learn-job-head">
                 <strong>{job.fileName}</strong>
-                <small>{formatBytes(job.byteSize)}</small>
+                <small>
+                  {formatBytes(job.byteSize)}
+                  {job.referenceName ? ` · 参考 ${job.referenceName}` : ""}
+                </small>
               </div>
               <div className="learn-job-state">
                 {JOB_STATUS_LABEL[job.status] ?? job.status}
@@ -1032,6 +1058,25 @@ function TextbookPanel(props: {
               ))}
             </ul>
           )}
+          {stats && (
+            <ul className="learn-warn-list">
+              <li>
+                识别结果：{stats.chapters} 章 / {stats.knowledgePoints} 个知识点 / 正文 {stats.charCount} 字
+                （原始 {stats.sourceChars} 字）
+              </li>
+              <li>
+                已跳过：目录 {stats.droppedToc} 块 · 前置页 {stats.droppedFront} 块 · 作者行{" "}
+                {stats.droppedAuthors} 行 · 并入正文的伪标题 {stats.demotedToBody} 个 · 无法判定层级{" "}
+                {stats.demoted} 个
+              </li>
+            </ul>
+          )}
+          {referenceText && (
+            <details className="learn-reference">
+              <summary>校对参考 Markdown</summary>
+              <MarkdownView text={referenceText.slice(0, 20000)} />
+            </details>
+          )}
           <textarea
             className="learn-json"
             value={draftText}
@@ -1072,7 +1117,15 @@ function TextbookPanel(props: {
           <ul className="learn-chapters">
             {detail.chapters.map(chapter => (
               <li key={chapter.id} className={chapter.parentId ? "child" : ""}>
-                <span>{chapter.path}</span>
+                <span>
+                  {chapter.path}
+                  {chapter.pageFrom ? `（第 ${chapter.pageFrom}${chapter.pageTo && chapter.pageTo !== chapter.pageFrom ? `–${chapter.pageTo}` : ""} 页）` : ""}
+                </span>
+                {chapter.charCount > 0 && (
+                  <small>
+                    {chapter.charCount} 字{chapter.preview ? ` · ${chapter.preview}` : ""}
+                  </small>
+                )}
                 {chapter.knowledgePoints.length > 0 && (
                   <small>知识点：{chapter.knowledgePoints.map(p => p.name).join("、")}</small>
                 )}

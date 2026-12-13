@@ -39,7 +39,7 @@ TriageDeck：一个告警分诊台 + 统一审计的控制台。单进程 Spring
 
 ### 2.1 不许做的事
 
-1. **不许新增依赖**。需要的库已在 §4 列全；确实缺，先提出，等人工确认。
+1. **不许直接新增依赖**。需要的部分库已在 §4 列全；如果确实需要添加的话，要先通过我的批准后可以添加，并且更新在这个文档里。
 2. **不许改 DDL 字段名/类型**。表结构以 `02b-contract.md §2` 为准（`02-design.md §2` 只描述不变量）；改字段必须先改契约、再补 ADR。
 3. **不许跨模块 import**。`alert` 不能 import `audit`，`audit` 不能 import `alert`，谁都不能 import 别人的 Repository。
 4. **不许在 Controller 里写业务逻辑**，不许在 Controller 里开事务。
@@ -125,6 +125,7 @@ platform → 无业务依赖（注解、事件总线、Kafka、错误、ID、时
 | AI | `org.springframework.ai:spring-ai-starter-model-openai`（1.0.x 系列） |
 | 测试 | `spring-boot-starter-test`, `org.archunit:archunit-junit5`, `org.testcontainers:postgresql`/`kafka`, `com.github.dasniko:testcontainers-keycloak` |
 | 教材文档解析 | `org.apache.poi:poi-ooxml`（.docx）、`org.apache.pdfbox:pdfbox`（.pdf）；ADR-0039，仅 admin 教材导入使用 |
+| Markdown 参考解析 | `org.commonmark:commonmark`（0.24.0，BSD-2，无运行期传递依赖）；ADR-0045，仅用于教材校对参考的标题抽取 |
 
 > 版本号**以 `libs.versions.toml` 为准**。清单里没写的库视为未授权；如需引入，先停下来说明理由。
 > 前端**当前使用**：`react` `react-dom` `vite` `typescript` `@tanstack/react-query` `oidc-client-ts` `openapi-typescript`。

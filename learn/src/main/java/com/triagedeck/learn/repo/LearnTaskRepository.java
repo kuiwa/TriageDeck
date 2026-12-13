@@ -216,15 +216,15 @@ public class LearnTaskRepository {
     }
 
     public void insertAnnotation(UUID id, UUID taskId, UUID imageId, double x, double y,
-                                 double w, double h, String label, String errorType,
+                                 double w, double h, String label, String errorType, String stem,
                                  UUID chapterId, UUID knowledgePointId, double confidence,
                                  String source, Instant now) {
         jdbc.update(
                 "insert into learn_annotation "
-                        + "(id, task_id, image_id, x, y, w, h, label, error_type, chapter_id, "
+                        + "(id, task_id, image_id, x, y, w, h, label, error_type, stem, chapter_id, "
                         + " knowledge_point_id, confidence, source, created_at, updated_at) "
-                        + "values (:id, :taskId, :imageId, :x, :y, :w, :h, :label, :errorType, :chapterId, "
-                        + " :knowledgePointId, :confidence, :source, :now, :now)",
+                        + "values (:id, :taskId, :imageId, :x, :y, :w, :h, :label, :errorType, :stem, "
+                        + " :chapterId, :knowledgePointId, :confidence, :source, :now, :now)",
                 new MapSqlParameterSource()
                         .addValue("id", id)
                         .addValue("taskId", taskId)
@@ -235,6 +235,7 @@ public class LearnTaskRepository {
                         .addValue("h", BigDecimal.valueOf(h))
                         .addValue("label", label)
                         .addValue("errorType", errorType == null ? "" : errorType)
+                        .addValue("stem", stem == null ? "" : stem)
                         .addValue("chapterId", chapterId)
                         .addValue("knowledgePointId", knowledgePointId)
                         .addValue("confidence", BigDecimal.valueOf(confidence))
@@ -243,11 +244,11 @@ public class LearnTaskRepository {
     }
 
     public boolean updateAnnotation(UUID taskId, UUID annotationId, double x, double y,
-                                    double w, double h, String label, String errorType,
+                                    double w, double h, String label, String errorType, String stem,
                                     UUID chapterId, UUID knowledgePointId, Instant now) {
         return jdbc.update(
                 "update learn_annotation set x = :x, y = :y, w = :w, h = :h, label = :label, "
-                        + "error_type = :errorType, chapter_id = :chapterId, "
+                        + "error_type = :errorType, stem = :stem, chapter_id = :chapterId, "
                         + "knowledge_point_id = :knowledgePointId, source = 'MANUAL', updated_at = :now "
                         + "where task_id = :taskId and id = :id",
                 new MapSqlParameterSource()
@@ -259,6 +260,7 @@ public class LearnTaskRepository {
                         .addValue("h", BigDecimal.valueOf(h))
                         .addValue("label", label)
                         .addValue("errorType", errorType == null ? "" : errorType)
+                        .addValue("stem", stem == null ? "" : stem)
                         .addValue("chapterId", chapterId)
                         .addValue("knowledgePointId", knowledgePointId)
                         .addValue("now", Timestamp.from(now))) > 0;
@@ -272,7 +274,7 @@ public class LearnTaskRepository {
 
     public List<LearnAnnotationView> findAnnotations(UUID taskId) {
         return jdbc.query(
-                "select a.id, a.image_id, a.x, a.y, a.w, a.h, a.label, a.error_type, "
+                "select a.id, a.image_id, a.x, a.y, a.w, a.h, a.label, a.error_type, a.stem, "
                         + "  a.chapter_id, c.path as chapter_path, a.knowledge_point_id, k.name as kp_name, "
                         + "  a.confidence, a.source "
                         + "from learn_annotation a "
@@ -319,6 +321,7 @@ public class LearnTaskRepository {
                 rs.getBigDecimal("h").doubleValue(),
                 rs.getString("label"),
                 rs.getString("error_type"),
+                rs.getString("stem"),
                 rs.getObject("chapter_id", UUID.class),
                 rs.getString("chapter_path"),
                 rs.getObject("knowledge_point_id", UUID.class),

@@ -24,8 +24,15 @@ public final class TextbookTreeBuilder {
     private TextbookTreeBuilder() {
     }
 
-    /** 解析器产出的标题块：{@code level} 1..6 为标题，0 为正文。 */
-    public record Block(int level, String title, String text) {
+    /**
+     * 解析器产出的标题块：{@code level} 1..6 为标题，0 为正文。
+     * {@code page} 为来源页码（1 起），0 表示未知（docx/pdf 无页码）。
+     */
+    public record Block(int level, String title, String text, int page) {
+
+        public Block(int level, String title, String text) {
+            this(level, title, text, 0);
+        }
     }
 
     private static final class Node {
@@ -33,18 +40,48 @@ public final class TextbookTreeBuilder {
         final String title;
         final StringBuilder text = new StringBuilder();
         final List<Node> children = new ArrayList<>();
+        int pageMin = Integer.MAX_VALUE;
+        int pageMax = Integer.MIN_VALUE;
 
         Node(int level, String title) {
             this.level = level;
             this.title = title;
         }
+
+        void include(int page) {
+            if (page <= 0) {
+                return;
+            }
+            pageMin = Math.min(pageMin, page);
+            pageMax = Math.max(pageMax, page);
+        }
+
+        void mergePages(Node child) {
+            if (child.pageMin != Integer.MAX_VALUE) {
+                include(child.pageMin);
+                include(child.pageMax);
+            }
+        }
+
+        Integer pageFrom() {
+            return pageMin == Integer.MAX_VALUE ? null : pageMin;
+        }
+
+        Integer pageTo() {
+            return pageMax == Integer.MIN_VALUE ? null : pageMax;
+        }
     }
+
+    /** 首个标题之前的正文挂成「前言」章节，避免静默丢弃（ADR-0045 §0）。 */
+    public static final String PREFACE_TITLE = "前言";
 
     /** 按层级堆栈组装章节树；没有标题时返回单个「全文」章节。 */
     public static List<LearnTextbookImportRequest.Chapter> build(List<Block> blocks) {
         List<Node> roots = new ArrayList<>();
         List<Node> stack = new ArrayList<>();
         StringBuilder loose = new StringBuilder();
+        int loosePageFrom = Integer.MAX_VALUE;
+        int loosePageTo = Integer.MIN_VALUE;
 
         for (Block block : blocks) {
             if (block.level() <= 0 || block.title() == null || block.title().isBlank()) {
@@ -57,16 +94,22 @@ public final class TextbookTreeBuilder {
                         loose.append('\n');
                     }
                     loose.append(text);
+                    if (block.page() > 0) {
+                        loosePageFrom = Math.min(loosePageFrom, block.page());
+                        loosePageTo = Math.max(loosePageTo, block.page());
+                    }
                 } else {
                     Node current = stack.get(stack.size() - 1);
                     if (!current.text.isEmpty()) {
                         current.text.append('\n');
                     }
                     current.text.append(text);
+                    current.include(block.page());
                 }
                 continue;
             }
             Node node = new Node(block.level(), block.title().strip());
+            node.include(block.page());
             while (!stack.isEmpty() && stack.get(stack.size() - 1).level >= node.level) {
                 stack.remove(stack.size() - 1);
             }
@@ -85,7 +128,13 @@ public final class TextbookTreeBuilder {
             return List.of(new LearnTextbookImportRequest.Chapter(
                     "全文", "", "", loose.toString(), List.of(), List.of()));
         }
-        List<LearnTextbookImportRequest.Chapter> chapters = new ArrayList<>(roots.size());
+        List<LearnTextbookImportRequest.Chapter> chapters = new ArrayList<>(roots.size() + 1);
+        if (!loose.isEmpty()) {
+            chapters.add(new LearnTextbookImportRequest.Chapter(
+                    PREFACE_TITLE, "", "", loose.toString(), List.of(), List.of(),
+                    loosePageFrom == Integer.MAX_VALUE ? null : loosePageFrom,
+                    loosePageTo == Integer.MIN_VALUE ? null : loosePageTo));
+        }
         for (Node root : roots) {
             chapters.add(toChapter(root));
         }
@@ -101,10 +150,12 @@ public final class TextbookTreeBuilder {
         }
         for (Node child : node.children) {
             children.add(toChapter(child));
+            node.mergePages(child);
         }
         String content = pieces.isEmpty() ? "" : pieces.get(0);
         return new LearnTextbookImportRequest.Chapter(
-                node.title, "", "", content, children, List.of());
+                node.title, "", "", content, children, List.of(),
+                node.pageFrom(), node.pageTo());
     }
 
     /**
@@ -144,12 +195,15 @@ public final class TextbookTreeBuilder {
             result.add(new LearnTextbookImportRequest.Chapter(
                     chapter.title(), "", "",
                     pieces.isEmpty() ? "" : pieces.get(0),
-                    children, points));
+                    children, points, chapter.pageFrom(), chapter.pageTo()));
         }
         return result;
     }
 
-    /** 按段落边界切分，单片不超过 {@code max} 字。 */
+    /**
+     * 优先在段落边界（空行）切分，其次换行，最后硬切；单片不超过 {@code max} 字。
+     * 段落边界对中文召回更友好：切点落在段尾，不会把一句话劈成两半（ADR-0045 §6）。
+     */
     public static List<String> split(String text, int max) {
         List<String> pieces = new ArrayList<>();
         String remaining = text == null ? "" : text.strip();
@@ -157,7 +211,10 @@ public final class TextbookTreeBuilder {
             return pieces;
         }
         while (remaining.length() > max) {
-            int cut = remaining.lastIndexOf('\n', max);
+            int cut = remaining.lastIndexOf("\n\n", max);
+            if (cut <= 0) {
+                cut = remaining.lastIndexOf('\n', max);
+            }
             if (cut <= 0) {
                 cut = max;
             }

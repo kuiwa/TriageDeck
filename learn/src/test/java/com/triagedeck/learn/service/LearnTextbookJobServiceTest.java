@@ -57,7 +57,7 @@ class LearnTextbookJobServiceTest {
     private LearnTextbookJobService service(LearnProperties properties, StubModelGateway modelGateway) {
         return new LearnTextbookJobService(repository, uploadStore,
                 new LearnTextbookParseService(properties,
-                        new VisionOcrClient(modelGateway, new ObjectMapper())),
+                        new VisionOcrClient(modelGateway, new ObjectMapper()), new ObjectMapper()),
                 properties, new ObjectMapper());
     }
 
@@ -66,7 +66,7 @@ class LearnTextbookJobServiceTest {
         MockMultipartFile file = new MockMultipartFile("file", "三年级数学.docx",
                 "application/vnd.openxmlformats-officedocument.wordprocessingml.document", docx());
 
-        LearnTextbookJobView created = service.create(ADMIN, file);
+        LearnTextbookJobView created = service.create(ADMIN, file, null);
         LearnTextbookJobDetail finished = awaitStatus(created.id(), "READY");
 
         assertThat(finished.progress()).isEqualTo(100);
@@ -85,7 +85,7 @@ class LearnTextbookJobServiceTest {
         MockMultipartFile file = new MockMultipartFile("file", "扫描版.pdf", "application/pdf",
                 PdfFixtures.imagePdf());
 
-        LearnTextbookJobView created = service.create(ADMIN, file);
+        LearnTextbookJobView created = service.create(ADMIN, file, null);
         LearnTextbookJobDetail finished = awaitStatus(created.id(), "READY");
 
         assertThat(finished.draft()).isNotNull();
@@ -102,7 +102,7 @@ class LearnTextbookJobServiceTest {
         MockMultipartFile file = new MockMultipartFile("file", "扫描版.pdf", "application/pdf",
                 PdfFixtures.imagePdf());
 
-        LearnTextbookJobView created = service.create(ADMIN, file);
+        LearnTextbookJobView created = service.create(ADMIN, file, null);
         LearnTextbookJobDetail finished = awaitStatus(created.id(), "FAILED");
 
         assertThat(finished.message()).contains("扫描图片").contains("AI_VISION_MODEL");
@@ -114,7 +114,7 @@ class LearnTextbookJobServiceTest {
         MockMultipartFile file = new MockMultipartFile("file", "broken.pdf", "application/pdf",
                 "not a pdf".getBytes());
 
-        LearnTextbookJobView created = service.create(ADMIN, file);
+        LearnTextbookJobView created = service.create(ADMIN, file, null);
         LearnTextbookJobDetail finished = awaitStatus(created.id(), "FAILED");
 
         assertThat(finished.progress()).isZero();
@@ -127,7 +127,7 @@ class LearnTextbookJobServiceTest {
         MockMultipartFile file = new MockMultipartFile("file", "notes.txt", "text/plain",
                 "hello".getBytes());
 
-        assertThatThrownBy(() -> service.create(ADMIN, file))
+        assertThatThrownBy(() -> service.create(ADMIN, file, null))
                 .isInstanceOf(ResponseStatusException.class);
         assertThat(repository.rows).isEmpty();
         assertThat(jobFiles()).isEmpty();
@@ -137,7 +137,7 @@ class LearnTextbookJobServiceTest {
     void should_hide_job_from_other_users() throws Exception {
         MockMultipartFile file = new MockMultipartFile("file", "三年级数学.docx",
                 "application/vnd.openxmlformats-officedocument.wordprocessingml.document", docx());
-        UUID jobId = service.create(ADMIN, file).id();
+        UUID jobId = service.create(ADMIN, file, null).id();
         CurrentActor other = new CurrentActor("admin", "subject-other", List.of("admin"));
 
         assertThatThrownBy(() -> service.detail(other, jobId))
@@ -148,7 +148,7 @@ class LearnTextbookJobServiceTest {
     void should_delete_job_and_draft() throws Exception {
         MockMultipartFile file = new MockMultipartFile("file", "三年级数学.docx",
                 "application/vnd.openxmlformats-officedocument.wordprocessingml.document", docx());
-        UUID jobId = service.create(ADMIN, file).id();
+        UUID jobId = service.create(ADMIN, file, null).id();
         awaitStatus(jobId, "READY");
 
         service.delete(ADMIN, jobId);
@@ -211,9 +211,10 @@ class LearnTextbookJobServiceTest {
 
         @Override
         public void insert(UUID id, String ownerSubject, String fileName, String contentType,
-                           long byteSize, String storagePath, Instant now) {
+                           long byteSize, String storagePath, String referenceName,
+                           String referencePath, Instant now) {
             rows.put(id, new JobRow(id, ownerSubject, fileName, contentType, byteSize, storagePath,
-                    "PENDING", 0, "", null, "[]", now, now));
+                    "PENDING", 0, "", null, "[]", referenceName, referencePath, now, now));
         }
 
         @Override
@@ -221,7 +222,8 @@ class LearnTextbookJobServiceTest {
             JobRow row = rows.get(id);
             rows.put(id, new JobRow(row.id(), row.ownerSubject(), row.fileName(), row.contentType(),
                     row.byteSize(), row.storagePath(), status, progress, message, row.draftJson(),
-                    row.warningsJson(), row.createdAt(), now));
+                    row.warningsJson(), row.referenceName(), row.referencePath(),
+                    row.createdAt(), now));
         }
 
         @Override
@@ -229,7 +231,7 @@ class LearnTextbookJobServiceTest {
             JobRow row = rows.get(id);
             rows.put(id, new JobRow(row.id(), row.ownerSubject(), row.fileName(), row.contentType(),
                     row.byteSize(), row.storagePath(), "READY", 100, "", draftJson, warningsJson,
-                    row.createdAt(), now));
+                    row.referenceName(), row.referencePath(), row.createdAt(), now));
         }
 
         @Override
