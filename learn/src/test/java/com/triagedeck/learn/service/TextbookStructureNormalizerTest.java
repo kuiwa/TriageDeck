@@ -50,19 +50,69 @@ class TextbookStructureNormalizerTest {
     }
 
     @Test
-    void should_drop_author_lines_between_lessons() {
+    void should_drop_author_line_between_lesson_and_column() {
         var result = normalize(
                 new TextbookTreeBuilder.Block(2, "第一单元", ""),
                 new TextbookTreeBuilder.Block(2, "1 春", ""),
                 new TextbookTreeBuilder.Block(1, "朱自清", ""),
-                new TextbookTreeBuilder.Block(2, "2 济南的冬天", ""),
-                new TextbookTreeBuilder.Block(1, "老舍", ""),
+                new TextbookTreeBuilder.Block(2, "预 习", ""),
                 new TextbookTreeBuilder.Block(2, "第二单元", ""),
                 new TextbookTreeBuilder.Block(2, "5 秋天的怀念", ""));
 
         assertThat(result.blocks()).extracting(TextbookTreeBuilder.Block::title)
-                .containsExactly("第一单元", "1 春", "2 济南的冬天", "第二单元", "5 秋天的怀念");
-        assertThat(result.report().droppedAuthors()).isEqualTo(2);
+                .containsExactly("第一单元", "1 春", "预习", "第二单元", "5 秋天的怀念");
+        assertThat(result.report().droppedAuthors()).isEqualTo(1);
+    }
+
+    @Test
+    void should_keep_two_character_poem_titles_after_verse_lesson() {
+        // 回归：观沧海 / 咏雪 都是 2–5 个汉字，旧的「汉字即作者」规则会把它们删掉
+        var result = normalize(
+                new TextbookTreeBuilder.Block(2, "第一单元", ""),
+                new TextbookTreeBuilder.Block(2, "4 古代诗歌四首", ""),
+                new TextbookTreeBuilder.Block(2, "预 习", ""),
+                new TextbookTreeBuilder.Block(2, "观沧海", ""),
+                new TextbookTreeBuilder.Block(2, "次北固山下", ""),
+                new TextbookTreeBuilder.Block(2, "闻王昌龄左迁龙标遥有此寄", ""),
+                new TextbookTreeBuilder.Block(2, "思考·探究·积累", ""),
+                new TextbookTreeBuilder.Block(2, "第二单元", ""),
+                new TextbookTreeBuilder.Block(2, "8《世说新语》二则", ""),
+                new TextbookTreeBuilder.Block(2, "咏 雪", ""),
+                new TextbookTreeBuilder.Block(2, "陈太丘与友期行", ""));
+
+        assertThat(result.blocks()).filteredOn(block -> block.level() == 3)
+                .extracting(TextbookTreeBuilder.Block::title)
+                .contains("观沧海", "次北固山下", "闻王昌龄左迁龙标遥有此寄", "咏雪", "陈太丘与友期行");
+        assertThat(result.report().droppedAuthors()).isZero();
+    }
+
+    @Test
+    void should_join_em_spaces_inside_titles() {
+        var result = normalize(
+                new TextbookTreeBuilder.Block(2, "第一单元", ""),
+                new TextbookTreeBuilder.Block(2, "1 春", ""),
+                new TextbookTreeBuilder.Block(2, "咏\u2003 雪", ""),
+                new TextbookTreeBuilder.Block(2, "第二单元", ""),
+                new TextbookTreeBuilder.Block(2, "2 济南的冬天", ""));
+
+        assertThat(result.blocks()).extracting(TextbookTreeBuilder.Block::title)
+                .contains("咏雪");
+        assertThat(result.blocks()).extracting(TextbookTreeBuilder.Block::title)
+                .noneMatch(title -> title != null && title.contains("\u2003"));
+    }
+
+    @Test
+    void should_promote_appendix_to_root() {
+        var result = normalize(
+                new TextbookTreeBuilder.Block(2, "第五单元", ""),
+                new TextbookTreeBuilder.Block(2, "17 猫", ""),
+                new TextbookTreeBuilder.Block(2, "第六单元", ""),
+                new TextbookTreeBuilder.Block(2, "24 寓言四则", ""),
+                new TextbookTreeBuilder.Block(2, "后 记", ""));
+
+        assertThat(result.blocks()).filteredOn(block -> block.level() == 1)
+                .extracting(TextbookTreeBuilder.Block::title)
+                .containsExactly("第五单元", "第六单元", "后记");
     }
 
     @Test

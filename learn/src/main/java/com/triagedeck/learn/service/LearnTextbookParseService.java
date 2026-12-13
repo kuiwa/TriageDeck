@@ -94,15 +94,22 @@ public class LearnTextbookParseService {
             throw new UnsupportedDocumentException(
                     "只支持 .json / .docx / .pdf（Markdown 走「校对参考」）；其它格式请改用 JSON 导入");
         }
-        return normalize(raw);
+        List<String> rawTitles = raw.blocks().stream()
+                .filter(block -> block.level() > 0 && block.title() != null)
+                .map(TextbookTreeBuilder.Block::title)
+                .toList();
+        return normalize(raw, rawTitles);
     }
 
-    /** 统一语义分层：所有格式都在这里改写成 单元 / 课文 / 栏目（ADR-0045 §2）。 */
-    private static LearnParsedDocument normalize(LearnParsedDocument raw) {
+    /**
+     * 统一语义分层：中文走单元 / 课文 / 栏目，英语走 UNIT / 附录（ADR-0045 §2、ADR-0046）。
+     * {@code rawTitles} 保留归一化前的标题序列，供校对参考比对。
+     */
+    private static LearnParsedDocument normalize(LearnParsedDocument raw, List<String> rawTitles) {
         TextbookStructureNormalizer.Result result = TextbookStructureNormalizer.normalize(raw.blocks());
         List<String> warnings = new ArrayList<>(raw.warnings());
         warnings.addAll(result.report().warnings());
-        return new LearnParsedDocument(raw.title(), result.blocks(), warnings, result.report());
+        return new LearnParsedDocument(raw.title(), result.blocks(), warnings, result.report(), rawTitles);
     }
 
     private LearnParsedDocument parsePdf(Path file, String title, IntConsumer progress) throws IOException {

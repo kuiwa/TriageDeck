@@ -228,7 +228,7 @@ public class LearnTextbookJobService {
             if (draft.chapters().isEmpty()) {
                 throw new EmptyDocumentException();
             }
-            draft = withReferenceWarnings(job, draft);
+            draft = withReferenceWarnings(job, draft, parsed.rawTitles());
             repository.updateReady(jobId, objectMapper.writeValueAsString(draft),
                     objectMapper.writeValueAsString(draft.warnings()), Instant.now());
             log.info("action=learn_textbook_job_ready jobId={} chapters={} chars={}", jobId,
@@ -245,11 +245,13 @@ public class LearnTextbookJobService {
     }
 
     /**
-     * 参考 Markdown 只做两件事：给前端预览、比对标题序列。不一致时提示管理员核对，
-     * 但绝不拿它去修正 JSON 结果（ADR-0045 §1）。
+     * 参考 Markdown 只做两件事：给前端预览、与归一化前的 JSON 标题做集合比对
+     * （验证两份文件同源）。不一致时提示管理员核对，但绝不拿它去修正 JSON 结果
+     * （ADR-0045 §1、ADR-0046 §2.4）。
      */
     private LearnTextbookDraft withReferenceWarnings(LearnTextbookJobRepository.JobRow job,
-                                                     LearnTextbookDraft draft) {
+                                                     LearnTextbookDraft draft,
+                                                     List<String> rawTitles) {
         if (job.referencePath() == null || job.referencePath().isBlank()) {
             return draft;
         }
@@ -258,23 +260,11 @@ public class LearnTextbookJobService {
             String markdown = Files.readString(uploadStore.resolveJobReference(job.referencePath()),
                     StandardCharsets.UTF_8);
             warnings.addAll(MarkdownReferenceExtractor.compare(
-                    titlesOf(draft.chapters()), MarkdownReferenceExtractor.headings(markdown)));
+                    rawTitles, MarkdownReferenceExtractor.headings(markdown)));
         } catch (IOException | RuntimeException e) {
             warnings.add("读取校对参考失败（" + e.getClass().getSimpleName() + "），已忽略参考文件");
         }
         return new LearnTextbookDraft(draft.textbook(), draft.chapters(), warnings, draft.stats());
-    }
-
-    /** 草稿里的标题序列（含续章与子章），用于与参考 Markdown 比对。 */
-    private static List<String> titlesOf(List<LearnTextbookImportRequest.Chapter> chapters) {
-        List<String> titles = new ArrayList<>();
-        for (LearnTextbookImportRequest.Chapter chapter : chapters) {
-            titles.add(chapter.title());
-            if (chapter.children() != null) {
-                titles.addAll(titlesOf(chapter.children()));
-            }
-        }
-        return titles;
     }
 
     private static String failureMessage(Exception e) {

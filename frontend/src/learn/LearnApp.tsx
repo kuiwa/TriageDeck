@@ -769,7 +769,11 @@ function parseDraft(text: string): { textbook: TextbookDraft["textbook"]; chapte
 }
 
 function downloadJson(fileName: string, data: unknown) {
-  const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+  downloadText(fileName, JSON.stringify(data, null, 2), "application/json");
+}
+
+function downloadText(fileName: string, text: string, type = "text/markdown;charset=utf-8") {
+  const blob = new Blob([text], { type });
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
@@ -893,6 +897,28 @@ function TextbookPanel(props: {
     if (pendingFile) void startParse(pendingFile);
   };
 
+  // 历史任务回看：READY 的草稿直接填回编辑器，不重新解析、不改数据
+  const openJob = async (item: TextbookJob) => {
+    try {
+      const detail = await learnApi.textbookJob(item.id);
+      setJob(detail);
+      setPendingFile(null);
+      setDraftText(
+        detail.draft
+          ? JSON.stringify({ textbook: detail.draft.textbook, chapters: detail.draft.chapters }, null, 2)
+          : "",
+      );
+      setWarnings(detail.draft?.warnings ?? []);
+      setStats(detail.draft?.stats ?? null);
+      setReferenceText("");
+      if (detail.referenceName) {
+        void learnApi.textbookJobReference(detail.id).then(setReferenceText).catch(() => undefined);
+      }
+    } catch (e) {
+      fail(e);
+    }
+  };
+
   const removeJob = async (item: TextbookJob) => {
     if (!window.confirm(`删除任务「${item.fileName}」？已导入的教材不受影响。`)) return;
     try {
@@ -978,8 +1004,9 @@ function TextbookPanel(props: {
           <h2>导入 / 更新教材</h2>
           <p className="learn-hint">
             主文件用 MinerU 导出的 JSON（或 .docx / .pdf，≤{MAX_DOCUMENT_MB}MB）：会先建解析任务，
-            进度可在下方查看，解析完成后再确认导入。扫描版 PDF（没有文字层）会用视觉模型逐页识别，
-            约数秒一页。可选上传 MinerU 导出的 .md 作为「校对参考」，只用于对照预览，不参与入库。
+            进度可在下方查看，解析完成后再确认导入。JSON / docx / pdf 都是确定性规则解析，不调用大模型，
+            所以几秒内完成；只有扫描版 PDF（没有文字层）会用视觉模型逐页 OCR，约数秒一页。
+            可选上传 MinerU 导出的 .md 作为「校对参考」：只用于预览与标题集合比对，不参与入库。
             学科与年级必须与孩子在「我的档案」里的年级写法完全一致，否则错题定位匹配不到。
           </p>
           <div className="learn-form">
@@ -1016,6 +1043,11 @@ function TextbookPanel(props: {
                 {JOB_STATUS_LABEL[job.status] ?? job.status}
                 {parsing && ` ${job.progress}%`}
               </div>
+              {job.status === "READY" && !job.referenceName && (
+                <p className="learn-hint">
+                  本次未上传校对参考（.md）；如需核对 JSON 与 MD 是否同源，请重传主文件并同时选择 .md。
+                </p>
+              )}
               {parsing && (
                 <div className="learn-progress">
                   <div style={{ width: `${job.progress}%` }} />
@@ -1043,6 +1075,11 @@ function TextbookPanel(props: {
                     {JOB_STATUS_LABEL[item.status] ?? item.status}
                     {item.status === "FAILED" && item.message ? `（${item.message}）` : ""}
                   </span>
+                  {item.status === "READY" && (
+                    <button className="learn-link" onClick={() => void openJob(item)}>
+                      查看草稿
+                    </button>
+                  )}
                   <button className="learn-link" onClick={() => void removeJob(item)}>
                     删除
                   </button>
@@ -1073,7 +1110,13 @@ function TextbookPanel(props: {
           )}
           {referenceText && (
             <details className="learn-reference">
-              <summary>校对参考 Markdown</summary>
+              <summary>校对参考 Markdown（仅预览前 2 万字）</summary>
+              <button
+                className="learn-link"
+                onClick={() => downloadText(job?.referenceName || "reference.md", referenceText)}
+              >
+                下载 .md
+              </button>
               <MarkdownView text={referenceText.slice(0, 20000)} />
             </details>
           )}
