@@ -195,8 +195,9 @@
 | 教材知识点 `code` | 同一章节内重复 → **后者覆盖**（不再触发唯一索引 500） | 自动去重 |
 | 教材文档上传 | 主文件 `.json`（MinerU `pdf_info` / `pages` / `content_list` 三种形状）/ `.docx` / `.pdf`；单文件 ≤100MB（`app.learn.max-document-bytes`，ADR-0041）；超限 400；nginx 120m | 400 `VALIDATION_FAILED` |
 | 教材校对参考 | 可选 `.md`（MinerU 导出），≤8MB（`app.learn.max-reference-bytes`）；**只用于预览与标题集合比对，不参与建库**（ADR-0045 / ADR-0046）。比对对象是归一化前的 JSON 标题序列，用于确认两份文件同源 | 400 `VALIDATION_FAILED` |
-| 教材结构归一 | 中文：单元 → 课文 → 栏目，`…二首/二则` 下的短标题为三级，`后记/附录/索引` 为根（ADR-0046 §2）；英语：`UNIT n` / `Starter Unit n` / 附录为一级、短小节为二级，练习题与词表并入正文（ADR-0046 §3） | 不合法标题降级并计入 `stats` |
-| 教材结构缺口 | 英语单元编号不连续时草稿 `warnings` 列出缺失编号，提示单元扉页可能是图片、需重新导出或手工补充 | 草稿 `warnings` |
+| 教材结构归一 | 中文：单元 → 课文 → 栏目，`…二首/二则` 下的短标题为三级，`后记/附录/索引` 为根（ADR-0046 §2）；英语：`UNIT n` / `Starter Unit n` / 单元扉页（`In this unit, you will`）/ 附录为一级、短小节为二级，练习题与词表并入正文（ADR-0046 §3、ADR-0047） | 不合法标题降级并计入 `stats` |
+| 教材单元编号 | 扉页标题自带 `UNIT n` 的用原文；没有编号的按扉页顺序补（`We're Family!` 夹在 UNIT 1/3 之间 → `UNIT 2`），并在 `warnings` 写明「已按扉页顺序补全单元编号」（ADR-0047） | 草稿 `warnings` |
+| 教材结构缺口 | 英语单元编号仍不连续时，草稿 `warnings` 给出页码窗口（`第 N 页之后、第 M 页之前没有标题`），提示重新导出保留标题，或在下方的草稿文本框里手工补一个 `UNIT k …` 章节后重新导入（ADR-0047） | 草稿 `warnings` |
 | 章节自动定位 | 相似度低于 `app.learn.recall-min-score`（默认 0.15）时不挂章节，不再「匹配不到也硬挂」（ADR-0045） | `chapter_id` 为 null |
 | 教材文档解析 | pdf ≤1500 页（`app.learn.max-parse-pages`）；docx 正文 ≤800 万字；超出任务 `FAILED` 并给出拆分提示 | 任务 `FAILED` |
 | 教材扫描件 | 按页判定：没有文字层（<20 字）且含位图的页交给视觉模型 OCR；单本 ≤300 页（`app.learn.max-ocr-pages`），超出任务 `FAILED` 并提示拆分（ADR-0042） | 任务 `FAILED` |

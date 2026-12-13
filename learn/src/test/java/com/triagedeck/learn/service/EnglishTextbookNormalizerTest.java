@@ -103,4 +103,74 @@ class EnglishTextbookNormalizerTest {
                 .anyMatch(warning -> warning.contains("UNIT 2"))
                 .anyMatch(warning -> warning.contains("重新导出"));
     }
+
+    @Test
+    void should_restore_unit_from_cover_page_when_number_is_an_image() {
+        var result = normalize(
+                new TextbookTreeBuilder.Block(1, "UNIT 1 You and Me", "", 28),
+                new TextbookTreeBuilder.Block(2, "In this unit, you will", "", 28),
+                new TextbookTreeBuilder.Block(2, "Look and share", "", 28),
+                new TextbookTreeBuilder.Block(2, "1a Match the names with the faces.", "", 29),
+                // 扉页上的「UNIT 2」是美术字，MinerU 只认出了单元名
+                new TextbookTreeBuilder.Block(1, "We’re Family!", "", 36),
+                new TextbookTreeBuilder.Block(2, "In this unit, you will", "", 36),
+                new TextbookTreeBuilder.Block(2, "UNIT 3 My School", "", 44),
+                new TextbookTreeBuilder.Block(2, "In this unit, you will", "", 44));
+
+        assertThat(result.blocks()).filteredOn(block -> block.level() == 1)
+                .extracting(TextbookTreeBuilder.Block::title)
+                .containsExactly("UNIT 1 You and Me", "UNIT 2 We’re Family!", "UNIT 3 My School");
+        // 扉页的其余标题是封面信息，降为正文但不丢字
+        assertThat(result.blocks()).filteredOn(block -> block.level() == 0)
+                .extracting(TextbookTreeBuilder.Block::text)
+                .contains("Look and share", "In this unit, you will");
+        assertThat(result.report().warnings())
+                .anyMatch(warning -> warning.contains("已按扉页顺序补全单元编号：UNIT 2"))
+                .noneMatch(warning -> warning.contains("未识别到 UNIT"));
+    }
+
+    @Test
+    void should_hint_page_range_when_cover_has_no_text() {
+        var result = normalize(
+                new TextbookTreeBuilder.Block(1, "UNIT 1 You and Me", "", 3),
+                new TextbookTreeBuilder.Block(2, "1a Match the names with the faces.", "", 4),
+                new TextbookTreeBuilder.Block(1, "UNIT 3 My School", "", 20));
+
+        assertThat(result.report().warnings())
+                .anyMatch(warning -> warning.contains("未识别到 UNIT 2")
+                        && warning.contains("第 3 页之后、第 20 页之前")
+                        && warning.contains("手工补"));
+    }
+
+    @Test
+    void should_demote_truncated_sentence_titles() {
+        var result = normalize(
+                new TextbookTreeBuilder.Block(1, "UNIT 1 You and Me", ""),
+                new TextbookTreeBuilder.Block(2, "Email Bill at", ""),
+                new TextbookTreeBuilder.Block(2, "Nature Club", ""));
+
+        assertThat(result.blocks()).filteredOn(block -> block.level() == 2)
+                .extracting(TextbookTreeBuilder.Block::title)
+                .containsExactly("Nature Club");
+        assertThat(result.blocks()).filteredOn(block -> block.level() == 0)
+                .extracting(TextbookTreeBuilder.Block::text)
+                .contains("Email Bill at");
+    }
+
+    @Test
+    void should_demote_name_labels_that_repeat_in_page_body() {
+        var result = normalize(
+                new TextbookTreeBuilder.Block(1, "UNIT 1 You and Me", "", 10),
+                new TextbookTreeBuilder.Block(2, "Making new friends", "", 33),
+                new TextbookTreeBuilder.Block(2, "Pauline Lee", "", 33),
+                new TextbookTreeBuilder.Block(0, null, "Hi, I’m Pauline Lee, and I’m 14 years old.", 33),
+                new TextbookTreeBuilder.Block(2, "Book Club", "", 33));
+
+        assertThat(result.blocks()).filteredOn(block -> block.level() == 2)
+                .extracting(TextbookTreeBuilder.Block::title)
+                .containsExactly("Making new friends", "Book Club");
+        assertThat(result.blocks()).filteredOn(block -> block.level() == 0)
+                .extracting(TextbookTreeBuilder.Block::text)
+                .contains("Pauline Lee");
+    }
 }

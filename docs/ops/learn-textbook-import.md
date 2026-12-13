@@ -76,15 +76,22 @@ curl -sS -X DELETE https://learn.kevivian.com/api/learn/textbooks/<id> \
 5. 图片会被丢弃（教材详情页不展示图片，存储没有收益）：warnings 会写「已忽略 N 个图片块」。
 6. 补全 `subject` / `grade` / `title` 后导入。
 
-#### 英语教材（ADR-0046）
+#### 英语教材（ADR-0046、ADR-0047）
 
-- 一级章节来自 `UNIT n` / `Starter Unit n` 与附录（Listening Scripts / Pronunciation /
+- 一级章节来自 `UNIT n` / `Starter Unit n`、**单元扉页**与附录（Listening Scripts / Pronunciation /
   Grammar / Vocabulary… / Reference Word List…）；单元内短标题是二级章节。
 - `1a Look…`、`Listen and circle…`、`Conversation 1`、`Section A`、单词表条目并入正文，
   不再生成几百个练习章节，但正文仍可被切片与召回。
-- 单元扉页常是整页图片，MinerU 不会输出 `UNIT` 标题：草稿 warnings 会列出缺失的编号
-  （例如「未识别到 UNIT 2」）。需要完整单元结构时用 MinerU 重新导出（保留文字层/标题）
-  或在草稿 JSON 里手工补一级章节。
+- 单元序号常是装饰性美术字，MinerU 只认得出单元名（`We're Family!`）。解析器按扉页上固定的
+  `In this unit, you will` 定位单元边界，缺编号的按顺序补成 `UNIT 2 We're Family!`，
+  并在 warnings 写「已按扉页顺序补全单元编号」，导入前核对即可。
+- 若整张扉页都是图片（连单元名都没有），warnings 会给出页码范围：
+  「未识别到 UNIT 3 的单元扉页：第 68 页之后、第 76 页之前没有标题」。此时二选一：
+  1. 用 MinerU 重新导出，勾选输出标题/保留文字层；
+  2. 在草稿文本框里手工补：新增一个一级章节（如 `{"title": "UNIT 3 My School", "content": "", "children": []}`），
+     再把本属于该单元的二级章节从上一个单元挪到它的 `children` 里，然后点「导入」。
+     草稿就是完整的章节树，改动会整体替换教材内容。
+- 卡片式人名标签（`Pauline Lee`）与被版面截断的句子（`Email Bill at`）会并入正文，不生成空章。
 
 支持的 JSON 形状（自动识别）：
 
