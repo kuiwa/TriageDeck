@@ -63,6 +63,21 @@ class EnglishTextbookNormalizerTest {
     }
 
     @Test
+    void should_demote_merged_dictionary_lines() {
+        var result = normalize(
+                new TextbookTreeBuilder.Block(1, "UNIT 1 You and Me", ""),
+                new TextbookTreeBuilder.Block(2, "A asleep sleeping", ""),
+                new TextbookTreeBuilder.Block(2, "What do you have?", ""));
+
+        assertThat(result.blocks()).filteredOn(block -> block.level() == 2)
+                .extracting(TextbookTreeBuilder.Block::title)
+                .containsExactly("What do you have?");
+        assertThat(result.blocks()).filteredOn(block -> block.level() == 0)
+                .extracting(TextbookTreeBuilder.Block::text)
+                .contains("A asleep sleeping");
+    }
+
+    @Test
     void should_put_appendices_at_root_and_body_after_listening_scripts() {
         var result = normalize(
                 new TextbookTreeBuilder.Block(1, "UNIT 1 You and Me", ""),

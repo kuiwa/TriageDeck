@@ -102,6 +102,19 @@ class TextbookStructureNormalizerTest {
     }
 
     @Test
+    void should_strip_superscript_after_punctuation() {
+        var result = normalize(
+                new TextbookTreeBuilder.Block(2, "第一单元", ""),
+                new TextbookTreeBuilder.Block(2, "1 春", ""),
+                new TextbookTreeBuilder.Block(2, "十一月四日风雨大作（其二）a 陆游", ""),
+                new TextbookTreeBuilder.Block(2, "第二单元", ""),
+                new TextbookTreeBuilder.Block(2, "2 济南的冬天", ""));
+
+        assertThat(result.blocks()).extracting(TextbookTreeBuilder.Block::title)
+                .contains("十一月四日风雨大作（其二） 陆游");
+    }
+
+    @Test
     void should_promote_appendix_to_root() {
         var result = normalize(
                 new TextbookTreeBuilder.Block(2, "第五单元", ""),

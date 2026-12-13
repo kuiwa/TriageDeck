@@ -193,6 +193,10 @@ final class EnglishTextbookNormalizer {
                 && !title.matches(".*[!?].*")) {
             return true;
         }
+        // 词典页被合并成一行：A asleep sleeping、B bag ball
+        if (title.matches("^[A-Z](\\s+[a-z]+)+$")) {
+            return true;
+        }
         return EXERCISE_START.matcher(title).find();
     }
 }
