@@ -73,6 +73,18 @@ class LearnTextbookControllerTest {
     }
 
     @Test
+    void should_accept_optional_reference_part() throws Exception {
+        MockMultipartFile file = new MockMultipartFile("file", "book.json", "application/json",
+                "{\"pages\":[]}".getBytes());
+        MockMultipartFile reference = new MockMultipartFile("reference", "book.md", "text/markdown",
+                "# 第一单元".getBytes());
+
+        mvc().perform(multipart("/api/learn/textbook-jobs").file(file).file(reference))
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.status").value("PENDING"));
+    }
+
+    @Test
     void should_return_reference_markdown_for_uploaded_job() throws Exception {
         mvc().perform(get("/api/learn/textbook-jobs/" + JOB_ID + "/reference"))
                 .andExpect(status().isOk());
