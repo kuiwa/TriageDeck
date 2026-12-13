@@ -47,7 +47,7 @@ public final class TextbookStructureNormalizer {
      * 去掉紧贴汉字、且本身不是英文单词一部分的单个 a–h。
      */
     private static final Pattern SUP_MARK = Pattern.compile(
-            "(?<=[\\p{IsHan}])[ \\t]*[a-h](?=[ \\t]*[\\p{IsHan}]|$)");
+            "(?<=[\\p{IsHan}）)》】])[ \\t]*[a-h](?=[ \\t]*[\\p{IsHan}]|$)");
 
     private static final int MAX_LESSON_CHARS = 40;
     private static final int MAX_SHORT_HEADING_CHARS = 24;
