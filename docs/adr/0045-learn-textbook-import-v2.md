@@ -157,11 +157,23 @@
 
 - `46bdec2` T46(learn): 教材导入 v2——结构归一、知识点生成、JSON 主输入与页码
 
-## 生产验证（待合并后回填）
+## 生产验证
 
-- 本地端到端（真实 MinerU 3.4.4 `middle.json`，166 页人教版七年级上册，经本地 Postgres 16 + 仓库 Flyway）：
-  `6 单元 / 138 章 / 132 个知识点 / 79,873 字（覆盖率 92.6%）/ 259 条切片 / 138 章带页码`；
-  章节树里没有「目录」「朱自清」「本册封面及单元页图片说明」；首个单元页码从第 7 页开始。
-- 参考 Markdown（203 个标题）与 JSON 标题序列不一致时按预期给 warning，不合并。
-- `./gradlew :learn:test` 80 项通过；`./gradlew build`、`npm run typecheck`、`npm run build` 通过。
-- 生产部署后需按 `docs/ops/learn-textbook-import.md §2.5` 用同一份 JSON + MD 复验一次。
+- PR #74（CI 因 Maven Central 拉取超时失败一次，重跑后成功）；CD run 76 成功，
+  线上镜像 tag `90a6af3b8ca8d4e5ce29b4a7c9daa6fcad5755d6`，app healthy。
+- 线上实测（`learn.kevivian.com`，admin 经 guest 客户端 password grant 取 token；
+  主文件 8.8MB `middle.json` + 260KB `.md`）：
+  - `POST /api/learn/textbook-jobs` → `202`，`referenceName=verify.md`；
+  - 3 秒内 `READY 100`，日志 `learn_textbook_job_ready chapters=6 chars=79873`；
+  - 草稿 `stats`：`chapters=138 knowledgePoints=132 charCount=79873 sourceChars=86252
+    droppedToc=9 droppedFront=8 droppedAuthors=31 demoted=55 demotedToBody=11`（覆盖率 92.6%）；
+  - 6 个单元页码区间 7–29 / 30–51 / 52–83 / 84–111 / 112–137 / 138–166；
+  - `GET /api/learn/textbook-jobs/{id}/reference` → `200`，260,824 字节；
+  - warning 正常：忽略 72 个图片块、跳过目录 9 块与前置页 8 块、参考 MD 203 个标题与 JSON 138 个不一致；
+  - 导入（临时 edition `v1-verify`）→ `200`，详情 138 章按树顺序返回（单元→课文→栏目），
+    每章有 `pageFrom/pageTo`、`charCount`、`preview` 与知识点；验证后删除教材与任务均 `200`。
+- 本地端到端同数据一致（6 单元 / 138 章 / 132 知识点 / 79,873 字）。
+- 已知限制：`app.kevivian.com` 站点的 nginx 未设 `client_max_body_size`（默认 1m），
+  经该域名上传教材会 `413`；教材管理请走 `learn.kevivian.com`（120m）。
+- `:learn:test` 84 项（failures=0，5 项需 Docker 的 IT 跳过）；`./gradlew build`、
+  `npm run typecheck`、`npm run build` 通过。
