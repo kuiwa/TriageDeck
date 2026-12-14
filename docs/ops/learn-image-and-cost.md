@@ -53,6 +53,17 @@ GH_TOKEN=<你的 PAT> GITHUB_REPOSITORY_OWNER=kuiwa IMAGE_TAG=<sha> \
 如需 CD 自动删除生效且默认 token 无权限：在仓库 Secrets 增加 `GHCR_CLEANUP_TOKEN`（fine-grained PAT，
 具备包读取/删除权限）。
 
+## 5.1 识别输出 token 过大（#67 根因与修复）
+
+- 根因：DeepSeek `deepseek-flash` **思考模式默认开启、effort=high**，会先输出 `reasoning_content`，
+  该部分计入输出 token（官方价格输出高峰 8 元/百万 token）。此前 `AiGateway` 未关闭思考模式，
+  也未限制 `max_tokens`、未记录 usage，导致识别阶段出现 0.30 元级别消耗且大部分是输出。
+- 修复：对 DeepSeek 域名请求传 `{"thinking":{"type":"disabled"}}`；`app.ai.max-tokens`
+  （`AI_MAX_TOKENS`，默认 4096）写入 `max_tokens`；日志打印
+  `action=ai_gateway_usage model=... promptTokens=... completionTokens=... reasoningTokens=... cacheHitTokens=...`。
+- 验证：重新识别一次试卷后查看日志，`reasoningTokens` 应为 0，`completionTokens` 应回到正常 JSON 长度；
+  如仍偏大，可调低 `AI_MAX_TOKENS` 或检查模型是否仍处于思考模式。
+
 ## 6. 识别调用链与费用（#60）
 
 当前**不是 DeepSeek OCR 接口**，而是每张图调用一次视觉模型 `chat/completions`：

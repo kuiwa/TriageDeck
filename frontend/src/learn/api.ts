@@ -241,6 +241,7 @@ export interface Task {
   gradeId: string | null;
   title: string;
   unitNo: number | null;
+  unitLabel: string;
   status: TaskStatus;
   progress: number;
   imageCount: number;
@@ -392,8 +393,14 @@ export const learnApi = {
       json<Page<TaskSummary>>(r, "TASKS_FAILED"),
     );
   },
-  createTask: (childId: string, gradeId: string | null, title: string, unitNo: number | null) =>
-    learnFetch("/api/learn/tasks", jsonInit("POST", { childId, gradeId, title, unitNo })).then(r =>
+  createTask: (
+    childId: string,
+    gradeId: string | null,
+    title: string,
+    unitNo: number | null,
+    unitLabel: string,
+  ) =>
+    learnFetch("/api/learn/tasks", jsonInit("POST", { childId, gradeId, title, unitNo, unitLabel })).then(r =>
       json<Task>(r, "TASK_FAILED"),
     ),
   units: (gradeId: string) =>

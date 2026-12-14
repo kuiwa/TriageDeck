@@ -306,6 +306,7 @@ services:
       AI_BASE_URL: ${AI_BASE_URL:-}
       AI_API_KEY: ${AI_API_KEY:-}
       AI_MODEL: ${AI_MODEL:-gpt-4o-mini}
+      AI_MAX_TOKENS: ${AI_MAX_TOKENS:-4096}
       # 告警摄入入口模式：kafka（默认）| redis，通过环境变量切换，同一个镜像即可
       APP_ALERT_INGRESS_MODE: ${APP_ALERT_INGRESS_MODE:-kafka}
       # 活动告警读取缓存默认关闭；与摄入入口模式相互独立
@@ -336,7 +337,21 @@ services:
       # 学习中心（ADR-0037）：官网入口地址；留空则官网不显示入口
       APP_LEARN_URL: ${APP_LEARN_URL:-}
       AI_VISION_MODEL: ${AI_VISION_MODEL:-}
+      # 多模型注册表（ADR-0050）：key 为空时该模型不会出现在前端
+      SILICONFLOW_BASE_URL: ${SILICONFLOW_BASE_URL:-https://api.siliconflow.cn/v1}
+      SILICONFLOW_API_KEY: ${SILICONFLOW_API_KEY:-}
+      SILICONFLOW_TEXT_MODEL: ${SILICONFLOW_TEXT_MODEL:-deepseek-ai/DeepSeek-V4.1-Flash}
+      SILICONFLOW_VISION_MODEL: ${SILICONFLOW_VISION_MODEL:-deepseek-ai/DeepSeek-V4.1-Flash}
       LEARN_UPLOAD_DIR: /var/lib/triagedeck/learn
+      # 红迹规则与 DeepSeek OCR（ADR-0050 / ADR-0051）
+      LEARN_MODEL_IMAGE_MAX_EDGE: ${LEARN_MODEL_IMAGE_MAX_EDGE:-2048}
+      LEARN_RED_INK_ENABLED: ${LEARN_RED_INK_ENABLED:-true}
+      LEARN_RED_INK_MAX_EDGE: ${LEARN_RED_INK_MAX_EDGE:-1024}
+      LEARN_OCR_ENABLED: ${LEARN_OCR_ENABLED:-true}
+      LEARN_OCR_BASE_URL: ${LEARN_OCR_BASE_URL:-https://api.deepseek.com}
+      LEARN_OCR_API_KEY: ${LEARN_OCR_API_KEY:-}
+      LEARN_OCR_PURPOSE: ${LEARN_OCR_PURPOSE:-text_recognition}
+      LEARN_OCR_TIMEOUT: ${LEARN_OCR_TIMEOUT:-180s}
       # 扫描版 PDF 的 OCR 上限与并发（ADR-0042）
       LEARN_MAX_OCR_PAGES: ${LEARN_MAX_OCR_PAGES:-300}
       LEARN_OCR_DPI: ${LEARN_OCR_DPI:-150}

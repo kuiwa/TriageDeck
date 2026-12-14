@@ -558,6 +558,7 @@ function TasksPanel(props: {
   const [pickPublisher, setPickPublisher] = useState(initialGrade?.publisher ?? "");
   const [pickEdition, setPickEdition] = useState(initialGrade?.edition ?? "");
   const [unitChoice, setUnitChoice] = useState("");
+  const [customUnit, setCustomUnit] = useState("");
   const [units, setUnits] = useState<LearnUnit[]>([]);
 
   const allGrades = child?.grades ?? [];
@@ -582,6 +583,7 @@ function TasksPanel(props: {
 
   useEffect(() => {
     setUnitChoice("");
+    setCustomUnit("");
     if (!chosenGrade) {
       setUnits([]);
       return;
@@ -773,28 +775,54 @@ function TasksPanel(props: {
             <select value={unitChoice} onChange={e => setUnitChoice(e.target.value)}>
               <option value="">请选择单元</option>
               {units.map(unit => (
-                <option key={unit.unitNo} value={String(unit.unitNo)}>
+                <option key={`${unit.unitNo}-${unit.label}`} value={String(unit.unitNo)}>
                   {unit.label}
                 </option>
               ))}
+              <option value="midterm">期中</option>
+              <option value="final">期末</option>
+              <option value="custom">自定义</option>
               <option value="unknown">未知（试卷没写）</option>
             </select>
           </label>
+          {unitChoice === "custom" && (
+            <label>
+              自定义单元/范围
+              <input
+                value={customUnit}
+                maxLength={32}
+                onChange={e => setCustomUnit(e.target.value)}
+                placeholder="例如：期中复习 或 专题三"
+              />
+            </label>
+          )}
           <label>
             任务名称
             <input value={title} onChange={e => setTitle(e.target.value)} placeholder="例如：第三单元测验" />
           </label>
           <button
             className="learn-primary"
-            disabled={!child || !chosenGrade || unitChoice === ""}
+            disabled={!child || !chosenGrade || unitChoice === ""
+              || (unitChoice === "custom" && !customUnit.trim())}
             onClick={() =>
               run(async () => {
                 if (!child || !chosenGrade) return;
-                const unitNo = unitChoice === "unknown" ? null : Number(unitChoice);
-                const task = await learnApi.createTask(child.id, chosenGrade.id, title.trim(), unitNo);
+                let unitNo: number | null = null;
+                let unitLabel = "";
+                if (unitChoice === "midterm") {
+                  unitLabel = "期中";
+                } else if (unitChoice === "final") {
+                  unitLabel = "期末";
+                } else if (unitChoice === "custom") {
+                  unitLabel = customUnit.trim();
+                } else if (unitChoice !== "unknown") {
+                  unitNo = Number(unitChoice);
+                }
+                const task = await learnApi.createTask(child.id, chosenGrade.id, title.trim(), unitNo, unitLabel);
                 props.onSelectTask(task.id);
                 setTitle("");
                 setUnitChoice("");
+                setCustomUnit("");
               })
             }
           >

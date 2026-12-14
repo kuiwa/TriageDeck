@@ -26,9 +26,23 @@ final class AnnotationMerger {
                                                   DeepSeekOcrClient.Result ocr) {
         List<ModelAnnotationParser.Item> items = new ArrayList<>(modelItems == null ? List.of() : modelItems);
         boolean redPage = redInk.isPresent() && redInk.get().hasRed();
+        List<RedInkDetector.Box> clusters = redPage ? redInk.get().clusters() : List.of();
         if (redPage) {
-            List<RedInkDetector.Box> clusters = redInk.get().clusters();
             items.removeIf(item -> clusters.stream().noneMatch(cluster -> intersects(itemBox(item), cluster)));
+        }
+        // #65：模型框有时整体偏上；用框内 OCR 文本块校正上边沿，再把相交的红迹簇并入框内。
+        List<ModelAnnotationParser.Item> refined = new ArrayList<>(items.size());
+        for (ModelAnnotationParser.Item item : items) {
+            RedInkDetector.Box box = refineBox(itemBox(item), clusters, ocr);
+            if (sameBox(box, itemBox(item))) {
+                refined.add(item);
+            } else {
+                refined.add(new ModelAnnotationParser.Item(box.x(), box.y(), box.w(), box.h(),
+                        item.label(), item.errorType(), item.questionType(), item.stem(), item.confidence()));
+            }
+        }
+        items = refined;
+        if (redPage) {
             for (RedInkDetector.Box cluster : clusters) {
                 boolean covered = items.stream().anyMatch(item -> covers(itemBox(item), cluster));
                 if (!covered) {
@@ -53,6 +67,69 @@ final class AnnotationMerger {
             }
         }
         return ModelAnnotationParser.normalize(items);
+    }
+
+    private static boolean sameBox(RedInkDetector.Box a, RedInkDetector.Box b) {
+        return Math.abs(a.x() - b.x()) < 1e-6 && Math.abs(a.y() - b.y()) < 1e-6
+                && Math.abs(a.w() - b.w()) < 1e-6 && Math.abs(a.h() - b.h()) < 1e-6;
+    }
+
+    /**
+     * 框位置校正：若框上边沿明显高于框内 OCR 文本的首行，按首行下移（纠正整体偏上）；
+     * 再与相交的红迹簇取并集，保证批改痕迹落在框内。增长过大时放弃，避免把相邻题框进来。
+     */
+    private static RedInkDetector.Box refineBox(RedInkDetector.Box original,
+                                                List<RedInkDetector.Box> clusters,
+                                                DeepSeekOcrClient.Result ocr) {
+        RedInkDetector.Box result = original;
+        RedInkDetector.Box expanded = expand(original);
+        if (ocr != null && !ocr.blocks().isEmpty()) {
+            double textTop = Double.MAX_VALUE;
+            for (OcrMarkupParser.Block block : ocr.blocks()) {
+                if (block.w() <= 0 || block.h() <= 0) {
+                    continue;
+                }
+                RedInkDetector.Box blockBox = new RedInkDetector.Box(block.x(), block.y(), block.w(), block.h());
+                double cx = block.x() + block.w() / 2;
+                double cy = block.y() + block.h() / 2;
+                boolean centerIn = cx >= expanded.x() && cx <= expanded.right()
+                        && cy >= expanded.y() && cy <= expanded.bottom();
+                if (centerIn || overlapArea(expanded, blockBox) > 0) {
+                    textTop = Math.min(textTop, block.y());
+                }
+            }
+            if (textTop < Double.MAX_VALUE) {
+                double delta = textTop - original.y() - 0.005;
+                if (delta > 0.015 && delta <= 0.25 && original.y() + original.h() + delta <= 1.0) {
+                    result = new RedInkDetector.Box(original.x(), original.y() + delta,
+                            original.w(), original.h());
+                }
+            }
+        }
+        RedInkDetector.Box beforeUnion = result;
+        List<RedInkDetector.Box> matched = clusters.stream()
+                .filter(cluster -> intersects(original, cluster) || intersects(beforeUnion, cluster))
+                .toList();
+        if (!matched.isEmpty()) {
+            double x0 = result.x();
+            double y0 = result.y();
+            double x1 = result.right();
+            double y1 = result.bottom();
+            for (RedInkDetector.Box cluster : matched) {
+                RedInkDetector.Box pad = padded(cluster);
+                x0 = Math.min(x0, pad.x());
+                y0 = Math.min(y0, pad.y());
+                x1 = Math.max(x1, pad.right());
+                y1 = Math.max(y1, pad.bottom());
+            }
+            double height = y1 - y0;
+            double width = x1 - x0;
+            if (height <= original.h() * 1.6 && width <= original.w() * 1.4) {
+                result = new RedInkDetector.Box(Math.max(0, x0), Math.max(0, y0),
+                        Math.min(1 - Math.max(0, x0), width), Math.min(1 - Math.max(0, y0), height));
+            }
+        }
+        return result;
     }
 
     private static RedInkDetector.Box itemBox(ModelAnnotationParser.Item item) {

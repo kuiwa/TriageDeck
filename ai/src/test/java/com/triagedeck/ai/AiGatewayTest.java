@@ -1,11 +1,16 @@
 package com.triagedeck.ai;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.sun.net.httpserver.HttpServer;
 import com.triagedeck.platform.model.ModelOption;
 import org.junit.jupiter.api.Test;
 
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -105,5 +110,61 @@ class AiGatewayTest {
 
         assertEquals("siliconflow", gateway.defaultModelId());
         assertEquals("silicon-text", gateway.modelName());
+    }
+
+    @Test
+    void should_disable_thinking_and_cap_tokens_for_deepseek() throws Exception {
+        AtomicReference<String> captured = new AtomicReference<>();
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/deepseek.com/chat/completions", exchange -> {
+            captured.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            byte[] body = ("{\"choices\":[{\"message\":{\"content\":\"{}\"}}],"
+                    + "\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":2,"
+                    + "\"completion_tokens_details\":{\"reasoning_tokens\":0}}}")
+                    .getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, body.length);
+            exchange.getResponseBody().write(body);
+            exchange.close();
+        });
+        server.start();
+        try {
+            String base = "http://127.0.0.1:" + server.getAddress().getPort() + "/deepseek.com";
+            AiGateway gateway = gateway(true, false, base, "key");
+
+            assertTrue(gateway.completeJson("sys", "user").isPresent());
+            JsonNode request = new ObjectMapper().readTree(captured.get());
+            assertEquals("disabled", request.path("thinking").path("type").asText());
+            assertEquals(4096, request.path("max_tokens").asInt());
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void should_not_send_thinking_flag_to_non_deepseek_provider() throws Exception {
+        AtomicReference<String> captured = new AtomicReference<>();
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/api/chat/completions", exchange -> {
+            captured.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            byte[] body = ("{\"choices\":[{\"message\":{\"content\":\"{}\"}}],"
+                    + "\"usage\":{\"prompt_tokens\":1,\"completion_tokens\":1}}")
+                    .getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200, body.length);
+            exchange.getResponseBody().write(body);
+            exchange.close();
+        });
+        server.start();
+        try {
+            String base = "http://127.0.0.1:" + server.getAddress().getPort() + "/api";
+            AiGateway gateway = gateway(true, false, base, "key");
+
+            assertTrue(gateway.completeJson("sys", "user").isPresent());
+            JsonNode request = new ObjectMapper().readTree(captured.get());
+            assertTrue(request.path("thinking").isMissingNode());
+            assertEquals(4096, request.path("max_tokens").asInt());
+        } finally {
+            server.stop(0);
+        }
     }
 }

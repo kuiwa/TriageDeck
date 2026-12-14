@@ -1357,8 +1357,10 @@ export interface components {
             /** Format: uuid */
             gradeId?: string | null;
             title?: string;
-            /** @description 单元编号；null=未知（ADR-0050） */
+            /** @description 单元编号；null=未选编号单元（ADR-0050） */
             unitNo?: number | null;
+            /** @description 期中/期末/自定义文本；为空且 unitNo 也为空时表示未知（ADR-0051） */
+            unitLabel?: string;
         };
         LearnModelsView: {
             defaultModelId: string;
@@ -1383,6 +1385,7 @@ export interface components {
             gradeId?: string | null;
             title: string;
             unitNo?: number | null;
+            unitLabel?: string;
             /** @enum {string} */
             status: "PENDING" | "ANALYZING" | "ANALYZED" | "SUMMARIZED" | "FAILED";
             progress: number;

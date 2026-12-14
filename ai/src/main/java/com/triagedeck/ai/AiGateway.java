@@ -83,6 +83,7 @@ public class AiGateway implements ModelGateway {
     private final boolean mock;
     private final String businessZone;
     private final Duration timeout;
+    private final int maxTokens;
     private final HttpClient httpClient;
     private final Map<String, Route> routes;
     private final String defaultModelId;
@@ -99,18 +100,19 @@ public class AiGateway implements ModelGateway {
             String businessZone,
             Duration timeout) {
         this(objectMapper, enabled, mock, baseUrl, apiKey, model, visionModel,
-                businessZone, timeout, "", List.of());
+                businessZone, timeout, "", List.of(), 4096);
     }
 
     private AiGateway(ObjectMapper objectMapper, boolean enabled, boolean mock,
                       String baseUrl, String apiKey, String model, String visionModel,
                       String businessZone, Duration timeout, String defaultModelId,
-                      List<AiProperties.ModelConfig> customModels) {
+                      List<AiProperties.ModelConfig> customModels, int maxTokens) {
         this.objectMapper = objectMapper;
         this.enabled = enabled;
         this.mock = mock;
         this.businessZone = businessZone == null || businessZone.isBlank() ? "Asia/Shanghai" : businessZone.trim();
         this.timeout = timeout;
+        this.maxTokens = maxTokens;
         this.httpClient = HttpClient.newBuilder().connectTimeout(timeout).build();
         Map<String, Route> registry = new LinkedHashMap<>();
         String legacyUrl = baseUrl == null ? "" : baseUrl.trim();
@@ -153,7 +155,7 @@ public class AiGateway implements ModelGateway {
         this(objectMapper, properties.isEnabled(), properties.isMock(), properties.getBaseUrl(),
                 properties.getApiKey(), properties.getModel(), properties.getVisionModel(),
                 businessZone, properties.getTimeout() == null ? Duration.ofSeconds(60) : properties.getTimeout(),
-                properties.getDefaultModelId(), properties.getModels());
+                properties.getDefaultModelId(), properties.getModels(), properties.getMaxTokens());
     }
 
     private static String legacyLabel(String baseUrl, String model) {
@@ -317,6 +319,13 @@ public class AiGateway implements ModelGateway {
                     Map.of("role", "system", "content", system),
                     Map.of("role", "user", "content", userContent)));
             body.put("response_format", Map.of("type", "json_object"));
+            if (maxTokens > 0) {
+                body.put("max_tokens", maxTokens);
+            }
+            // DeepSeek 思考模式默认开启，reasoning_content 计入输出 token（ADR-0051）
+            if (isDeepSeek(route.baseUrl())) {
+                body.put("thinking", Map.of("type", "disabled"));
+            }
 
             HttpRequest request = HttpRequest.newBuilder()
                     .uri(URI.create(trimTrailingSlash(route.baseUrl()) + "/chat/completions"))
@@ -337,6 +346,16 @@ public class AiGateway implements ModelGateway {
             }
 
             JsonNode root = objectMapper.readTree(response.body());
+            JsonNode usage = root.path("usage");
+            if (!usage.isMissingNode()) {
+                log.info("action=ai_gateway_usage model={} promptTokens={} completionTokens={} "
+                                + "reasoningTokens={} cacheHitTokens={}",
+                        targetModel,
+                        usage.path("prompt_tokens").asInt(0),
+                        usage.path("completion_tokens").asInt(0),
+                        usage.path("completion_tokens_details").path("reasoning_tokens").asInt(0),
+                        usage.path("prompt_cache_hit_tokens").asInt(0));
+            }
             JsonNode content = root.path("choices").path(0).path("message").path("content");
             if (content.isMissingNode() || content.asText().isBlank()) {
                 log.warn("action=ai_gateway_empty_content model={}", targetModel);
@@ -376,5 +395,9 @@ public class AiGateway implements ModelGateway {
 
     private static String trimTrailingSlash(String value) {
         return value.endsWith("/") ? value.substring(0, value.length() - 1) : value;
+    }
+
+    private static boolean isDeepSeek(String baseUrl) {
+        return baseUrl != null && baseUrl.toLowerCase(Locale.ROOT).contains("deepseek.com");
     }
 }

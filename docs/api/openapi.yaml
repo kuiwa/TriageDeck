@@ -1936,7 +1936,8 @@ components:
         childId: { type: string, format: uuid }
         gradeId: { type: string, format: uuid, nullable: true }
         title: { type: string, maxLength: 200 }
-        unitNo: { type: integer, minimum: 1, maximum: 99, nullable: true, description: 单元编号；null=未知（ADR-0050） }
+        unitNo: { type: integer, minimum: 1, maximum: 99, nullable: true, description: 单元编号；null=未选编号单元（ADR-0050） }
+        unitLabel: { type: string, maxLength: 32, description: 期中/期末/自定义文本；为空且 unitNo 也为空时表示未知（ADR-0051） }
 
     LearnModelsView:
       type: object
@@ -1972,6 +1973,7 @@ components:
         gradeId: { type: string, format: uuid, nullable: true }
         title: { type: string }
         unitNo: { type: integer, nullable: true }
+        unitLabel: { type: string }
         status: { type: string, enum: [PENDING, ANALYZING, ANALYZED, SUMMARIZED, FAILED] }
         progress: { type: integer, minimum: 0, maximum: 100 }
         imageCount: { type: integer, minimum: 0 }

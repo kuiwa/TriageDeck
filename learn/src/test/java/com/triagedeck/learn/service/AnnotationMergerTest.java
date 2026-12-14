@@ -85,4 +85,43 @@ class AnnotationMergerTest {
                                                    String label, String stem, double confidence) {
         return new ModelAnnotationParser.Item(x, y, w, h, label, "计算错误", "计算", stem, confidence);
     }
+
+    @Test
+    void should_shift_box_down_when_ocr_text_is_lower_than_box_top() {
+        var modelItem = item(0.1, 0.1, 0.4, 0.2, "模型框", "", 0.9);
+        var ocr = new DeepSeekOcrClient.Result(List.of(
+                new OcrMarkupParser.Block("第3题 计算", 0.12, 0.25, 0.3, 0.04),
+                new OcrMarkupParser.Block("作答区", 0.12, 0.31, 0.3, 0.04)), "");
+
+        var merged = AnnotationMerger.merge(List.of(modelItem), Optional.empty(), ocr);
+
+        assertThat(merged).hasSize(1);
+        assertThat(merged.get(0).y()).isGreaterThan(0.2);
+        assertThat(merged.get(0).h()).isEqualTo(0.2);
+    }
+
+    @Test
+    void should_extend_box_to_include_intersecting_red_cluster() {
+        var modelItem = item(0.1, 0.2, 0.3, 0.2, "模型框", "", 0.9);
+        var red = new RedInkDetector.Result(List.of(new RedInkDetector.Box(0.15, 0.35, 0.05, 0.05)));
+
+        var merged = AnnotationMerger.merge(List.of(modelItem), Optional.of(red),
+                DeepSeekOcrClient.Result.EMPTY);
+
+        assertThat(merged).hasSize(1);
+        assertThat(merged.get(0).y() + merged.get(0).h()).isGreaterThanOrEqualTo(0.4);
+    }
+
+    @Test
+    void should_not_shift_box_when_ocr_union_would_grow_too_much() {
+        var modelItem = item(0.1, 0.1, 0.2, 0.1, "模型框", "", 0.9);
+        var red = new RedInkDetector.Result(List.of(new RedInkDetector.Box(0.15, 0.19, 0.05, 0.30)));
+
+        var merged = AnnotationMerger.merge(List.of(modelItem), Optional.of(red),
+                DeepSeekOcrClient.Result.EMPTY);
+
+        // 红迹扩展超过保护阈值时保留原框，红迹另补候选
+        assertThat(merged).extracting(ModelAnnotationParser.Item::label)
+                .contains("模型框");
+    }
 }

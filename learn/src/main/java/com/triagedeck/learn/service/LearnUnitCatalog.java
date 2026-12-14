@@ -1,18 +1,19 @@
 package com.triagedeck.learn.service;
 
-import java.util.LinkedHashMap;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
-import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import com.triagedeck.learn.api.LearnUnitView;
 
 /**
- * 把教材根级章节标题整理成任务创建时的单元下拉选项（ADR-0050 §2）。
+ * 把教材根级章节标题整理成任务创建时的单元下拉选项（ADR-0050 §2 / ADR-0051）。
  *
- * <p>英文取 {@code UNIT n} / {@code Starter Unit n}，中文取 {@code 第N单元}；识别不到结构时
- * 按根节点顺序编号，标签沿用原标题，不假装是单元。</p>
+ * <p>英文取 {@code UNIT n} / {@code Starter Unit n}，中文取 {@code 第N单元}；只要根节点里
+ * 存在带编号的单元，就忽略「前言 / 附录」等非单元根（此前这些根按序号回退，会与 UNIT 编号冲突，
+ * 把 UNIT 1 挤掉或错标）。完全没有带编号单元时才按根节点顺序回退，标签沿用原标题。</p>
  */
 final class LearnUnitCatalog {
 
@@ -28,51 +29,79 @@ final class LearnUnitCatalog {
         if (rootTitles == null || rootTitles.isEmpty()) {
             return List.of();
         }
-        Map<Integer, LearnUnitView> byNumber = new LinkedHashMap<>();
+        List<LearnUnitView> recognized = new ArrayList<>();
+        for (String raw : rootTitles) {
+            String title = raw == null ? "" : raw.strip();
+            LearnUnitView unit = parseUnit(title);
+            if (unit != null) {
+                recognized.add(unit);
+            }
+        }
+        if (!recognized.isEmpty()) {
+            return normalizeNumbers(recognized);
+        }
+        List<LearnUnitView> fallback = new ArrayList<>();
         int ordinal = 0;
         for (String raw : rootTitles) {
             ordinal++;
             String title = raw == null ? "" : raw.strip();
-            Parsed parsed = parse(title, ordinal);
-            byNumber.putIfAbsent(parsed.unitNo, new LearnUnitView(parsed.unitNo, parsed.label));
+            String label = title.length() <= 40 ? title : title.substring(0, 40);
+            fallback.add(new LearnUnitView(ordinal, label.isBlank() ? "第" + ordinal + "单元" : label));
         }
-        return byNumber.values().stream()
-                .sorted((a, b) -> Integer.compare(a.unitNo(), b.unitNo()))
+        return fallback;
+    }
+
+    /** 同时存在 Starter Unit 与 UNIT（或其它重号）时，按根顺序重新编号，避免选项互相覆盖。 */
+    private static List<LearnUnitView> normalizeNumbers(List<LearnUnitView> units) {
+        long distinct = units.stream().map(LearnUnitView::unitNo).distinct().count();
+        if (distinct < units.size()) {
+            List<LearnUnitView> sequential = new ArrayList<>(units.size());
+            for (int i = 0; i < units.size(); i++) {
+                sequential.add(new LearnUnitView(i + 1, units.get(i).label()));
+            }
+            return sequential;
+        }
+        return units.stream()
+                .sorted(Comparator.comparingInt(LearnUnitView::unitNo))
                 .toList();
     }
 
-    private record Parsed(int unitNo, String label) {
-    }
-
-    private static Parsed parse(String title, int ordinal) {
+    private static LearnUnitView parseUnit(String title) {
+        if (title.isEmpty()) {
+            return null;
+        }
         Matcher english = ENGLISH_UNIT.matcher(title);
         if (english.find()) {
-            int number = parseNumber(english.group(2), ordinal);
+            int number = parseNumber(english.group(2));
+            if (number <= 0) {
+                return null;
+            }
             String prefix = english.group(1) == null ? "UNIT " : "Starter Unit ";
-            return new Parsed(number, prefix + number);
+            return new LearnUnitView(number, prefix + number);
         }
         Matcher chinese = CHINESE_UNIT.matcher(title);
         if (chinese.find()) {
-            int number = parseNumber(chinese.group(1), ordinal);
-            return new Parsed(number, "第" + toChineseNumber(number) + "单元");
+            int number = parseNumber(chinese.group(1));
+            if (number > 0) {
+                return new LearnUnitView(number, "第" + toChineseNumber(number) + "单元");
+            }
         }
-        String fallback = title.length() <= 40 ? title : title.substring(0, 40);
-        return new Parsed(ordinal, fallback.isBlank() ? "第" + ordinal + "单元" : fallback);
+        return null;
     }
 
-    private static int parseNumber(String text, int fallback) {
+    private static int parseNumber(String text) {
         String value = text == null ? "" : text.strip();
         if (value.isEmpty()) {
-            return fallback;
+            return -1;
         }
         try {
             int number = Integer.parseInt(value);
-            return number > 0 ? number : fallback;
+            return number > 0 ? number : -1;
         } catch (NumberFormatException ignored) {
             // 中文数字或非法值走下面
         }
         int chinese = parseChineseNumber(value);
-        return chinese > 0 ? chinese : fallback;
+        return chinese > 0 ? chinese : -1;
     }
 
     private static int parseChineseNumber(String text) {

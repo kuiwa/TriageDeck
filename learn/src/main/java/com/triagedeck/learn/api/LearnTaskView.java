@@ -10,6 +10,7 @@ public record LearnTaskView(
         UUID gradeId,
         String title,
         Integer unitNo,
+        String unitLabel,
         String status,
         int progress,
         int imageCount,

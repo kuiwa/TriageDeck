@@ -25,6 +25,8 @@ public class AiProperties {
     private String visionModel = "";
     private String defaultModelId = "";
     private Duration timeout = Duration.ofSeconds(60);
+    /** 单次调用输出上限；防止异常长输出（如思考模式思维链）推高成本（ADR-0051）。 */
+    private int maxTokens = 4096;
     private List<ModelConfig> models = new ArrayList<>();
 
     public static class ModelConfig {
@@ -146,6 +148,14 @@ public class AiProperties {
 
     public void setTimeout(Duration timeout) {
         this.timeout = timeout;
+    }
+
+    public int getMaxTokens() {
+        return maxTokens;
+    }
+
+    public void setMaxTokens(int maxTokens) {
+        this.maxTokens = maxTokens;
     }
 
     public List<ModelConfig> getModels() {

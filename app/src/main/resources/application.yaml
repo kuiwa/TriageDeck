@@ -105,6 +105,8 @@ app:
     # 学习中心的试卷错题识别需要多模态模型；留空时该功能降级为人工标注（ADR-0037 §3）
     vision-model: ${AI_VISION_MODEL:}
     timeout: 60s
+    # 单次调用输出 token 上限（ADR-0051：防止异常长输出推高成本）
+    max-tokens: ${AI_MAX_TOKENS:4096}
     # 多模型选择（ADR-0050 §0.4）：旧键合成默认模型（id=default），下列条目配置齐全才会出现在前端
     default-model-id: ${AI_DEFAULT_MODEL_ID:}
     models:

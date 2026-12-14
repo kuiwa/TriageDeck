@@ -2,14 +2,16 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { learnApi, type Annotation, type Chapter, type Task } from "../api";
 
 /**
- * 在原图上标注错题。
+ * 在原图上查看/标注错题。
+ * - 默认查看模式（可缩放查看），点「编辑标注」才进入编辑；「退出编辑」丢弃未保存改动。
+ * - 框坐标以相对宽高的 0..1 存储；拖动/缩放只是本地预览，点「保存修改」才提交（ADR-0051）。
  * - 图片通过带 Bearer 的接口取成 blob 再显示（不暴露静态 URL）。
- * - 框坐标以相对宽高的 0..1 存储，缩放窗口不丢位置。
- * - 在图片上拖拽即可新建标注；点击已有框可编辑/删除。
  */
 
 const ERROR_TYPES = ["计算错误", "概念错误", "审题错误", "书写错误", "其他"];
 const QUESTION_TYPES = ["选择", "填空", "计算", "解答", "阅读", "写作", "听力", "实验", "其他", "未分类"];
+
+type Mode = "view" | "edit";
 
 interface Draft {
   x: number;
@@ -20,6 +22,9 @@ interface Draft {
 
 const MIN_BOX = 0.01;
 const LOW_CONFIDENCE = 0.75;
+const MIN_ZOOM = 1;
+const MAX_ZOOM = 3;
+const ZOOM_STEP = 0.25;
 
 type BoxInteraction = {
   kind: "move" | "resize";
@@ -36,9 +41,11 @@ export function AnnotationCanvas(props: {
   const { task } = props;
   const [imageIndex, setImageIndex] = useState(0);
   const [imageUrl, setImageUrl] = useState<string | null>(null);
+  const [mode, setMode] = useState<Mode>("view");
+  const [zoom, setZoom] = useState(1);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
-  const [editing, setEditing] = useState<{ id: string; box: Draft } | null>(null);
+  const [pending, setPending] = useState<{ id: string; box: Draft } | null>(null);
   const [label, setLabel] = useState("");
   const [stem, setStem] = useState("");
   const [errorType, setErrorType] = useState(ERROR_TYPES[0]);
@@ -48,7 +55,7 @@ export function AnnotationCanvas(props: {
   const surfaceRef = useRef<HTMLDivElement>(null);
   const dragStart = useRef<{ x: number; y: number } | null>(null);
   const interaction = useRef<BoxInteraction | null>(null);
-  const editingRef = useRef<{ id: string; box: Draft } | null>(null);
+  const pendingRef = useRef<{ id: string; box: Draft } | null>(null);
 
   const image = task.images[imageIndex] ?? null;
   const selected = useMemo(
@@ -56,18 +63,25 @@ export function AnnotationCanvas(props: {
     [task.annotations, selectedId],
   );
 
-  useEffect(() => {
-    setImageIndex(0);
+  const resetEditingState = () => {
     setSelectedId(null);
     setDraft(null);
-    setEditing(null);
-    editingRef.current = null;
+    setPending(null);
+    pendingRef.current = null;
     interaction.current = null;
+    dragStart.current = null;
     setLabel("");
     setStem("");
-    setChapterId("");
     setErrorType(ERROR_TYPES[0]);
     setQuestionType(QUESTION_TYPES[QUESTION_TYPES.length - 1]);
+    setChapterId("");
+  };
+
+  useEffect(() => {
+    setMode("view");
+    setZoom(1);
+    setImageIndex(0);
+    resetEditingState();
   }, [task.id]);
 
   useEffect(() => {
@@ -118,56 +132,30 @@ export function AnnotationCanvas(props: {
     };
   };
 
-  const updateEditing = (value: { id: string; box: Draft } | null) => {
-    editingRef.current = value;
-    setEditing(value);
+  const updatePending = (value: { id: string; box: Draft } | null) => {
+    pendingRef.current = value;
+    setPending(value);
   };
 
   const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
 
-  // 拖动/缩放已有框后立即保存几何；文本与归属不变，避免把知识点冲掉。
-  const persistBox = async (id: string, box: Draft) => {
-    const annotation = task.annotations.find(item => item.id === id);
-    if (!annotation) return;
-    if (
-      annotation.x === box.x &&
-      annotation.y === box.y &&
-      annotation.w === box.w &&
-      annotation.h === box.h
-    ) {
-      return;
-    }
-    try {
-      await learnApi.updateAnnotation(task.id, annotation.id, {
-        imageId: annotation.imageId,
-        x: box.x,
-        y: box.y,
-        w: box.w,
-        h: box.h,
-        label: annotation.label,
-        errorType: annotation.errorType,
-        questionType: annotation.questionType,
-        stem: annotation.stem ?? "",
-        chapterId: annotation.chapterId,
-        knowledgePointId: annotation.knowledgePointId,
-      });
-      await props.onChanged();
-    } catch (e) {
-      props.onError(e instanceof Error ? e.message : String(e));
-    }
+  const exitEdit = () => {
+    setMode("view");
+    resetEditingState();
   };
 
   const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (!image) return;
+    if (!image || mode !== "edit") return;
     const point = ratio(event.clientX, event.clientY);
     dragStart.current = point;
     setDraft({ x: point.x, y: point.y, w: 0, h: 0 });
     setSelectedId(null);
-    updateEditing(null);
+    updatePending(null);
     event.currentTarget.setPointerCapture(event.pointerId);
   };
 
   const onPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (mode !== "edit") return;
     const active = interaction.current;
     const point = ratio(event.clientX, event.clientY);
     if (active) {
@@ -187,7 +175,7 @@ export function AnnotationCanvas(props: {
           h: clamp(active.origin.h + point.y - active.start.y, MIN_BOX, 1 - active.origin.y),
         };
       }
-      updateEditing({ id: active.id, box });
+      updatePending({ id: active.id, box });
       return;
     }
     const start = dragStart.current;
@@ -201,13 +189,17 @@ export function AnnotationCanvas(props: {
   };
 
   const onPointerUp = () => {
+    if (mode !== "edit") return;
     const active = interaction.current;
     interaction.current = null;
     if (active) {
-      const edited = editingRef.current;
-      updateEditing(null);
-      if (edited && edited.id === active.id) {
-        void persistBox(edited.id, edited.box);
+      const edited = pendingRef.current;
+      const annotation = task.annotations.find(item => item.id === active.id);
+      if (!edited || !annotation
+        || (edited.box.x === annotation.x && edited.box.y === annotation.y
+          && edited.box.w === annotation.w && edited.box.h === annotation.h)) {
+        // 没有实际移动：不做持久化，也不保留预览态
+        updatePending(null);
       }
       return;
     }
@@ -250,13 +242,16 @@ export function AnnotationCanvas(props: {
   const saveSelected = async () => {
     if (!selected || !label.trim()) return;
     try {
+      const box = pending && pending.id === selected.id
+        ? pending.box
+        : { x: selected.x, y: selected.y, w: selected.w, h: selected.h };
       const keepKnowledgePoint = chapterId === (selected.chapterId ?? "");
       await learnApi.updateAnnotation(task.id, selected.id, {
         imageId: selected.imageId,
-        x: selected.x,
-        y: selected.y,
-        w: selected.w,
-        h: selected.h,
+        x: box.x,
+        y: box.y,
+        w: box.w,
+        h: box.h,
         label: label.trim(),
         errorType,
         questionType,
@@ -264,6 +259,7 @@ export function AnnotationCanvas(props: {
         chapterId: chapterId || null,
         knowledgePointId: keepKnowledgePoint ? selected.knowledgePointId : null,
       });
+      updatePending(null);
       setSelectedId(null);
       await props.onChanged();
     } catch (e) {
@@ -271,10 +267,15 @@ export function AnnotationCanvas(props: {
     }
   };
 
+  const undoPending = () => {
+    updatePending(null);
+  };
+
   const removeSelected = async () => {
     if (!selected) return;
     try {
       await learnApi.deleteAnnotation(task.id, selected.id);
+      updatePending(null);
       setSelectedId(null);
       await props.onChanged();
     } catch (e) {
@@ -283,8 +284,10 @@ export function AnnotationCanvas(props: {
   };
 
   const pick = (annotation: Annotation) => {
+    if (mode !== "edit") return;
     setSelectedId(annotation.id);
     setDraft(null);
+    updatePending(null);
     setLabel(annotation.label);
     setStem(annotation.stem ?? "");
     setErrorType(annotation.errorType || ERROR_TYPES[0]);
@@ -297,6 +300,7 @@ export function AnnotationCanvas(props: {
     annotation: Annotation,
     kind: "move" | "resize",
   ) => {
+    if (mode !== "edit") return;
     event.stopPropagation();
     const origin = { x: annotation.x, y: annotation.y, w: annotation.w, h: annotation.h };
     interaction.current = {
@@ -306,7 +310,7 @@ export function AnnotationCanvas(props: {
       origin,
     };
     pick(annotation);
-    updateEditing({ id: annotation.id, box: origin });
+    updatePending({ id: annotation.id, box: origin });
     event.currentTarget.setPointerCapture(event.pointerId);
   };
 
@@ -315,6 +319,8 @@ export function AnnotationCanvas(props: {
   }
 
   const activeImageAnnotations = task.annotations.filter(annotation => annotation.imageId === image?.id);
+  const zoomIn = () => setZoom(prev => Math.min(MAX_ZOOM, Number((prev + ZOOM_STEP).toFixed(2))));
+  const zoomOut = () => setZoom(prev => Math.max(MIN_ZOOM, Number((prev - ZOOM_STEP).toFixed(2))));
 
   return (
     <div className="annotator">
@@ -325,9 +331,10 @@ export function AnnotationCanvas(props: {
             className={index === imageIndex ? "active" : ""}
             onClick={() => {
               setImageIndex(index);
+              setZoom(1);
               setSelectedId(null);
               setDraft(null);
-              updateEditing(null);
+              updatePending(null);
               interaction.current = null;
               dragStart.current = null;
             }}
@@ -337,131 +344,178 @@ export function AnnotationCanvas(props: {
         ))}
       </div>
 
+      <div className="annotator-toolbar">
+        <div className="annotator-zoom">
+          <button onClick={zoomOut} disabled={zoom <= MIN_ZOOM} title="缩小">
+            －
+          </button>
+          <span>{Math.round(zoom * 100)}%</span>
+          <button onClick={zoomIn} disabled={zoom >= MAX_ZOOM} title="放大">
+            ＋
+          </button>
+          <button onClick={() => setZoom(1)} disabled={zoom === 1}>
+            适应宽度
+          </button>
+        </div>
+        <div className="annotator-mode">
+          {mode === "view" ? (
+            <>
+              <span className="learn-hint">查看模式：可缩放查看题目，点「编辑标注」修改框与描述。</span>
+              <button className="learn-primary" onClick={() => setMode("edit")}>
+                编辑标注
+              </button>
+            </>
+          ) : (
+            <>
+              <span className="learn-hint">编辑模式：拖拽新建/移动/缩放框，保存后才会生效。</span>
+              <button className="learn-secondary" onClick={exitEdit}>
+                退出编辑
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+
       <div className="annotator-legend">
         <span className="legend-item legend-model">AI 标注</span>
         <span className="legend-item legend-low">待确认</span>
         <span className="legend-item legend-manual">手工</span>
       </div>
 
-      <div
-        ref={surfaceRef}
-        className="annotator-surface"
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={onPointerUp}
-      >
-        {imageUrl && <img src={imageUrl} alt={`试卷第 ${image?.ordinal} 页`} draggable={false} />}
-        {activeImageAnnotations.map(annotation => {
-          const box = editing?.id === annotation.id ? editing.box : annotation;
-          const selectedBox = annotation.id === selectedId;
-          const lowConfidence = annotation.source === "MODEL" && annotation.confidence < LOW_CONFIDENCE;
-          const sourceClass = annotation.source === "MODEL" ? "model" : "manual";
-          return (
+      <div className="annotator-viewport">
+        <div
+          ref={surfaceRef}
+          className={`annotator-surface ${mode === "edit" ? "editing" : "viewing"}`}
+          style={{ width: `${zoom * 100}%` }}
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={onPointerUp}
+          onPointerCancel={onPointerUp}
+        >
+          {imageUrl && <img src={imageUrl} alt={`试卷第 ${image?.ordinal} 页`} draggable={false} />}
+          {activeImageAnnotations.map(annotation => {
+            const box = pending?.id === annotation.id ? pending.box : annotation;
+            const selectedBox = annotation.id === selectedId;
+            const lowConfidence = annotation.source === "MODEL" && annotation.confidence < LOW_CONFIDENCE;
+            const sourceClass = annotation.source === "MODEL" ? "model" : "manual";
+            return (
+              <div
+                key={annotation.id}
+                className={`box ${sourceClass}${selectedBox ? " selected" : ""}${lowConfidence ? " low" : ""}`}
+                style={{
+                  left: `${box.x * 100}%`,
+                  top: `${box.y * 100}%`,
+                  width: `${box.w * 100}%`,
+                  height: `${box.h * 100}%`,
+                }}
+                onPointerDown={event => startBoxInteraction(event, annotation, "move")}
+              >
+                <span>{annotation.label}</span>
+                <em className="box-badge">
+                  {annotation.source === "MODEL" ? (lowConfidence ? "AI·待确认" : "AI") : "手工"}
+                </em>
+                {selectedBox && mode === "edit" && (
+                  <i
+                    className="box-handle"
+                    onPointerDown={event => startBoxInteraction(event, annotation, "resize")}
+                  />
+                )}
+              </div>
+            );
+          })}
+          {draft && mode === "edit" && (
             <div
-              key={annotation.id}
-              className={`box ${sourceClass}${selectedBox ? " selected" : ""}${lowConfidence ? " low" : ""}`}
+              className="box draft"
               style={{
-                left: `${box.x * 100}%`,
-                top: `${box.y * 100}%`,
-                width: `${box.w * 100}%`,
-                height: `${box.h * 100}%`,
+                left: `${draft.x * 100}%`,
+                top: `${draft.y * 100}%`,
+                width: `${draft.w * 100}%`,
+                height: `${draft.h * 100}%`,
               }}
-              onPointerDown={event => startBoxInteraction(event, annotation, "move")}
-            >
-              <span>{annotation.label}</span>
-              <em className="box-badge">
-                {annotation.source === "MODEL" ? (lowConfidence ? "AI·待确认" : "AI") : "手工"}
-              </em>
-              {selectedBox && (
-                <i
-                  className="box-handle"
-                  onPointerDown={event => startBoxInteraction(event, annotation, "resize")}
-                />
-              )}
-            </div>
-          );
-        })}
-        {draft && (
-          <div
-            className="box draft"
-            style={{
-              left: `${draft.x * 100}%`,
-              top: `${draft.y * 100}%`,
-              width: `${draft.w * 100}%`,
-              height: `${draft.h * 100}%`,
-            }}
-          />
-        )}
+            />
+          )}
+        </div>
       </div>
 
-      <div className="annotator-form">
-        <label>
-          错题描述
-          <input
-            value={label}
-            onChange={e => setLabel(e.target.value)}
-            placeholder="例如：3.5×4 的小数点位置错误"
-          />
-        </label>
-        <label>
-          题干（可选，参与教材匹配）
-          <textarea
-            value={stem}
-            onChange={e => setStem(e.target.value)}
-            rows={2}
-            maxLength={500}
-            placeholder="抄写题目原文，比「第3题错了」更容易定位到章节"
-          />
-        </label>
-        <label>
-          错因
-          <select value={errorType} onChange={e => setErrorType(e.target.value)}>
-            {ERROR_TYPES.map(type => (
-              <option key={type} value={type}>
-                {type}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          题型
-          <select value={questionType} onChange={e => setQuestionType(e.target.value)}>
-            {QUESTION_TYPES.map(type => (
-              <option key={type} value={type}>
-                {type}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          对应章节
-          <select value={chapterId} onChange={e => setChapterId(e.target.value)}>
-            <option value="">不关联</option>
-            {chapters.map(chapter => (
-              <option key={chapter.id} value={chapter.id}>
-                {chapter.path}
-              </option>
-            ))}
-          </select>
-        </label>
-        {draft ? (
-          <button className="learn-primary" onClick={() => void saveDraft()}>
-            保存新标注
-          </button>
-        ) : selected ? (
-          <>
-            <button className="learn-primary" onClick={() => void saveSelected()}>
-              保存修改
+      {mode === "edit" && (
+        <div className="annotator-form">
+          <label>
+            错题描述
+            <input
+              value={label}
+              onChange={e => setLabel(e.target.value)}
+              placeholder="例如：3.5×4 的小数点位置错误"
+            />
+          </label>
+          <label>
+            题干（可选，参与教材匹配）
+            <textarea
+              value={stem}
+              onChange={e => setStem(e.target.value)}
+              rows={2}
+              maxLength={500}
+              placeholder="抄写题目原文，比「第3题错了」更容易定位到章节"
+            />
+          </label>
+          <label>
+            错因
+            <select value={errorType} onChange={e => setErrorType(e.target.value)}>
+              {ERROR_TYPES.map(type => (
+                <option key={type} value={type}>
+                  {type}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            题型
+            <select value={questionType} onChange={e => setQuestionType(e.target.value)}>
+              {QUESTION_TYPES.map(type => (
+                <option key={type} value={type}>
+                  {type}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            对应章节
+            <select value={chapterId} onChange={e => setChapterId(e.target.value)}>
+              <option value="">不关联</option>
+              {chapters.map(chapter => (
+                <option key={chapter.id} value={chapter.id}>
+                  {chapter.path}
+                </option>
+              ))}
+            </select>
+          </label>
+          {draft ? (
+            <button className="learn-primary" onClick={() => void saveDraft()}>
+              保存新标注
             </button>
-            <button className="learn-danger" onClick={() => void removeSelected()}>
-              删除标注
-            </button>
-            <span className="learn-hint">可直接拖动框移动，拖右下角手柄缩放。</span>
-          </>
-        ) : (
-          <span className="learn-hint">在图片上拖拽框选错题，然后填写描述。</span>
-        )}
-      </div>
+          ) : selected ? (
+            <>
+              <button className="learn-primary" onClick={() => void saveSelected()}>
+                保存修改
+              </button>
+              {pending && pending.id === selected.id && (
+                <button className="learn-secondary" onClick={undoPending}>
+                  撤销框调整
+                </button>
+              )}
+              <button className="learn-danger" onClick={() => void removeSelected()}>
+                删除标注
+              </button>
+              <span className="learn-hint">拖动框移动、拖右下角手柄缩放；未保存前不会写入。</span>
+            </>
+          ) : (
+            <span className="learn-hint">在图片上拖拽框选错题，然后填写描述。</span>
+          )}
+        </div>
+      )}
+
+      {mode === "view" && (
+        <p className="learn-hint">查看模式只读展示；切到编辑后可拖动/缩放/删除或新增标注。</p>
+      )}
 
       {activeImageAnnotations.length > 0 && (
         <ul className="annotator-list">
