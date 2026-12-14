@@ -10,6 +10,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /** 单任务总结（契约 #47–#48）。 */
@@ -25,8 +26,9 @@ public class LearnSummaryController {
     @PostMapping("/api/learn/tasks/{taskId}/summary")
     @RequirePermission(obj = "learn", act = "write")
     public LearnSummaryView generate(@AuthenticationPrincipal CurrentActor actor,
-                                     @PathVariable UUID taskId) {
-        return service.generate(actor, taskId);
+                                     @PathVariable UUID taskId,
+                                     @RequestParam(required = false) String modelId) {
+        return service.generate(actor, taskId, modelId);
     }
 
     @GetMapping("/api/learn/tasks/{taskId}/summary")

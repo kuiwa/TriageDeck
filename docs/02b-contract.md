@@ -189,6 +189,8 @@
 | 标注框 | `x,y ≥ 0`、`w,h > 0`、`x+w ≤ 1`、`y+h ≤ 1`（相对图片宽高的归一化值） | 400 `VALIDATION_FAILED` |
 | 标注 `label` | 必填；strip 后 1..200 | 400 `VALIDATION_FAILED` |
 | 标注 `errorType` | 可选；`计算错误` / `概念错误` / `审题错误` / `书写错误` / `其他`，缺省归为 `其他` | 自动归一 |
+| 标注 `questionType` | 可选；`选择` / `填空` / `计算` / `解答` / `阅读` / `写作` / `听力` / `实验` / `其他` / `未分类`，缺省 `未分类`（ADR-0050） | 自动归一 |
+| 任务 `unitNo` | 可选（前端必选，含「未知」=null）；整数 1..99（ADR-0050） | 400 `VALIDATION_FAILED` |
 | 教材导入请求体 | ≤8MB（`app.learn.max-textbook-bytes`，按**实际读取字节数**计数，chunked 无效绕过）；单条切片 ≤2000 字（默认 500 字，超出按段落优先切分） | 400（超限）/ 自动切分 |
 | 教材章节 `content` | ≤20000 字（ADR-0039）；入库时按 `app.learn.max-chunk-chars`（默认 500）切成切片 | 400 `VALIDATION_FAILED` |
 | 教材章节 `pageFrom/pageTo` | 可选正整数，`pageFrom ≤ pageTo`；只在来源带页码（MinerU JSON）时有值（ADR-0045） | 400 `VALIDATION_FAILED` |
@@ -226,6 +228,7 @@
 |---|---|
 | `LearnerRole`（档案自述身份） | `PARENT`、`TEACHER`、`STUDENT` |
 | `AnnotationSource` | `MODEL`（模型识别）、`MANUAL`（用户新增或修改后） |
+| `QuestionType`（答题题型） | `选择`、`填空`、`计算`、`解答`、`阅读`、`写作`、`听力`、`实验`、`其他`、`未分类` |
 | `TextbookSource` | `BUILTIN`（随镜像发布的示例教材）、`UPLOADED`（管理员导入） |
 | `LearnTextbookJobStatus`（教材解析任务） | `PENDING`（已落盘待解析）、`PARSING`（解析中，`progress` 0..99）、`READY`（草稿可校对）、`FAILED`（原因在 `message`） |
 | 任务标题 | 可选；缺省 `作业 <业务日期>`；最大 200 |
@@ -527,6 +530,7 @@
 | `owner_subject` | `varchar(128)` | 否 | — | 归属用户 |
 | `child_id` | `uuid` | 否 | — | → `learn_child`，级联删除 |
 | `grade_id` | `uuid` | 是 | — | → `learn_child_grade`，`on delete set null` |
+| `unit_no` | `smallint` | 是 | — | 单元/UNIT 编号 1..99；null=未知（V8，ADR-0050） |
 | `title` | `varchar(200)` | 否 | `''` | 展示名 |
 | `status` | `varchar(16)` | 否 | — | 见 §1.7 |
 | `progress` | `int` | 否 | `0` | `ck_learn_upload_task_progress` 0..100 |
@@ -560,6 +564,7 @@
 | `x` / `y` / `w` / `h` | `numeric(6,5)` | 否 | — | 归一化坐标，`ck_learn_annotation_box` 约束在 0..1 内 |
 | `label` | `varchar(200)` | 否 | — | 错题描述 |
 | `error_type` | `varchar(32)` | 否 | `''` | 见 §1.6 |
+| `question_type` | `varchar(32)` | 否 | `'未分类'` | 题型字典见 §1.7（V8，ADR-0050） |
 | `stem` | `varchar(500)` | 否 | `''` | 视觉模型抽出的题干；匹配教材时优先于 `label`（ADR-0045） |
 | `chapter_id` | `uuid` | 是 | — | `on delete set null` |
 | `knowledge_point_id` | `uuid` | 是 | — | `on delete set null` |
@@ -1146,9 +1151,9 @@
 
 ### #36 `POST /api/learn/tasks`
 
-权限 `learn:write`。请求体 `{"childId":"uuid","gradeId":"uuid（可选）","title":"单元测验"}`。
-`gradeId` 缺省取该孩子当前生效年级；没有生效年级则 400。返回 `LearnTaskView`（`status=PENDING`）。
-错误：400、401、403、404。
+权限 `learn:write`。请求体 `{"childId":"uuid","gradeId":"uuid（可选）","title":"单元测验","unitNo":3}`。
+`gradeId` 缺省取该孩子当前生效年级；没有生效年级则 400；`unitNo` 可为 null（未知），非空须在 1..99。
+返回 `LearnTaskView`（`status=PENDING`，带 `unitNo`）。错误：400、401、403、404。
 
 ### #37 `GET /api/learn/tasks?childId&page&size`
 
@@ -1160,12 +1165,12 @@
 权限 `learn:read`。返回：
 
 ```json
-{ "id": "uuid", "childId": "uuid", "gradeId": "uuid", "title": "单元测验",
+{ "id": "uuid", "childId": "uuid", "gradeId": "uuid", "title": "单元测验", "unitNo": 3,
   "status": "ANALYZED", "progress": 100, "imageCount": 2, "errorMessage": "",
   "createdAt": "…", "updatedAt": "…",
   "images": [{ "id": "uuid", "ordinal": 1, "fileName": "p1.jpg", "contentType": "image/jpeg", "byteSize": 12345 }],
   "annotations": [ { "id": "uuid", "imageId": "uuid", "x": 0.1, "y": 0.2, "w": 0.3, "h": 0.1,
-                     "label": "积的小数点位置错误", "errorType": "计算错误",
+                     "label": "积的小数点位置错误", "errorType": "计算错误", "questionType": "计算",
                      "chapterId": "uuid", "chapterPath": "第一单元 小数乘法 / 1.1 小数乘整数",
                      "knowledgePointId": "uuid", "knowledgePointName": "积中小数点定位",
                      "confidence": 0.8, "source": "MODEL" } ],
@@ -1193,9 +1198,10 @@
 
 权限 `learn:write`。任务回到 `PENDING`。错误：401、403、404。
 
-### #43 `POST /api/learn/tasks/{taskId}/analyze`
+### #43 `POST /api/learn/tasks/{taskId}/analyze?modelId`
 
-权限 `learn:write`。异步触发视觉识别，立即返回 `status=ANALYZING`；前端轮询 `#38` 的 `progress`。
+权限 `learn:write`。`modelId` 可选（缺省用默认模型，非法或无视觉模型返回 400）。
+异步触发视觉识别，立即返回 `status=ANALYZING`；前端轮询 `#38` 的 `progress`。
 已在 `ANALYZING` 时幂等返回当前状态。无图片、状态不允许（`SUMMARIZED`）返回 400。
 未配置 `app.ai.vision-model` 时不报错：任务仍进入 `ANALYZED`，但无模型标注，`errorMessage` 提示需人工标注。
 错误：400、401、403、404。
@@ -1206,7 +1212,7 @@
 
 ```json
 { "imageId": "uuid", "x": 0.1, "y": 0.2, "w": 0.3, "h": 0.1, "label": "积的小数点位置错误",
-  "errorType": "计算错误", "chapterId": "uuid（可选）", "knowledgePointId": "uuid（可选）" }
+  "errorType": "计算错误", "questionType": "计算", "chapterId": "uuid（可选）", "knowledgePointId": "uuid（可选）" }
 ```
 
 - 坐标必须归一化在 0..1 内且 `w,h > 0`。
@@ -1222,9 +1228,9 @@
 
 权限 `learn:write`。错误：401、403、404。
 
-### #47 `POST /api/learn/tasks/{taskId}/summary`
+### #47 `POST /api/learn/tasks/{taskId}/summary?modelId`
 
-权限 `learn:write`。要求状态为 `ANALYZED` 或 `SUMMARIZED`，否则 400。生成后任务置 `SUMMARIZED`。返回：
+权限 `learn:write`。`modelId` 可选（非法返回 400）。要求状态为 `ANALYZED` 或 `SUMMARIZED`，否则 400。生成后任务置 `SUMMARIZED`。返回：
 
 ```json
 { "taskId": "uuid", "content": "## 错题概览\n…", "degraded": false, "model": "gpt-4o-mini", "createdAt": "…" }
@@ -1238,9 +1244,9 @@
 
 权限 `learn:read`。返回 `#47` 的结构；还没有总结返回 404。错误：401、403、404。
 
-### #49 `POST /api/learn/stage-reports`
+### #49 `POST /api/learn/stage-reports?modelId`
 
-权限 `learn:write`。请求体：
+权限 `learn:write`。`modelId` 可选（非法返回 400）。请求体：
 
 ```json
 { "childId": "uuid", "from": "2026-12-01", "to": "2026-12-10", "taskIds": ["uuid"] }
@@ -1257,6 +1263,21 @@
 ### #51 `GET /api/learn/stage-reports/{id}`
 
 权限 `learn:read`。错误：401、403、404。
+
+### #59 `GET /api/learn/models`
+
+权限 `learn:read`。返回可选模型（不含 base-url 与密钥）：
+
+```json
+{ "defaultModelId": "default",
+  "items": [{ "id": "default", "label": "DeepSeek（deepseek-flash）",
+              "textModel": "deepseek-flash", "visionModel": "deepseek-flash" }] }
+```
+
+### #60 `GET /api/learn/tasks/units?gradeId=uuid`
+
+权限 `learn:read`。按该年级绑定的教材根级章节返回单元选项（`unitNo` 1..99、`label`），
+教材未导入或没有根级章节时返回空数组。错误：401、403、404。
 
 ### 天气分级规则与日报告警
 

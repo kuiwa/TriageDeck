@@ -19,12 +19,14 @@ import com.triagedeck.learn.api.LearnTaskCreateRequest;
 import com.triagedeck.learn.api.LearnTaskPage;
 import com.triagedeck.learn.api.LearnTaskSummaryView;
 import com.triagedeck.learn.api.LearnTaskView;
+import com.triagedeck.learn.api.LearnUnitView;
 import com.triagedeck.learn.config.LearnProperties;
 import com.triagedeck.learn.domain.AnnotationSource;
 import com.triagedeck.learn.domain.LearnTaskStatus;
 import com.triagedeck.learn.repo.LearnSummaryRepository;
 import com.triagedeck.learn.repo.LearnTaskRepository;
 import com.triagedeck.learn.repo.LearnTextbookRepository;
+import com.triagedeck.platform.model.ModelGateway;
 import com.triagedeck.security.auth.CurrentActor;
 
 import jakarta.annotation.PreDestroy;
@@ -59,6 +61,7 @@ public class LearnTaskService {
     private final LearnProfileService profileService;
     private final LearnUploadStore uploadStore;
     private final LearnAnalysisService analysisService;
+    private final ModelGateway modelGateway;
     private final LearnProperties properties;
     private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
 
@@ -68,6 +71,7 @@ public class LearnTaskService {
                             LearnProfileService profileService,
                             LearnUploadStore uploadStore,
                             LearnAnalysisService analysisService,
+                            ModelGateway modelGateway,
                             LearnProperties properties) {
         this.taskRepository = taskRepository;
         this.summaryRepository = summaryRepository;
@@ -75,6 +79,7 @@ public class LearnTaskService {
         this.profileService = profileService;
         this.uploadStore = uploadStore;
         this.analysisService = analysisService;
+        this.modelGateway = modelGateway;
         this.properties = properties;
     }
 
@@ -106,17 +111,33 @@ public class LearnTaskService {
         if (title.length() > 200) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         }
+        Integer unitNo = request.unitNo();
+        if (unitNo != null && (unitNo < 1 || unitNo > 99)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        }
         UUID id = UUID.randomUUID();
-        taskRepository.insertTask(id, actor.subject(), request.childId(), grade.id(), title, Instant.now());
+        taskRepository.insertTask(id, actor.subject(), request.childId(), grade.id(), unitNo, title,
+                Instant.now());
         return detail(actor, id);
+    }
+
+    /** 教材根级单元选项（ADR-0050 §2）；教材未导入时返回空数组。 */
+    @Transactional(readOnly = true)
+    public List<LearnUnitView> units(CurrentActor actor, UUID gradeId) {
+        LearnGradeView grade = profileService.requireGrade(actor, gradeId);
+        return textbookRepository
+                .findIdByKey(grade.subject(), grade.grade(), grade.publisher(), grade.edition())
+                .map(textbookRepository::rootChapterTitles)
+                .map(LearnUnitCatalog::options)
+                .orElse(List.of());
     }
 
     @Transactional(readOnly = true)
     public LearnTaskView detail(CurrentActor actor, UUID taskId) {
         LearnTaskRepository.TaskRow task = requireTask(actor, taskId);
         return new LearnTaskView(
-                task.id(), task.childId(), task.gradeId(), task.title(), task.status(),
-                task.progress(), task.imageCount(), task.errorMessage(),
+                task.id(), task.childId(), task.gradeId(), task.title(), task.unitNo(),
+                task.status(), task.progress(), task.imageCount(), task.errorMessage(),
                 task.createdAt(), task.updatedAt(),
                 taskRepository.findImages(taskId).stream()
                         .map(image -> new LearnImageView(image.id(), image.ordinal(), image.fileName(),
@@ -215,6 +236,11 @@ public class LearnTaskService {
     /** 触发异步分析，立即返回 ANALYZING；重复触发按幂等处理（已在分析中则直接返回）。 */
     @Transactional
     public LearnTaskView startAnalysis(CurrentActor actor, UUID taskId) {
+        return startAnalysis(actor, taskId, "");
+    }
+
+    @Transactional
+    public LearnTaskView startAnalysis(CurrentActor actor, UUID taskId, String modelId) {
         LearnTaskRepository.TaskRow task = requireTask(actor, taskId);
         if (LearnTaskStatus.ANALYZING.name().equals(task.status())) {
             return detail(actor, taskId);
@@ -225,6 +251,13 @@ public class LearnTaskService {
         if (task.imageCount() == 0) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         }
+        String effectiveModel = modelId == null ? "" : modelId.strip();
+        if (!effectiveModel.isEmpty()) {
+            if (!modelGateway.isConfigured(effectiveModel)
+                    || modelGateway.visionModelName(effectiveModel).isBlank()) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+            }
+        }
         LearnGradeView grade = task.gradeId() == null
                 ? profileService.requireEffectiveGrade(actor, task.childId())
                 : profileService.findGrade(task.childId(), task.gradeId())
@@ -232,7 +265,7 @@ public class LearnTaskService {
         taskRepository.updateState(taskId, LearnTaskStatus.ANALYZING.name(), 1, "", Instant.now());
         String subject = grade.subject();
         String gradeName = grade.grade();
-        executor.submit(() -> analysisService.analyze(taskId, subject, gradeName));
+        executor.submit(() -> analysisService.analyze(taskId, subject, gradeName, effectiveModel));
         return detail(actor, taskId);
     }
 
@@ -246,6 +279,7 @@ public class LearnTaskService {
         UUID id = UUID.randomUUID();
         taskRepository.insertAnnotation(id, taskId, imageId, box[0], box[1], box[2], box[3],
                 truncate(request.label().strip(), 200), AnnotationErrorTypes.normalize(request.errorType()),
+                QuestionTypes.normalize(request.questionType()),
                 normalizeStem(request.stem()),
                 assignment.chapterId(), assignment.knowledgePointId(), 1.0,
                 AnnotationSource.MANUAL.name(), Instant.now());
@@ -270,6 +304,7 @@ public class LearnTaskService {
         Assignment assignment = resolveAssignment(request.chapterId(), request.knowledgePointId());
         boolean updated = taskRepository.updateAnnotation(taskId, annotationId, box[0], box[1], box[2], box[3],
                 truncate(request.label().strip(), 200), AnnotationErrorTypes.normalize(request.errorType()),
+                QuestionTypes.normalize(request.questionType()),
                 normalizeStem(request.stem()),
                 assignment.chapterId(), assignment.knowledgePointId(), Instant.now());
         if (!updated) {

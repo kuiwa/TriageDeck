@@ -105,6 +105,15 @@ app:
     # 学习中心的试卷错题识别需要多模态模型；留空时该功能降级为人工标注（ADR-0037 §3）
     vision-model: ${AI_VISION_MODEL:}
     timeout: 60s
+    # 多模型选择（ADR-0050 §0.4）：旧键合成默认模型（id=default），下列条目配置齐全才会出现在前端
+    default-model-id: ${AI_DEFAULT_MODEL_ID:}
+    models:
+      - id: siliconflow
+        label: SiliconFlow（DeepSeek-V4.1-Flash）
+        base-url: ${SILICONFLOW_BASE_URL:https://api.siliconflow.cn/v1}
+        api-key: ${SILICONFLOW_API_KEY:}
+        text-model: ${SILICONFLOW_TEXT_MODEL:deepseek-ai/DeepSeek-V4.1-Flash}
+        vision-model: ${SILICONFLOW_VISION_MODEL:deepseek-ai/DeepSeek-V4.1-Flash}
   security:
     test-endpoints: false
 
@@ -117,6 +126,17 @@ app:
     max-images-per-task: ${LEARN_MAX_IMAGES_PER_TASK:9}
     # 发给视觉模型的图片长边上限（ADR-0049：EXIF 转正后等比缩小）
     model-image-max-edge: ${LEARN_MODEL_IMAGE_MAX_EDGE:2048}
+    # 红迹规则（ADR-0050 §0.2）：纯 Java 像素扫描，检出页面是否存在老师红色批改痕迹
+    red-ink:
+      enabled: ${LEARN_RED_INK_ENABLED:true}
+      max-edge: ${LEARN_RED_INK_MAX_EDGE:1024}
+    # DeepSeek OCR（ADR-0050 §0.2）：按页取文字与坐标；未配置 key 时自动禁用
+    ocr:
+      enabled: ${LEARN_OCR_ENABLED:true}
+      base-url: ${LEARN_OCR_BASE_URL:https://api.deepseek.com}
+      api-key: ${LEARN_OCR_API_KEY:}
+      purpose: ${LEARN_OCR_PURPOSE:text_recognition}
+      timeout: ${LEARN_OCR_TIMEOUT:180s}
     max-textbook-bytes: ${LEARN_MAX_TEXTBOOK_BYTES:8388608}
     # 教材文档（docx/pdf）解析上限与页数上限（ADR-0039 / ADR-0041：100MB）
     max-document-bytes: ${LEARN_MAX_DOCUMENT_BYTES:104857600}

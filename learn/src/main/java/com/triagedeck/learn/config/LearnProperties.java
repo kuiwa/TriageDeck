@@ -68,6 +68,81 @@ public class LearnProperties {
     /** 学习中心前端地址，经 /runtime-config.js 下发给官网入口按钮；为空时隐藏入口。 */
     private String siteUrl = "";
 
+    /** 红迹检测配置（ADR-0050 §0.2）。 */
+    private RedInk redInk = new RedInk();
+
+    /** DeepSeek OCR 配置（ADR-0050 §0.2）。 */
+    private Ocr ocr = new Ocr();
+
+    public static class RedInk {
+        private boolean enabled = true;
+        private int maxEdge = 1024;
+
+        public boolean isEnabled() {
+            return enabled;
+        }
+
+        public void setEnabled(boolean enabled) {
+            this.enabled = enabled;
+        }
+
+        public int getMaxEdge() {
+            return maxEdge;
+        }
+
+        public void setMaxEdge(int maxEdge) {
+            this.maxEdge = maxEdge;
+        }
+    }
+
+    public static class Ocr {
+        private boolean enabled = true;
+        private String baseUrl = "https://api.deepseek.com";
+        private String apiKey = "";
+        private String purpose = "text_recognition";
+        private Duration timeout = Duration.ofSeconds(180);
+
+        public boolean isEnabled() {
+            return enabled;
+        }
+
+        public void setEnabled(boolean enabled) {
+            this.enabled = enabled;
+        }
+
+        public String getBaseUrl() {
+            return baseUrl;
+        }
+
+        public void setBaseUrl(String baseUrl) {
+            this.baseUrl = baseUrl;
+        }
+
+        public String getApiKey() {
+            return apiKey;
+        }
+
+        public void setApiKey(String apiKey) {
+            this.apiKey = apiKey;
+        }
+
+        public String getPurpose() {
+            return purpose;
+        }
+
+        public void setPurpose(String purpose) {
+            this.purpose = purpose;
+        }
+
+        public Duration getTimeout() {
+            return timeout;
+        }
+
+        public void setTimeout(Duration timeout) {
+            this.timeout = timeout;
+        }
+    }
+
     public String getUploadDir() {
         return uploadDir;
     }
@@ -214,5 +289,21 @@ public class LearnProperties {
 
     public void setSiteUrl(String siteUrl) {
         this.siteUrl = siteUrl;
+    }
+
+    public RedInk getRedInk() {
+        return redInk;
+    }
+
+    public void setRedInk(RedInk redInk) {
+        this.redInk = redInk;
+    }
+
+    public Ocr getOcr() {
+        return ocr;
+    }
+
+    public void setOcr(Ocr ocr) {
+        this.ocr = ocr;
     }
 }

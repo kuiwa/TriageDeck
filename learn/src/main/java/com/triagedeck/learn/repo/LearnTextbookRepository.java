@@ -178,6 +178,16 @@ public class LearnTextbookRepository {
     }
 
     /** 章节 + 知识点（两级树，按 textbook 的 ordinal 展开，前端自行按 parentId 组装）。 */
+    /** 教材根级章节标题（用于任务创建的单元下拉，ADR-0050 §2）。 */
+    public List<String> rootChapterTitles(UUID textbookId) {
+        return jdbc.query(
+                "select title from learn_textbook_chapter "
+                        + "where textbook_id = :textbookId and parent_id is null "
+                        + "order by ordinal, id",
+                new MapSqlParameterSource("textbookId", textbookId),
+                (rs, rowNum) -> rs.getString("title"));
+    }
+
     public List<LearnChapterView> chapters(UUID textbookId) {
         List<LearnChapterView> flat = jdbc.query(
                 "select c.id, c.parent_id, c.ordinal, c.title, c.path, c.page_from, c.page_to, "

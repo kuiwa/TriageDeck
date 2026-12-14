@@ -1,5 +1,6 @@
 package com.triagedeck.platform.model;
 
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -30,4 +31,40 @@ public interface ModelGateway {
      * 未配置视觉模型时返回 empty（调用方降级为人工标注）。
      */
     Optional<String> describeImage(String systemPrompt, String userPrompt, byte[] image, String contentType);
+
+    /** 可选模型列表（无密钥、无 base-url）；为空时前端不显示模型选择（ADR-0050 §0.4）。 */
+    default List<ModelOption> availableModels() {
+        return List.of();
+    }
+
+    /** 默认模型 id；未配置模型时为空串。 */
+    default String defaultModelId() {
+        return "";
+    }
+
+    /** 指定模型是否可用；默认忽略 modelId，兼容只支持单模型的实现。 */
+    default boolean isConfigured(String modelId) {
+        return isConfigured();
+    }
+
+    /** 指定模型的文本模型名。 */
+    default String modelName(String modelId) {
+        return modelName();
+    }
+
+    /** 指定模型的视觉模型名。 */
+    default String visionModelName(String modelId) {
+        return visionModelName();
+    }
+
+    /** 指定模型的纯文本补全；默认忽略 modelId。 */
+    default Optional<String> completeJson(String modelId, String systemPrompt, String userPrompt) {
+        return completeJson(systemPrompt, userPrompt);
+    }
+
+    /** 指定模型的图片理解；默认忽略 modelId。 */
+    default Optional<String> describeImage(String modelId, String systemPrompt, String userPrompt,
+                                           byte[] image, String contentType) {
+        return describeImage(systemPrompt, userPrompt, image, contentType);
+    }
 }

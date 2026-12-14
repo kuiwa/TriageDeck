@@ -29,8 +29,9 @@ public class LearnStageReportController {
     @PostMapping("/api/learn/stage-reports")
     @RequirePermission(obj = "learn", act = "write")
     public LearnStageReportView generate(@AuthenticationPrincipal CurrentActor actor,
-                                          @Valid @RequestBody LearnStageReportRequest request) {
-        return service.generate(actor, request);
+                                          @Valid @RequestBody LearnStageReportRequest request,
+                                          @RequestParam(required = false) String modelId) {
+        return service.generate(actor, request, modelId);
     }
 
     @GetMapping("/api/learn/stage-reports")

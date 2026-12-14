@@ -816,6 +816,39 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
 
+  /api/learn/models:
+    get:
+      tags: [learn]
+      operationId: listLearnModels
+      summary: 可选模型列表（#59，权限 learn:read；不含 base-url 与密钥）
+      responses:
+        '200':
+          description: 默认模型与可选模型
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LearnModelsView' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/learn/tasks/units:
+    get:
+      tags: [learn]
+      operationId: listLearnUnits
+      summary: 教材单元选项（#60，权限 learn:read）
+      parameters:
+        - { name: gradeId, in: query, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: 根级单元列表（无教材时为空数组）
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/LearnUnitView' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   /api/learn/tasks:
     get:
       tags: [learn]
@@ -947,6 +980,7 @@ paths:
       summary: 异步识别错题（#43，权限 learn:write）
       parameters:
         - { name: taskId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: modelId, in: query, required: false, schema: { type: string } }
       responses:
         '200':
           description: 已进入 ANALYZING（或幂等返回当前状态）
@@ -1039,6 +1073,7 @@ paths:
       summary: 生成任务总结（#47，权限 learn:write）
       parameters:
         - { name: taskId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: modelId, in: query, required: false, schema: { type: string } }
       responses:
         '200':
           description: 已生成（任务置 SUMMARIZED）
@@ -1072,6 +1107,8 @@ paths:
       tags: [learn]
       operationId: createLearnStageReport
       summary: 生成阶段汇总（#49，权限 learn:write）
+      parameters:
+        - { name: modelId, in: query, required: false, schema: { type: string } }
       requestBody:
         required: true
         content:
@@ -1857,7 +1894,7 @@ components:
 
     LearnAnnotationView:
       type: object
-      required: [id, imageId, x, y, w, h, label, errorType, stem, confidence, source]
+      required: [id, imageId, x, y, w, h, label, errorType, questionType, stem, confidence, source]
       properties:
         id: { type: string, format: uuid }
         imageId: { type: string, format: uuid }
@@ -1867,6 +1904,7 @@ components:
         h: { type: number, exclusiveMinimum: 0, maximum: 1 }
         label: { type: string }
         errorType: { type: string }
+        questionType: { type: string, description: 题型（ADR-0050） }
         stem: { type: string, maxLength: 500, description: 题干；匹配教材时优先于 label }
         chapterId: { type: string, format: uuid, nullable: true }
         chapterPath: { type: string, nullable: true }
@@ -1886,6 +1924,7 @@ components:
         h: { type: number, exclusiveMinimum: 0, maximum: 1 }
         label: { type: string, minLength: 1, maxLength: 200 }
         errorType: { type: string, maxLength: 32 }
+        questionType: { type: string, maxLength: 32, description: 题型（ADR-0050） }
         stem: { type: string, maxLength: 500 }
         chapterId: { type: string, format: uuid, nullable: true }
         knowledgePointId: { type: string, format: uuid, nullable: true }
@@ -1897,6 +1936,32 @@ components:
         childId: { type: string, format: uuid }
         gradeId: { type: string, format: uuid, nullable: true }
         title: { type: string, maxLength: 200 }
+        unitNo: { type: integer, minimum: 1, maximum: 99, nullable: true, description: 单元编号；null=未知（ADR-0050） }
+
+    LearnModelsView:
+      type: object
+      required: [defaultModelId, items]
+      properties:
+        defaultModelId: { type: string }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/ModelOption' }
+
+    ModelOption:
+      type: object
+      required: [id, label, textModel, visionModel]
+      properties:
+        id: { type: string }
+        label: { type: string }
+        textModel: { type: string }
+        visionModel: { type: string }
+
+    LearnUnitView:
+      type: object
+      required: [unitNo, label]
+      properties:
+        unitNo: { type: integer, minimum: 1, maximum: 99 }
+        label: { type: string }
 
     LearnTaskView:
       type: object
@@ -1906,6 +1971,7 @@ components:
         childId: { type: string, format: uuid }
         gradeId: { type: string, format: uuid, nullable: true }
         title: { type: string }
+        unitNo: { type: integer, nullable: true }
         status: { type: string, enum: [PENDING, ANALYZING, ANALYZED, SUMMARIZED, FAILED] }
         progress: { type: integer, minimum: 0, maximum: 100 }
         imageCount: { type: integer, minimum: 0 }

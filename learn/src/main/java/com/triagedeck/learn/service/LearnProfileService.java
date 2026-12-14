@@ -129,6 +129,13 @@ public class LearnProfileService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
     }
 
+    /** 按年级 id 取档案记录并校验归属；不属于当前用户时 404。 */
+    @Transactional(readOnly = true)
+    public LearnGradeView requireGrade(CurrentActor actor, UUID gradeId) {
+        return childRepository.findGradeForOwner(gradeId, actor.subject())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+    }
+
     public java.util.Optional<LearnGradeView> findGrade(UUID childId, UUID gradeId) {
         return childRepository.findGrade(childId, gradeId);
     }

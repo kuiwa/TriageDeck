@@ -68,6 +68,18 @@ jobs:
             ghcr.io/${{ github.repository_owner }}/triagedeck:${{ steps.freshness.outputs.image_tag }}
             ghcr.io/${{ github.repository_owner }}/triagedeck:latest
 
+      - name: Prune old container image versions
+        if: steps.freshness.outputs.image_tag != ''
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GHCR_CLEANUP_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY_OWNER: ${{ github.repository_owner }}
+          IMAGE_NAME: triagedeck
+          IMAGE_TAG: ${{ steps.freshness.outputs.image_tag }}
+          KEEP_TAG_COUNT: "10"
+        run: bash scripts/cleanup-ghcr-images.sh
+
   deploy:
     needs: publish
     if: needs.publish.outputs.image_tag != ''
