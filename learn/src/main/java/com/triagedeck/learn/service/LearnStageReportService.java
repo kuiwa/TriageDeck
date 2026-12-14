@@ -245,25 +245,13 @@ public class LearnStageReportService {
         if (reply == null || reply.isBlank()) {
             return "";
         }
-        String text = stripCodeFence(reply);
+        String text = ModelJsonReply.stripCodeFence(reply);
         try {
             JsonNode root = objectMapper.readTree(text);
             return root.path("summary").asText("").strip();
         } catch (Exception e) {
             return text.strip();
         }
-    }
-
-    private static String stripCodeFence(String value) {
-        String text = value.strip();
-        if (text.startsWith("```")) {
-            int firstLine = text.indexOf('\n');
-            int lastFence = text.lastIndexOf("```");
-            if (firstLine > 0 && lastFence > firstLine) {
-                return text.substring(firstLine + 1, lastFence).strip();
-            }
-        }
-        return text;
     }
 
     private static LocalDate parseDate(String value) {

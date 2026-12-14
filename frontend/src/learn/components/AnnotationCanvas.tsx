@@ -17,6 +17,16 @@ interface Draft {
   h: number;
 }
 
+const MIN_BOX = 0.01;
+const LOW_CONFIDENCE = 0.75;
+
+type BoxInteraction = {
+  kind: "move" | "resize";
+  id: string;
+  start: { x: number; y: number };
+  origin: Draft;
+};
+
 export function AnnotationCanvas(props: {
   task: Task;
   onChanged: () => Promise<void>;
@@ -27,6 +37,7 @@ export function AnnotationCanvas(props: {
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
+  const [editing, setEditing] = useState<{ id: string; box: Draft } | null>(null);
   const [label, setLabel] = useState("");
   const [stem, setStem] = useState("");
   const [errorType, setErrorType] = useState(ERROR_TYPES[0]);
@@ -34,6 +45,8 @@ export function AnnotationCanvas(props: {
   const [chapters, setChapters] = useState<Chapter[]>([]);
   const surfaceRef = useRef<HTMLDivElement>(null);
   const dragStart = useRef<{ x: number; y: number } | null>(null);
+  const interaction = useRef<BoxInteraction | null>(null);
+  const editingRef = useRef<{ id: string; box: Draft } | null>(null);
 
   const image = task.images[imageIndex] ?? null;
   const selected = useMemo(
@@ -45,6 +58,9 @@ export function AnnotationCanvas(props: {
     setImageIndex(0);
     setSelectedId(null);
     setDraft(null);
+    setEditing(null);
+    editingRef.current = null;
+    interaction.current = null;
     setLabel("");
     setStem("");
     setChapterId("");
@@ -98,19 +114,79 @@ export function AnnotationCanvas(props: {
     };
   };
 
+  const updateEditing = (value: { id: string; box: Draft } | null) => {
+    editingRef.current = value;
+    setEditing(value);
+  };
+
+  const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
+
+  // 拖动/缩放已有框后立即保存几何；文本与归属不变，避免把知识点冲掉。
+  const persistBox = async (id: string, box: Draft) => {
+    const annotation = task.annotations.find(item => item.id === id);
+    if (!annotation) return;
+    if (
+      annotation.x === box.x &&
+      annotation.y === box.y &&
+      annotation.w === box.w &&
+      annotation.h === box.h
+    ) {
+      return;
+    }
+    try {
+      await learnApi.updateAnnotation(task.id, annotation.id, {
+        imageId: annotation.imageId,
+        x: box.x,
+        y: box.y,
+        w: box.w,
+        h: box.h,
+        label: annotation.label,
+        errorType: annotation.errorType,
+        stem: annotation.stem ?? "",
+        chapterId: annotation.chapterId,
+        knowledgePointId: annotation.knowledgePointId,
+      });
+      await props.onChanged();
+    } catch (e) {
+      props.onError(e instanceof Error ? e.message : String(e));
+    }
+  };
+
   const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
     if (!image) return;
     const point = ratio(event.clientX, event.clientY);
     dragStart.current = point;
     setDraft({ x: point.x, y: point.y, w: 0, h: 0 });
     setSelectedId(null);
-    (event.target as HTMLElement).setPointerCapture(event.pointerId);
+    updateEditing(null);
+    event.currentTarget.setPointerCapture(event.pointerId);
   };
 
   const onPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (!dragStart.current) return;
-    const start = dragStart.current;
+    const active = interaction.current;
     const point = ratio(event.clientX, event.clientY);
+    if (active) {
+      let box: Draft;
+      if (active.kind === "move") {
+        box = {
+          x: clamp(active.origin.x + point.x - active.start.x, 0, 1 - active.origin.w),
+          y: clamp(active.origin.y + point.y - active.start.y, 0, 1 - active.origin.h),
+          w: active.origin.w,
+          h: active.origin.h,
+        };
+      } else {
+        box = {
+          x: active.origin.x,
+          y: active.origin.y,
+          w: clamp(active.origin.w + point.x - active.start.x, MIN_BOX, 1 - active.origin.x),
+          h: clamp(active.origin.h + point.y - active.start.y, MIN_BOX, 1 - active.origin.y),
+        };
+      }
+      updateEditing({ id: active.id, box });
+      return;
+    }
+    const start = dragStart.current;
+    if (!start) return;
     setDraft({
       x: Math.min(start.x, point.x),
       y: Math.min(start.y, point.y),
@@ -120,8 +196,18 @@ export function AnnotationCanvas(props: {
   };
 
   const onPointerUp = () => {
+    const active = interaction.current;
+    interaction.current = null;
+    if (active) {
+      const edited = editingRef.current;
+      updateEditing(null);
+      if (edited && edited.id === active.id) {
+        void persistBox(edited.id, edited.box);
+      }
+      return;
+    }
     dragStart.current = null;
-    if (draft && (draft.w < 0.01 || draft.h < 0.01)) {
+    if (draft && (draft.w < MIN_BOX || draft.h < MIN_BOX)) {
       setDraft(null);
     }
   };
@@ -157,6 +243,7 @@ export function AnnotationCanvas(props: {
   const saveSelected = async () => {
     if (!selected || !label.trim()) return;
     try {
+      const keepKnowledgePoint = chapterId === (selected.chapterId ?? "");
       await learnApi.updateAnnotation(task.id, selected.id, {
         imageId: selected.imageId,
         x: selected.x,
@@ -167,7 +254,7 @@ export function AnnotationCanvas(props: {
         errorType,
         stem: stem.trim(),
         chapterId: chapterId || null,
-        knowledgePointId: null,
+        knowledgePointId: keepKnowledgePoint ? selected.knowledgePointId : null,
       });
       setSelectedId(null);
       await props.onChanged();
@@ -196,6 +283,24 @@ export function AnnotationCanvas(props: {
     setChapterId(annotation.chapterId ?? "");
   };
 
+  const startBoxInteraction = (
+    event: React.PointerEvent<HTMLElement>,
+    annotation: Annotation,
+    kind: "move" | "resize",
+  ) => {
+    event.stopPropagation();
+    const origin = { x: annotation.x, y: annotation.y, w: annotation.w, h: annotation.h };
+    interaction.current = {
+      kind,
+      id: annotation.id,
+      start: ratio(event.clientX, event.clientY),
+      origin,
+    };
+    pick(annotation);
+    updateEditing({ id: annotation.id, box: origin });
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+
   if (task.images.length === 0) {
     return <p className="empty">还没有图片，先上传已批改的试卷或作业照片。</p>;
   }
@@ -213,6 +318,9 @@ export function AnnotationCanvas(props: {
               setImageIndex(index);
               setSelectedId(null);
               setDraft(null);
+              updateEditing(null);
+              interaction.current = null;
+              dragStart.current = null;
             }}
           >
             第 {item.ordinal} 张
@@ -228,24 +336,32 @@ export function AnnotationCanvas(props: {
         onPointerUp={onPointerUp}
       >
         {imageUrl && <img src={imageUrl} alt={`试卷第 ${image?.ordinal} 页`} draggable={false} />}
-        {activeImageAnnotations.map(annotation => (
-          <div
-            key={annotation.id}
-            className={annotation.id === selectedId ? "box selected" : "box"}
-            style={{
-              left: `${annotation.x * 100}%`,
-              top: `${annotation.y * 100}%`,
-              width: `${annotation.w * 100}%`,
-              height: `${annotation.h * 100}%`,
-            }}
-            onPointerDown={event => {
-              event.stopPropagation();
-              pick(annotation);
-            }}
-          >
-            <span>{annotation.label}</span>
-          </div>
-        ))}
+        {activeImageAnnotations.map(annotation => {
+          const box = editing?.id === annotation.id ? editing.box : annotation;
+          const selectedBox = annotation.id === selectedId;
+          const lowConfidence = annotation.source === "MODEL" && annotation.confidence < LOW_CONFIDENCE;
+          return (
+            <div
+              key={annotation.id}
+              className={`box${selectedBox ? " selected" : ""}${lowConfidence ? " low" : ""}`}
+              style={{
+                left: `${box.x * 100}%`,
+                top: `${box.y * 100}%`,
+                width: `${box.w * 100}%`,
+                height: `${box.h * 100}%`,
+              }}
+              onPointerDown={event => startBoxInteraction(event, annotation, "move")}
+            >
+              <span>{annotation.label}</span>
+              {selectedBox && (
+                <i
+                  className="box-handle"
+                  onPointerDown={event => startBoxInteraction(event, annotation, "resize")}
+                />
+              )}
+            </div>
+          );
+        })}
         {draft && (
           <div
             className="box draft"
@@ -311,6 +427,7 @@ export function AnnotationCanvas(props: {
             <button className="learn-danger" onClick={() => void removeSelected()}>
               删除标注
             </button>
+            <span className="learn-hint">可直接拖动框移动，拖右下角手柄缩放。</span>
           </>
         ) : (
           <span className="learn-hint">在图片上拖拽框选错题，然后填写描述。</span>
@@ -326,7 +443,9 @@ export function AnnotationCanvas(props: {
                 <small>
                   {annotation.errorType}
                   {annotation.chapterPath ? ` · ${annotation.chapterPath}` : ""}
-                  {annotation.source === "MODEL" ? " · 模型识别" : " · 手工"}
+                  {annotation.source === "MODEL"
+                    ? ` · 模型识别 ${Math.round(annotation.confidence * 100)}%`
+                    : " · 手工"}
                   {annotation.knowledgePointName ? ` · ${annotation.knowledgePointName}` : ""}
                   {annotation.stem ? " · 含题干" : ""}
                 </small>

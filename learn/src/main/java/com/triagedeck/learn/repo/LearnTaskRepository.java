@@ -215,6 +215,13 @@ public class LearnTaskRepository {
                 new MapSqlParameterSource().addValue("taskId", taskId).addValue("imageId", imageId)) > 0;
     }
 
+    /** 重新识别前清理上一轮模型标注；手工标注（source=MANUAL）保留（ADR-0049 §1）。 */
+    public int deleteModelAnnotations(UUID taskId) {
+        return jdbc.update(
+                "delete from learn_annotation where task_id = :taskId and source = 'MODEL'",
+                new MapSqlParameterSource("taskId", taskId));
+    }
+
     public void insertAnnotation(UUID id, UUID taskId, UUID imageId, double x, double y,
                                  double w, double h, String label, String errorType, String stem,
                                  UUID chapterId, UUID knowledgePointId, double confidence,
