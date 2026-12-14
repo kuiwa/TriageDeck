@@ -144,5 +144,8 @@
 
 ## 提交记录
 
-- commit-id：`12844ad`
+- commit-id：`12844ad`（功能）、`74f79cc`（ADR 回填）；squash 合并 `208cb593`（PR #85）
 - 提交信息：`T52-61(learn): 任务单元与题型、红迹/OCR、模型选择、移动端与镜像清理`
+- 生产：CI `test` 与 CD 均成功；CD 的 `Prune old container image versions` step 成功；
+  `learn.kevivian.com` 的 JS/CSS 哈希（`learn-WVozc7fo.js` / `learn-B4hWDgBX.css`）与本地构建一致，
+  首页 200、`app.kevivian.com/actuator/health` 200（V8 迁移随启动执行）
