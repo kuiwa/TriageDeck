@@ -245,7 +245,7 @@ public class LearnTaskService {
         Assignment assignment = resolveAssignment(request.chapterId(), request.knowledgePointId());
         UUID id = UUID.randomUUID();
         taskRepository.insertAnnotation(id, taskId, imageId, box[0], box[1], box[2], box[3],
-                truncate(request.label().strip(), 200), normalizeErrorType(request.errorType()),
+                truncate(request.label().strip(), 200), AnnotationErrorTypes.normalize(request.errorType()),
                 normalizeStem(request.stem()),
                 assignment.chapterId(), assignment.knowledgePointId(), 1.0,
                 AnnotationSource.MANUAL.name(), Instant.now());
@@ -269,7 +269,7 @@ public class LearnTaskService {
         double[] box = validatedBox(request.x(), request.y(), request.w(), request.h());
         Assignment assignment = resolveAssignment(request.chapterId(), request.knowledgePointId());
         boolean updated = taskRepository.updateAnnotation(taskId, annotationId, box[0], box[1], box[2], box[3],
-                truncate(request.label().strip(), 200), normalizeErrorType(request.errorType()),
+                truncate(request.label().strip(), 200), AnnotationErrorTypes.normalize(request.errorType()),
                 normalizeStem(request.stem()),
                 assignment.chapterId(), assignment.knowledgePointId(), Instant.now());
         if (!updated) {
@@ -331,14 +331,6 @@ public class LearnTaskService {
             return "";
         }
         return truncate(value.strip().replaceAll("\\s+", " "), 500);
-    }
-
-    private static String normalizeErrorType(String value) {
-        String v = value == null ? "" : value.strip();
-        return switch (v) {
-            case "计算错误", "概念错误", "审题错误", "书写错误", "其他" -> v;
-            default -> "其他";
-        };
     }
 
     private static String safeFileName(String name) {

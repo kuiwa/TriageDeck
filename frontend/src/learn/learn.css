@@ -403,6 +403,12 @@
   background: rgba(249, 115, 22, 0.12);
   border-radius: 4px;
   cursor: pointer;
+  touch-action: none;
+}
+
+.annotator-surface .box.low {
+  border-color: #eab308;
+  background: rgba(234, 179, 8, 0.14);
 }
 
 .annotator-surface .box span {
@@ -423,6 +429,19 @@
 .annotator-surface .box.selected {
   border-color: #22c55e;
   background: rgba(34, 197, 94, 0.15);
+}
+
+.annotator-surface .box .box-handle {
+  position: absolute;
+  right: -7px;
+  bottom: -7px;
+  width: 14px;
+  height: 14px;
+  background: #22c55e;
+  border: 2px solid #fff;
+  border-radius: 4px;
+  cursor: nwse-resize;
+  touch-action: none;
 }
 
 .annotator-surface .box.draft {

@@ -23,6 +23,9 @@ public class LearnProperties {
     /** 单个任务图片数上限。 */
     private int maxImagesPerTask = 9;
 
+    /** 发给视觉模型的图片长边上限；超过则等比缩小（ADR-0049 §4）。 */
+    private int modelImageMaxEdge = 2048;
+
     /** 管理员导入教材 JSON 的请求体上限（字节），默认 8MB（ADR-0039）。 */
     private long maxTextbookBytes = 8L * 1024 * 1024;
 
@@ -91,6 +94,14 @@ public class LearnProperties {
 
     public void setMaxImagesPerTask(int maxImagesPerTask) {
         this.maxImagesPerTask = maxImagesPerTask;
+    }
+
+    public int getModelImageMaxEdge() {
+        return modelImageMaxEdge;
+    }
+
+    public void setModelImageMaxEdge(int modelImageMaxEdge) {
+        this.modelImageMaxEdge = modelImageMaxEdge;
     }
 
     public long getMaxTextbookBytes() {

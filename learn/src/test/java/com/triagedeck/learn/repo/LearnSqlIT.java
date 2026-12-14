@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.UUID;
 
+import com.triagedeck.learn.api.LearnAnnotationView;
 import com.triagedeck.learn.api.LearnTaskSummaryView;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -87,6 +88,23 @@ class LearnSqlIT {
     void should_filter_stage_reports_by_child_id() {
         assertThat(summaryRepository.findStageReports(OWNER, childB, 20, 0)).hasSize(1);
         assertThat(summaryRepository.countStageReports(OWNER, childB)).isEqualTo(1);
+    }
+
+    @Test
+    void should_delete_only_model_annotations() {
+        UUID taskId = UUID.randomUUID();
+        UUID imageId = UUID.randomUUID();
+        taskRepository.insertTask(taskId, "subject-annotation", childA, null, "标注任务", Instant.now());
+        taskRepository.insertImage(imageId, taskId, 1, "page.jpg", "image/jpeg", 100,
+                "annotation/page.jpg", Instant.now());
+        taskRepository.insertAnnotation(UUID.randomUUID(), taskId, imageId, 0.1, 0.1, 0.2, 0.2,
+                "旧模型", "计算错误", "", null, null, 0.8, "MODEL", Instant.now());
+        taskRepository.insertAnnotation(UUID.randomUUID(), taskId, imageId, 0.1, 0.5, 0.2, 0.2,
+                "手工", "概念错误", "", null, null, 1.0, "MANUAL", Instant.now());
+
+        assertThat(taskRepository.deleteModelAnnotations(taskId)).isEqualTo(1);
+        assertThat(taskRepository.findAnnotations(taskId))
+                .extracting(LearnAnnotationView::source).containsExactly("MANUAL");
     }
 
     @Test

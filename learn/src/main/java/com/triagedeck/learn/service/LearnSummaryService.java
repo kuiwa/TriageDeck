@@ -157,7 +157,7 @@ public class LearnSummaryService {
         if (reply == null || reply.isBlank()) {
             return "";
         }
-        String text = stripCodeFence(reply);
+        String text = ModelJsonReply.stripCodeFence(reply);
         try {
             JsonNode root = objectMapper.readTree(text);
             String summary = root.path("summary").asText("");
@@ -250,17 +250,5 @@ public class LearnSummaryService {
             }
         }
         return labels;
-    }
-
-    private static String stripCodeFence(String value) {
-        String text = value.strip();
-        if (text.startsWith("```")) {
-            int firstLine = text.indexOf('\n');
-            int lastFence = text.lastIndexOf("```");
-            if (firstLine > 0 && lastFence > firstLine) {
-                return text.substring(firstLine + 1, lastFence).strip();
-            }
-        }
-        return text;
     }
 }
