@@ -127,5 +127,7 @@
 
 ## 提交记录
 
-- commit-id：`b78f927`
+- commit-id：`b78f927`（功能）、`6a1f989`（ADR 回填）；squash 合并 `2baf8e4`（PR #83）
 - 提交信息：`T51(learn): 错题识别幂等、批改痕迹约束与框修正`
+- 生产：CI `test` 成功，CD 成功；线上 `learn-*.css/js` 哈希与本地构建一致（含 `box-handle`），
+  `/api/learn/**` 匿名 401，`app.kevivian.com/actuator/health` 200
