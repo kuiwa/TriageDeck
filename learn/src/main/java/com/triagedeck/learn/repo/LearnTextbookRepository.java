@@ -360,6 +360,43 @@ public class LearnTextbookRepository {
                         rs.getDouble("score")));
     }
 
+    /** 限定教材（与可选单元前缀）的 pg_trgm 召回（ADR-0052：#68b 自动章节关联）。 */
+    public List<LearnRetrievalCandidate> recallScoped(String query, UUID textbookId, String unitPrefix, int limit) {
+        String q = query == null ? "" : query.strip();
+        if (q.isEmpty() || textbookId == null) {
+            return List.of();
+        }
+        String like = "%" + q.replace("\\", "\\\\").replace("%", "\\%") + "%";
+        String prefix = unitPrefix == null ? "" : unitPrefix.strip();
+        return jdbc.query(
+                "select ch.chapter_id, c.path, c.page_from, c.page_to, "
+                        + "  ch.knowledge_point_id, k.name, ch.content, "
+                        + "  similarity(ch.content, :q) + case when ch.content ilike :like then 0.35 else 0 end as score "
+                        + "from learn_textbook_chunk ch "
+                        + "join learn_textbook_chapter c on c.id = ch.chapter_id "
+                        + "left join learn_knowledge_point k on k.id = ch.knowledge_point_id "
+                        + "where ch.textbook_id = :textbookId "
+                        + "  and (:unitPrefix = '' or split_part(c.path, ' / ', 1) ilike :unitLike) "
+                        + "order by score desc, c.path "
+                        + "limit :limit",
+                new MapSqlParameterSource()
+                        .addValue("q", q)
+                        .addValue("like", like)
+                        .addValue("textbookId", textbookId)
+                        .addValue("unitPrefix", prefix)
+                        .addValue("unitLike", prefix + "%")
+                        .addValue("limit", limit),
+                (rs, rowNum) -> new LearnRetrievalCandidate(
+                        rs.getObject("chapter_id", UUID.class),
+                        rs.getString("path"),
+                        (Integer) rs.getObject("page_from"),
+                        (Integer) rs.getObject("page_to"),
+                        rs.getObject("knowledge_point_id", UUID.class),
+                        rs.getString("name"),
+                        rs.getString("content"),
+                        rs.getDouble("score")));
+    }
+
     public int countChunks(String subject, String grade) {
         Integer count = jdbc.queryForObject(
                 "select count(*) from learn_textbook_chunk ch "

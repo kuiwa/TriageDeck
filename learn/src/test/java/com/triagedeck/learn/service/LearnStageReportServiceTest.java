@@ -1,6 +1,7 @@
 package com.triagedeck.learn.service;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 
@@ -44,12 +45,12 @@ class LearnStageReportServiceTest {
 
     private static LearnTaskRepository.TaskRow task() {
         return new LearnTaskRepository.TaskRow(UUID.randomUUID(), "user-1", UUID.randomUUID(),
-                UUID.randomUUID(), null, "", "作业", "ANALYZED", 100, 1, "", Instant.now(), Instant.now());
+                UUID.randomUUID(), null, "", LocalDate.now(), "作业", "ANALYZED", 100, 1, "", Instant.now(), Instant.now());
     }
 
     private static LearnAnnotationView annotation(String label, String errorType, String chapterPath) {
         return new LearnAnnotationView(UUID.randomUUID(), UUID.randomUUID(),
-                0.1, 0.1, 0.2, 0.2, label, errorType, "未分类", "", UUID.randomUUID(), chapterPath,
+                0.1, 0.1, 0.2, 0.2, label, errorType, "未分类", "WRONG", "", UUID.randomUUID(), chapterPath,
                 null, null, 0.7, "MODEL");
     }
 }

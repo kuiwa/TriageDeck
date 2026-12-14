@@ -2,6 +2,7 @@ package com.triagedeck.learn.service;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 import com.triagedeck.learn.api.LearnRetrievalCandidate;
 import com.triagedeck.learn.config.LearnProperties;
@@ -38,6 +39,20 @@ public class LearnRetrievalService {
      */
     public Optional<LearnRetrievalCandidate> best(String query, String subject, String grade) {
         return recall(query, subject, grade).stream()
+                .filter(candidate -> candidate.score() >= properties.getRecallMinScore())
+                .findFirst();
+    }
+
+    /**
+     * 在指定教材（可选单元前缀）内取最相似候选，低于阈值返回空（ADR-0052 #68b）。
+     * 用于把自动章节关联限制在当前任务的教材与单元里。
+     */
+    public Optional<LearnRetrievalCandidate> bestScoped(String query, String subject, String grade,
+                                                       UUID textbookId, String unitPrefix) {
+        List<LearnRetrievalCandidate> candidates = textbookId == null
+                ? recall(query, subject, grade)
+                : repository.recallScoped(query, textbookId, unitPrefix, properties.getRecallLimit());
+        return candidates.stream()
                 .filter(candidate -> candidate.score() >= properties.getRecallMinScore())
                 .findFirst();
     }

@@ -1,6 +1,7 @@
 package com.triagedeck.learn.api;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 
@@ -11,6 +12,7 @@ public record LearnTaskView(
         String title,
         Integer unitNo,
         String unitLabel,
+        LocalDate examDate,
         String status,
         int progress,
         int imageCount,

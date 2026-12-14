@@ -226,6 +226,7 @@ export interface Annotation {
   label: string;
   errorType: string;
   questionType: string;
+  status: "WRONG" | "CORRECT" | "UNSURE";
   stem: string;
   chapterId: string | null;
   chapterPath: string | null;
@@ -242,6 +243,7 @@ export interface Task {
   title: string;
   unitNo: number | null;
   unitLabel: string;
+  examDate: string | null;
   status: TaskStatus;
   progress: number;
   imageCount: number;
@@ -399,10 +401,13 @@ export const learnApi = {
     title: string,
     unitNo: number | null,
     unitLabel: string,
+    examDate: string,
   ) =>
-    learnFetch("/api/learn/tasks", jsonInit("POST", { childId, gradeId, title, unitNo, unitLabel })).then(r =>
+    learnFetch("/api/learn/tasks", jsonInit("POST", { childId, gradeId, title, unitNo, unitLabel, examDate })).then(r =>
       json<Task>(r, "TASK_FAILED"),
     ),
+  taskChapters: (taskId: string) =>
+    learnFetch(`/api/learn/tasks/${taskId}/chapters`).then(r => json<Chapter[]>(r, "CHAPTERS_FAILED")),
   units: (gradeId: string) =>
     learnFetch(`/api/learn/tasks/units?gradeId=${encodeURIComponent(gradeId)}`).then(r =>
       json<LearnUnit[]>(r, "UNITS_FAILED"),
@@ -414,9 +419,11 @@ export const learnApi = {
     learnFetch(`/api/learn/tasks/${taskId}`, { method: "DELETE" }).then(r =>
       r.ok ? undefined : json<never>(r, "TASK_FAILED"),
     ),
-  analyze: (taskId: string, modelId?: string) => {
-    const query = modelId ? `?modelId=${encodeURIComponent(modelId)}` : "";
-    return learnFetch(`/api/learn/tasks/${taskId}/analyze${query}`, { method: "POST" }).then(r =>
+  analyze: (taskId: string, modelId?: string, useModel = false) => {
+    const params = new URLSearchParams();
+    if (modelId) params.set("modelId", modelId);
+    params.set("useModel", String(useModel));
+    return learnFetch(`/api/learn/tasks/${taskId}/analyze?${params.toString()}`, { method: "POST" }).then(r =>
       json<Task>(r, "TASK_FAILED"),
     );
   },
@@ -439,6 +446,7 @@ export const learnApi = {
       label: string;
       errorType: string;
       questionType?: string;
+      status?: "WRONG" | "CORRECT" | "UNSURE";
       stem?: string;
       chapterId: string | null;
       knowledgePointId: string | null;
@@ -459,6 +467,7 @@ export const learnApi = {
       label: string;
       errorType: string;
       questionType?: string;
+      status?: "WRONG" | "CORRECT" | "UNSURE";
       stem?: string;
       chapterId: string | null;
       knowledgePointId: string | null;

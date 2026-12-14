@@ -70,6 +70,9 @@ export function LearnApp() {
   const [error, setError] = useState("");
   const [models, setModels] = useState<ModelOption[]>([]);
   const [modelId, setModelId] = useState("");
+  const [useModel, setUseModel] = useState<boolean>(
+    () => window.localStorage.getItem("triagedeck.learn.useModel") === "true",
+  );
 
   useEffect(() => {
     let active = true;
@@ -212,6 +215,17 @@ export function LearnApp() {
             我的档案
           </button>
         </nav>
+        <label className="learn-model-toggle">
+          <input
+            type="checkbox"
+            checked={useModel}
+            onChange={e => {
+              setUseModel(e.target.checked);
+              window.localStorage.setItem("triagedeck.learn.useModel", String(e.target.checked));
+            }}
+          />
+          <span>识别调用大模型</span>
+        </label>
         {models.length > 0 && (
           <label className="learn-model-select">
             <span>模型</span>
@@ -270,6 +284,7 @@ export function LearnApp() {
           activeChildId={activeChildId}
           onSelectChild={setActiveChildId}
           modelId={modelId}
+          useModel={useModel}
           tasks={tasks}
           activeTask={activeTask}
           onSelectTask={setActiveTaskId}
@@ -535,6 +550,7 @@ function TasksPanel(props: {
   activeChildId: string | null;
   onSelectChild: (id: string | null) => void;
   modelId: string;
+  useModel: boolean;
   tasks: Task[];
   activeTask: Task | null;
   onSelectTask: (id: string | null) => void;
@@ -560,6 +576,9 @@ function TasksPanel(props: {
   const [unitChoice, setUnitChoice] = useState("");
   const [customUnit, setCustomUnit] = useState("");
   const [units, setUnits] = useState<LearnUnit[]>([]);
+  const today = new Date();
+  const todayText = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+  const [examDate, setExamDate] = useState(todayText);
 
   const allGrades = child?.grades ?? [];
   const gradeValues = sortGrades(distinctValues(allGrades.map(g => g.grade)));
@@ -797,6 +816,10 @@ function TasksPanel(props: {
             </label>
           )}
           <label>
+            做题日期
+            <input type="date" value={examDate} max={todayText} onChange={e => setExamDate(e.target.value)} />
+          </label>
+          <label>
             任务名称
             <input value={title} onChange={e => setTitle(e.target.value)} placeholder="例如：第三单元测验" />
           </label>
@@ -818,7 +841,7 @@ function TasksPanel(props: {
                 } else if (unitChoice !== "unknown") {
                   unitNo = Number(unitChoice);
                 }
-                const task = await learnApi.createTask(child.id, chosenGrade.id, title.trim(), unitNo, unitLabel);
+                const task = await learnApi.createTask(child.id, chosenGrade.id, title.trim(), unitNo, unitLabel, examDate);
                 props.onSelectTask(task.id);
                 setTitle("");
                 setUnitChoice("");
@@ -875,7 +898,7 @@ function TasksPanel(props: {
                   <button
                     className="learn-primary"
                     disabled={props.activeTask.imageCount === 0 || props.activeTask.status === "ANALYZING"}
-                    onClick={() => run(() => learnApi.analyze(props.activeTask!.id, props.modelId))}
+                    onClick={() => run(() => learnApi.analyze(props.activeTask!.id, props.modelId, props.useModel))}
                   >
                     {props.activeTask.annotations.length > 0 ? "重新识别" : "识别错题"}
                   </button>

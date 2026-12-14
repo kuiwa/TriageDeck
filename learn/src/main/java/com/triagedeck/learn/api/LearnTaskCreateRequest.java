@@ -1,5 +1,6 @@
 package com.triagedeck.learn.api;
 
+import java.time.LocalDate;
 import java.util.UUID;
 
 import jakarta.validation.constraints.NotNull;
@@ -14,5 +15,6 @@ public record LearnTaskCreateRequest(
         UUID gradeId,
         @Size(max = 200) String title,
         Integer unitNo,
-        @Size(max = 64) String unitLabel) {
+        @Size(max = 64) String unitLabel,
+        LocalDate examDate) {
 }

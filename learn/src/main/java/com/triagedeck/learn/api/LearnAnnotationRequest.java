@@ -19,6 +19,7 @@ public record LearnAnnotationRequest(
         @NotBlank @Size(max = 200) String label,
         @Size(max = 32) String errorType,
         @Size(max = 32) String questionType,
+        @Size(max = 16) String status,
         @Size(max = 500) String stem,
         UUID chapterId,
         UUID knowledgePointId) {
