@@ -646,6 +646,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/learn/tasks/{taskId}/chapters": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 当前任务绑定教材的章节（#61，权限 learn:read） */
+        get: operations["listLearnTaskChapters"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/learn/tasks/{taskId}": {
         parameters: {
             query?: never;
@@ -1322,6 +1339,11 @@ export interface components {
             errorType: string;
             /** @description 题型（ADR-0050） */
             questionType: string;
+            /**
+             * @description 题目状态（ADR-0052）
+             * @enum {string}
+             */
+            status: "WRONG" | "CORRECT" | "UNSURE";
             /** @description 题干；匹配教材时优先于 label */
             stem: string;
             /** Format: uuid */
@@ -1345,6 +1367,11 @@ export interface components {
             errorType?: string;
             /** @description 题型（ADR-0050） */
             questionType?: string;
+            /**
+             * @description 题目状态（ADR-0052）
+             * @enum {string}
+             */
+            status?: "WRONG" | "CORRECT" | "UNSURE";
             stem?: string;
             /** Format: uuid */
             chapterId?: string | null;
@@ -1361,6 +1388,11 @@ export interface components {
             unitNo?: number | null;
             /** @description 期中/期末/自定义文本；为空且 unitNo 也为空时表示未知（ADR-0051） */
             unitLabel?: string;
+            /**
+             * Format: date
+             * @description 做题日期（ADR-0052）
+             */
+            examDate?: string | null;
         };
         LearnModelsView: {
             defaultModelId: string;
@@ -1386,6 +1418,8 @@ export interface components {
             title: string;
             unitNo?: number | null;
             unitLabel?: string;
+            /** Format: date */
+            examDate?: string | null;
             /** @enum {string} */
             status: "PENDING" | "ANALYZING" | "ANALYZED" | "SUMMARIZED" | "FAILED";
             progress: number;
@@ -2801,6 +2835,31 @@ export interface operations {
             404: components["responses"]["NotFound"];
         };
     };
+    listLearnTaskChapters: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                taskId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 章节列表（无教材时为空数组） */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearnChapterView"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
     getLearnTask: {
         parameters: {
             query?: never;
@@ -2938,6 +2997,7 @@ export interface operations {
         parameters: {
             query?: {
                 modelId?: string;
+                useModel?: boolean;
             };
             header?: never;
             path: {

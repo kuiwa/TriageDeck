@@ -41,7 +41,7 @@
 2. 每条 `测试` 列改为**真实存在的测试类名**，并在 `docs/ai-log/Txx.md` 记录实测结论。
 3. 端点列必须能在 `02b-contract.md §3` 找到同编号小节。
 
-## 学习中心（任务 #34–#36、#40–#42、#51–#55、#57–#67，ADR-0037 / ADR-0038 / ADR-0039 / ADR-0041 / ADR-0042 / ADR-0049 / ADR-0050 / ADR-0051）
+## 学习中心（任务 #34–#36、#40–#42、#51–#55、#57–#73，ADR-0037 / ADR-0038 / ADR-0039 / ADR-0041 / ADR-0042 / ADR-0049 / ADR-0050 / ADR-0051 / ADR-0052）
 
 | 需求 | 实现位置 | 端点 | 表 | 测试 |
 |---|---|---|---|---|
@@ -53,8 +53,9 @@
 | 教材管理（admin） | `LearnTextbookJobService`、`LearnTextbookParseService`、`TextbookStructureNormalizer`、`EnglishTextbookNormalizer`、`Docx/PdfTextbookParser`、`LearnBodyLimitFilter`、`TextbookPanel`（ADR-0046 / ADR-0047） | #53–#58 | `learn_textbook*`、`learn_textbook_job` | `DocxTextbookParserTest` `PdfTextbookParserTest` `TextbookTreeBuilderTest` `TextbookStructureNormalizerTest` `EnglishTextbookNormalizerTest` `MarkdownReferenceExtractorTest` `LearnTextbookServiceTest` `LearnTextbookJobServiceTest` `LearnBodyLimitFilterTest` |
 | 扫描版 PDF OCR | `LearnTextbookParseService`、`VisionOcrClient`、`PdfPageImageRenderer`、`PdfTextbookParser#scan`（ADR-0042） | #55–#58 | `learn_textbook_job` | `VisionOcrClientTest` `LearnTextbookParseServiceTest` `PdfTextbookParserTest` `LearnTextbookJobServiceTest` |
 | 上传任务与进度 | `LearnTaskService`、`LearnUnitCatalog`、`LearnUploadStore`（ADR-0050：单元绑定） | #36–#43 | `learn_upload_task`、`learn_task_image` | `LearnUnitCatalogTest`；手工上传 + 轮询 |
-| 错题识别与标注 | `LearnAnalysisService`、`ModelAnnotationParser`、`LearnImagePreprocessor`、`RedInkDetector`、`DeepSeekOcrClient`、`AnnotationMerger`、`AnnotationCanvas`（ADR-0049 / ADR-0050 / ADR-0051） | #43–#46 | `learn_annotation` | `ModelAnnotationParserTest` `LearnImagePreprocessorTest` `RedInkDetectorTest` `OcrMarkupParserTest` `AnnotationMergerTest` `DeepSeekOcrClientTest` `LearnSqlIT` |
+| 错题识别与标注 | `LearnAnalysisService`、`ModelAnnotationParser`、`LearnImagePreprocessor`、`RedInkDetector`、`DeepSeekOcrClient`、`AnnotationMerger`、`AnnotationCanvas`（ADR-0049 / ADR-0050 / ADR-0051 / ADR-0052） | #43–#46 | `learn_annotation` | `ModelAnnotationParserTest` `LearnImagePreprocessorTest` `RedInkDetectorTest` `OcrMarkupParserTest` `AnnotationMergerTest` `DeepSeekOcrClientTest` `LearnSqlIT` |
 | 单任务总结（知识点+题型） | `LearnSummaryService` | #47–#48 | `learn_summary` | `LearnSummaryServiceTest` |
 | 历史记录 | `LearnTaskService#list` | #37–#38 | `learn_upload_task` | `LearnSqlIT`（不传/传 childId 两条路径） |
 | 阶段汇总（薄弱单元/题型） | `LearnStageReportService` | #49–#51 | `learn_stage_report*` | `LearnStageReportServiceTest` `LearnSqlIT` |
+| 识别管线（红迹+OCR+可选逐块判定）与题目状态/筛选 | `LearnAnalysisService`、`QuestionBlockGrouper`、`LearnImageCropper`、`AnnotationCanvas`（ADR-0052） | 新增 `#62–#73` | `learn_annotation.status` | `QuestionBlockGrouperTest` `LearnImageCropperTest` |
 | 模型选择 | `ModelGateway`、`ModelOption`、`AiProperties`、`AiGateway`、`LearnModelController`、学习中心顶栏下拉（ADR-0050） | 新增 `#59` | — | `AiGatewayTest`；手工切换模型 |

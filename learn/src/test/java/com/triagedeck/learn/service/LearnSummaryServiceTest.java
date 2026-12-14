@@ -49,7 +49,7 @@ class LearnSummaryServiceTest {
 
     private static LearnAnnotationView annotation(String label, String errorType, String chapterPath) {
         return new LearnAnnotationView(UUID.randomUUID(), UUID.randomUUID(),
-                0.1, 0.1, 0.2, 0.2, label, errorType, "未分类", "",
+                0.1, 0.1, 0.2, 0.2, label, errorType, "未分类", "WRONG", "",
                 chapterPath == null ? null : UUID.randomUUID(), chapterPath,
                 null, null, 0.8, "MODEL");
     }

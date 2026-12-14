@@ -5,6 +5,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -29,6 +30,7 @@ public class LearnTaskRepository {
             UUID gradeId,
             Integer unitNo,
             String unitLabel,
+            LocalDate examDate,
             String title,
             String status,
             int progress,
@@ -56,12 +58,13 @@ public class LearnTaskRepository {
     }
 
     public void insertTask(UUID id, String ownerSubject, UUID childId, UUID gradeId,
-                           Integer unitNo, String unitLabel, String title, Instant now) {
+                           Integer unitNo, String unitLabel, LocalDate examDate, String title,
+                           Instant now) {
         jdbc.update(
                 "insert into learn_upload_task "
-                        + "(id, owner_subject, child_id, grade_id, unit_no, unit_label, title, status, "
-                        + " progress, image_count, error_message, created_at, updated_at) "
-                        + "values (:id, :owner, :childId, :gradeId, :unitNo, :unitLabel, :title, "
+                        + "(id, owner_subject, child_id, grade_id, unit_no, unit_label, exam_date, title, "
+                        + " status, progress, image_count, error_message, created_at, updated_at) "
+                        + "values (:id, :owner, :childId, :gradeId, :unitNo, :unitLabel, :examDate, :title, "
                         + " 'PENDING', 0, 0, '', :now, :now)",
                 new MapSqlParameterSource()
                         .addValue("id", id)
@@ -70,6 +73,7 @@ public class LearnTaskRepository {
                         .addValue("gradeId", gradeId)
                         .addValue("unitNo", unitNo)
                         .addValue("unitLabel", unitLabel == null ? "" : unitLabel)
+                        .addValue("examDate", java.sql.Date.valueOf(examDate))
                         .addValue("title", title)
                         .addValue("now", Timestamp.from(now)));
     }
@@ -229,16 +233,16 @@ public class LearnTaskRepository {
 
     public void insertAnnotation(UUID id, UUID taskId, UUID imageId, double x, double y,
                                  double w, double h, String label, String errorType,
-                                 String questionType, String stem,
+                                 String questionType, String status, String stem,
                                  UUID chapterId, UUID knowledgePointId, double confidence,
                                  String source, Instant now) {
         jdbc.update(
                 "insert into learn_annotation "
-                        + "(id, task_id, image_id, x, y, w, h, label, error_type, question_type, stem, "
-                        + " chapter_id, knowledge_point_id, confidence, source, created_at, updated_at) "
+                        + "(id, task_id, image_id, x, y, w, h, label, error_type, question_type, status, "
+                        + " stem, chapter_id, knowledge_point_id, confidence, source, created_at, updated_at) "
                         + "values (:id, :taskId, :imageId, :x, :y, :w, :h, :label, :errorType, "
-                        + " :questionType, :stem, :chapterId, :knowledgePointId, :confidence, :source, "
-                        + " :now, :now)",
+                        + " :questionType, :status, :stem, :chapterId, :knowledgePointId, :confidence, "
+                        + " :source, :now, :now)",
                 new MapSqlParameterSource()
                         .addValue("id", id)
                         .addValue("taskId", taskId)
@@ -250,6 +254,7 @@ public class LearnTaskRepository {
                         .addValue("label", label)
                         .addValue("errorType", errorType == null ? "" : errorType)
                         .addValue("questionType", questionType == null ? "未分类" : questionType)
+                        .addValue("status", status == null ? "WRONG" : status)
                         .addValue("stem", stem == null ? "" : stem)
                         .addValue("chapterId", chapterId)
                         .addValue("knowledgePointId", knowledgePointId)
@@ -260,12 +265,12 @@ public class LearnTaskRepository {
 
     public boolean updateAnnotation(UUID taskId, UUID annotationId, double x, double y,
                                     double w, double h, String label, String errorType,
-                                    String questionType, String stem,
+                                    String questionType, String status, String stem,
                                     UUID chapterId, UUID knowledgePointId, Instant now) {
         return jdbc.update(
                 "update learn_annotation set x = :x, y = :y, w = :w, h = :h, label = :label, "
-                        + "error_type = :errorType, question_type = :questionType, stem = :stem, "
-                        + "chapter_id = :chapterId, knowledge_point_id = :knowledgePointId, "
+                        + "error_type = :errorType, question_type = :questionType, status = :status, "
+                        + "stem = :stem, chapter_id = :chapterId, knowledge_point_id = :knowledgePointId, "
                         + "source = 'MANUAL', updated_at = :now "
                         + "where task_id = :taskId and id = :id",
                 new MapSqlParameterSource()
@@ -278,6 +283,7 @@ public class LearnTaskRepository {
                         .addValue("label", label)
                         .addValue("errorType", errorType == null ? "" : errorType)
                         .addValue("questionType", questionType == null ? "未分类" : questionType)
+                        .addValue("status", status == null ? "WRONG" : status)
                         .addValue("stem", stem == null ? "" : stem)
                         .addValue("chapterId", chapterId)
                         .addValue("knowledgePointId", knowledgePointId)
@@ -293,7 +299,7 @@ public class LearnTaskRepository {
     public List<LearnAnnotationView> findAnnotations(UUID taskId) {
         return jdbc.query(
                 "select a.id, a.image_id, a.x, a.y, a.w, a.h, a.label, a.error_type, "
-                        + "  a.question_type, a.stem, a.chapter_id, c.path as chapter_path, "
+                        + "  a.question_type, a.status, a.stem, a.chapter_id, c.path as chapter_path, "
                         + "  a.knowledge_point_id, k.name as kp_name, a.confidence, a.source "
                         + "from learn_annotation a "
                         + "left join learn_textbook_chapter c on c.id = a.chapter_id "
@@ -311,6 +317,7 @@ public class LearnTaskRepository {
                 rs.getObject("grade_id", UUID.class),
                 (Integer) rs.getObject("unit_no"),
                 rs.getString("unit_label"),
+                rs.getObject("exam_date", LocalDate.class),
                 rs.getString("title"),
                 rs.getString("status"),
                 rs.getInt("progress"),
@@ -342,6 +349,7 @@ public class LearnTaskRepository {
                 rs.getString("label"),
                 rs.getString("error_type"),
                 rs.getString("question_type"),
+                rs.getString("status"),
                 rs.getString("stem"),
                 rs.getObject("chapter_id", UUID.class),
                 rs.getString("chapter_path"),

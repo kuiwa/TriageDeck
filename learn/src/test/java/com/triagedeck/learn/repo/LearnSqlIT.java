@@ -57,8 +57,8 @@ class LearnSqlIT {
 
         childA = insertChild(jdbc, "小明");
         childB = insertChild(jdbc, "小红");
-        taskRepository.insertTask(UUID.randomUUID(), OWNER, childA, null, null, "", "第一单元测验", Instant.now());
-        taskRepository.insertTask(UUID.randomUUID(), OWNER, childB, null, null, "", "第二单元测验", Instant.now());
+        taskRepository.insertTask(UUID.randomUUID(), OWNER, childA, null, null, "", LocalDate.now(), "第一单元测验", Instant.now());
+        taskRepository.insertTask(UUID.randomUUID(), OWNER, childB, null, null, "", LocalDate.now(), "第二单元测验", Instant.now());
         insertStageReport(jdbc, childA);
         insertStageReport(jdbc, childB);
     }
@@ -93,7 +93,7 @@ class LearnSqlIT {
     @Test
     void should_store_unit_label_and_read_back() {
         UUID taskId = UUID.randomUUID();
-        taskRepository.insertTask(taskId, OWNER, childA, null, null, "期中", "期中练习", Instant.now());
+        taskRepository.insertTask(taskId, OWNER, childA, null, null, "期中", LocalDate.now(), "期中练习", Instant.now());
 
         LearnTaskRepository.TaskRow row = taskRepository.findTask(taskId, OWNER).orElseThrow();
         assertThat(row.unitNo()).isNull();
@@ -104,13 +104,13 @@ class LearnSqlIT {
     void should_delete_only_model_annotations() {
         UUID taskId = UUID.randomUUID();
         UUID imageId = UUID.randomUUID();
-        taskRepository.insertTask(taskId, "subject-annotation", childA, null, null, "", "标注任务", Instant.now());
+        taskRepository.insertTask(taskId, "subject-annotation", childA, null, null, "", LocalDate.now(), "标注任务", Instant.now());
         taskRepository.insertImage(imageId, taskId, 1, "page.jpg", "image/jpeg", 100,
                 "annotation/page.jpg", Instant.now());
         taskRepository.insertAnnotation(UUID.randomUUID(), taskId, imageId, 0.1, 0.1, 0.2, 0.2,
-                "旧模型", "计算错误", "计算", "", null, null, 0.8, "MODEL", Instant.now());
+                "旧模型", "计算错误", "计算", "WRONG", "", null, null, 0.8, "MODEL", Instant.now());
         taskRepository.insertAnnotation(UUID.randomUUID(), taskId, imageId, 0.1, 0.5, 0.2, 0.2,
-                "手工", "概念错误", "未分类", "", null, null, 1.0, "MANUAL", Instant.now());
+                "手工", "概念错误", "未分类", "WRONG", "", null, null, 1.0, "MANUAL", Instant.now());
 
         assertThat(taskRepository.deleteModelAnnotations(taskId)).isEqualTo(1);
         assertThat(taskRepository.findAnnotations(taskId))

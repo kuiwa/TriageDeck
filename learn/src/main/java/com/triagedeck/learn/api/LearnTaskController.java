@@ -57,6 +57,14 @@ public class LearnTaskController {
         return service.units(actor, gradeId);
     }
 
+    /** 当前任务绑定教材的章节（ADR-0052 #68b）。 */
+    @GetMapping("/api/learn/tasks/{taskId}/chapters")
+    @RequirePermission(obj = "learn", act = "read")
+    public java.util.List<LearnChapterView> chapters(@AuthenticationPrincipal CurrentActor actor,
+                                                     @PathVariable UUID taskId) {
+        return service.taskChapters(actor, taskId);
+    }
+
     @GetMapping("/api/learn/tasks/{taskId}")
     @RequirePermission(obj = "learn", act = "read")
     public LearnTaskView detail(@AuthenticationPrincipal CurrentActor actor,
@@ -105,7 +113,8 @@ public class LearnTaskController {
     @RequirePermission(obj = "learn", act = "write")
     public LearnTaskView analyze(@AuthenticationPrincipal CurrentActor actor,
                                  @PathVariable UUID taskId,
-                                 @RequestParam(required = false) String modelId) {
-        return service.startAnalysis(actor, taskId, modelId);
+                                 @RequestParam(required = false) String modelId,
+                                 @RequestParam(required = false, defaultValue = "false") boolean useModel) {
+        return service.startAnalysis(actor, taskId, modelId, useModel);
     }
 }

@@ -190,6 +190,8 @@
 | 标注 `label` | 必填；strip 后 1..200 | 400 `VALIDATION_FAILED` |
 | 标注 `errorType` | 可选；`计算错误` / `概念错误` / `审题错误` / `书写错误` / `其他`，缺省归为 `其他` | 自动归一 |
 | 标注 `questionType` | 可选；`选择` / `填空` / `计算` / `解答` / `阅读` / `写作` / `听力` / `实验` / `其他` / `未分类`，缺省 `未分类`（ADR-0050） | 自动归一 |
+| 标注 `status` | 可选；`WRONG` / `CORRECT` / `UNSURE`，新增缺省 `WRONG`，修改缺省保留原值（ADR-0052） | 自动归一 |
+| 任务 `examDate` | 可选 ISO-8601 日期（做题日期），缺省当天（ADR-0052） | — |
 | 任务 `unitNo` | 可选（前端必选，含「未知」=null）；整数 1..99（ADR-0050） | 400 `VALIDATION_FAILED` |
 | 任务 `unitLabel` | 可选；strip 后 0..32，仅在 `unitNo` 为空时生效（期中/期末/自定义文本）；为空=未知（ADR-0051） | 400 `VALIDATION_FAILED` |
 | 教材导入请求体 | ≤8MB（`app.learn.max-textbook-bytes`，按**实际读取字节数**计数，chunked 无效绕过）；单条切片 ≤2000 字（默认 500 字，超出按段落优先切分） | 400（超限）/ 自动切分 |
@@ -230,6 +232,7 @@
 | `LearnerRole`（档案自述身份） | `PARENT`、`TEACHER`、`STUDENT` |
 | `AnnotationSource` | `MODEL`（模型识别）、`MANUAL`（用户新增或修改后） |
 | `QuestionType`（答题题型） | `选择`、`填空`、`计算`、`解答`、`阅读`、`写作`、`听力`、`实验`、`其他`、`未分类` |
+| `AnnotationStatus`（题目状态） | `WRONG`（错题）、`CORRECT`（正确题块，默认不显示）、`UNSURE`（待确认） |
 | `TextbookSource` | `BUILTIN`（随镜像发布的示例教材）、`UPLOADED`（管理员导入） |
 | `LearnTextbookJobStatus`（教材解析任务） | `PENDING`（已落盘待解析）、`PARSING`（解析中，`progress` 0..99）、`READY`（草稿可校对）、`FAILED`（原因在 `message`） |
 | 任务标题 | 可选；缺省 `作业 <业务日期>`；最大 200 |
@@ -533,6 +536,7 @@
 | `grade_id` | `uuid` | 是 | — | → `learn_child_grade`，`on delete set null` |
 | `unit_no` | `smallint` | 是 | — | 单元/UNIT 编号 1..99；null 表示未选编号单元（V8，ADR-0050） |
 | `unit_label` | `varchar(64)` | 否 | `''` | 期中/期末/自定义文本，最多 32 字；与 `unit_no` 都为空=未知（V9，ADR-0051） |
+| `exam_date` | `date` | 否 | `current_date` | 做题日期（V10，ADR-0052） |
 | `title` | `varchar(200)` | 否 | `''` | 展示名 |
 | `status` | `varchar(16)` | 否 | — | 见 §1.7 |
 | `progress` | `int` | 否 | `0` | `ck_learn_upload_task_progress` 0..100 |
@@ -567,6 +571,7 @@
 | `label` | `varchar(200)` | 否 | — | 错题描述 |
 | `error_type` | `varchar(32)` | 否 | `''` | 见 §1.6 |
 | `question_type` | `varchar(32)` | 否 | `'未分类'` | 题型字典见 §1.7（V8，ADR-0050） |
+| `status` | `varchar(16)` | 否 | `'WRONG'` | 题目状态 `WRONG/CORRECT/UNSURE`（V10，ADR-0052） |
 | `stem` | `varchar(500)` | 否 | `''` | 视觉模型抽出的题干；匹配教材时优先于 `label`（ADR-0045） |
 | `chapter_id` | `uuid` | 是 | — | `on delete set null` |
 | `knowledge_point_id` | `uuid` | 是 | — | `on delete set null` |
@@ -1153,10 +1158,11 @@
 
 ### #36 `POST /api/learn/tasks`
 
-权限 `learn:write`。请求体 `{"childId":"uuid","gradeId":"uuid（可选）","title":"单元测验","unitNo":3}`。
+权限 `learn:write`。请求体 `{"childId":"uuid","gradeId":"uuid（可选）","title":"单元测验","unitNo":3,"examDate":"2026-12-14"}`。
 `gradeId` 缺省取该孩子当前生效年级；没有生效年级则 400；`unitNo` 可为 null（未知），非空须在 1..99；
-`unitLabel` 可选（期中/期末/自定义文本，≤32 字），`unitNo` 非空时忽略 `unitLabel`。
-返回 `LearnTaskView`（`status=PENDING`，带 `unitNo`、`unitLabel`）。错误：400、401、403、404。
+`unitLabel` 可选（期中/期末/自定义文本，≤32 字），`unitNo` 非空时忽略 `unitLabel`；
+`examDate` 可选，缺省当天。
+返回 `LearnTaskView`（`status=PENDING`，带 `unitNo`、`unitLabel`、`examDate`）。错误：400、401、403、404。
 
 ### #37 `GET /api/learn/tasks?childId&page&size`
 
@@ -1168,12 +1174,12 @@
 权限 `learn:read`。返回：
 
 ```json
-{ "id": "uuid", "childId": "uuid", "gradeId": "uuid", "title": "单元测验", "unitNo": 3, "unitLabel": "",
+{ "id": "uuid", "childId": "uuid", "gradeId": "uuid", "title": "单元测验", "unitNo": 3, "unitLabel": "", "examDate": "2026-12-14",
   "status": "ANALYZED", "progress": 100, "imageCount": 2, "errorMessage": "",
   "createdAt": "…", "updatedAt": "…",
   "images": [{ "id": "uuid", "ordinal": 1, "fileName": "p1.jpg", "contentType": "image/jpeg", "byteSize": 12345 }],
   "annotations": [ { "id": "uuid", "imageId": "uuid", "x": 0.1, "y": 0.2, "w": 0.3, "h": 0.1,
-                     "label": "积的小数点位置错误", "errorType": "计算错误", "questionType": "计算",
+                     "label": "积的小数点位置错误", "errorType": "计算错误", "questionType": "计算", "status": "WRONG",
                      "chapterId": "uuid", "chapterPath": "第一单元 小数乘法 / 1.1 小数乘整数",
                      "knowledgePointId": "uuid", "knowledgePointName": "积中小数点定位",
                      "confidence": 0.8, "source": "MODEL" } ],
@@ -1201,10 +1207,11 @@
 
 权限 `learn:write`。任务回到 `PENDING`。错误：401、403、404。
 
-### #43 `POST /api/learn/tasks/{taskId}/analyze?modelId`
+### #43 `POST /api/learn/tasks/{taskId}/analyze?modelId&useModel`
 
-权限 `learn:write`。`modelId` 可选（缺省用默认模型，非法或无视觉模型返回 400）。
-异步触发视觉识别，立即返回 `status=ANALYZING`；前端轮询 `#38` 的 `progress`。
+权限 `learn:write`。`modelId` 可选；`useModel` 可选，默认 `false`（不调用大模型，仅红迹+OCR 生成候选题块）。
+`useModel=true` 且无视觉模型返回 400。异步触发识别，立即返回 `status=ANALYZING`；前端轮询 `#38` 的 `progress`。
+`useModel=true` 时按候选题块裁剪小图逐块判定。
 已在 `ANALYZING` 时幂等返回当前状态。无图片、状态不允许（`SUMMARIZED`）返回 400。
 未配置 `app.ai.vision-model` 时不报错：任务仍进入 `ANALYZED`，但无模型标注，`errorMessage` 提示需人工标注。
 错误：400、401、403、404。
@@ -1215,7 +1222,7 @@
 
 ```json
 { "imageId": "uuid", "x": 0.1, "y": 0.2, "w": 0.3, "h": 0.1, "label": "积的小数点位置错误",
-  "errorType": "计算错误", "questionType": "计算", "chapterId": "uuid（可选）", "knowledgePointId": "uuid（可选）" }
+  "errorType": "计算错误", "questionType": "计算", "status": "WRONG", "chapterId": "uuid（可选）", "knowledgePointId": "uuid（可选）" }
 ```
 
 - 坐标必须归一化在 0..1 内且 `w,h > 0`。
@@ -1276,6 +1283,11 @@
   "items": [{ "id": "default", "label": "DeepSeek（deepseek-flash）",
               "textModel": "deepseek-flash", "visionModel": "deepseek-flash" }] }
 ```
+
+### #61 `GET /api/learn/tasks/{taskId}/chapters`
+
+权限 `learn:read`。只返回当前任务年级/学科/出版社/版本对应教材的章节（`LearnChapterView` 列表）；
+教材未导入时返回空数组。错误：401、403、404。
 
 ### #60 `GET /api/learn/tasks/units?gradeId=uuid`
 

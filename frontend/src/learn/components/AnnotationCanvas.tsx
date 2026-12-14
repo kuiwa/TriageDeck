@@ -2,16 +2,19 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { learnApi, type Annotation, type Chapter, type Task } from "../api";
 
 /**
- * 在原图上查看/标注错题。
+ * 在原图上查看/标注错题（ADR-0051 / ADR-0052）。
  * - 默认查看模式（可缩放查看），点「编辑标注」才进入编辑；「退出编辑」丢弃未保存改动。
- * - 框坐标以相对宽高的 0..1 存储；拖动/缩放只是本地预览，点「保存修改」才提交（ADR-0051）。
- * - 图片通过带 Bearer 的接口取成 blob 再显示（不暴露静态 URL）。
+ * - 框坐标以相对宽高的 0..1 存储；拖动/缩放只是本地预览，点「保存修改」才提交。
+ * - 四角均可拖拽缩放；未选中任何标记时不显示错题编辑框。
+ * - 可按 全部 / 只看错误 / 只看正确 / 隐藏标记 筛选，隐藏后可看原图。
  */
 
 const ERROR_TYPES = ["计算错误", "概念错误", "审题错误", "书写错误", "其他"];
 const QUESTION_TYPES = ["选择", "填空", "计算", "解答", "阅读", "写作", "听力", "实验", "其他", "未分类"];
 
 type Mode = "view" | "edit";
+type Filter = "all" | "wrong" | "correct" | "hidden";
+type Corner = "nw" | "ne" | "sw" | "se";
 
 interface Draft {
   x: number;
@@ -29,6 +32,7 @@ const ZOOM_STEP = 0.25;
 type BoxInteraction = {
   kind: "move" | "resize";
   id: string;
+  corner?: Corner;
   start: { x: number; y: number };
   origin: Draft;
 };
@@ -43,6 +47,7 @@ export function AnnotationCanvas(props: {
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const [mode, setMode] = useState<Mode>("view");
   const [zoom, setZoom] = useState(1);
+  const [filter, setFilter] = useState<Filter>("wrong");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [pending, setPending] = useState<{ id: string; box: Draft } | null>(null);
@@ -105,23 +110,21 @@ export function AnnotationCanvas(props: {
     };
   }, [task.id, image?.id]);
 
-  // 章节候选：取当前学科/年级的教材，展平成下拉项
+  // 只列出当前任务绑定教材的章节（ADR-0052 #68b）
   useEffect(() => {
     let active = true;
-    void (async () => {
-      try {
-        const books = await learnApi.textbooks();
-        const details = await Promise.all(books.map(book => learnApi.textbook(book.id)));
-        if (!active) return;
-        setChapters(details.flatMap(detail => detail.chapters));
-      } catch {
-        // 教材不可用时仍可标注，只是不能关联章节
-      }
-    })();
+    void learnApi
+      .taskChapters(task.id)
+      .then(list => {
+        if (active) setChapters(list);
+      })
+      .catch(() => {
+        if (active) setChapters([]);
+      });
     return () => {
       active = false;
     };
-  }, []);
+  }, [task.id]);
 
   const ratio = (clientX: number, clientY: number) => {
     const rect = surfaceRef.current?.getBoundingClientRect();
@@ -154,6 +157,22 @@ export function AnnotationCanvas(props: {
     event.currentTarget.setPointerCapture(event.pointerId);
   };
 
+  const resizeBox = (active: BoxInteraction, point: { x: number; y: number }): Draft => {
+    const o = active.origin;
+    let x1 = o.x;
+    let y1 = o.y;
+    let x2 = o.x + o.w;
+    let y2 = o.y + o.h;
+    const dx = point.x - active.start.x;
+    const dy = point.y - active.start.y;
+    const corner = active.corner ?? "se";
+    if (corner === "nw" || corner === "sw") x1 = clamp(o.x + dx, 0, x2 - MIN_BOX);
+    if (corner === "ne" || corner === "se") x2 = clamp(o.x + o.w + dx, x1 + MIN_BOX, 1);
+    if (corner === "nw" || corner === "ne") y1 = clamp(o.y + dy, 0, y2 - MIN_BOX);
+    if (corner === "sw" || corner === "se") y2 = clamp(o.y + o.h + dy, y1 + MIN_BOX, 1);
+    return { x: x1, y: y1, w: x2 - x1, h: y2 - y1 };
+  };
+
   const onPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
     if (mode !== "edit") return;
     const active = interaction.current;
@@ -168,12 +187,7 @@ export function AnnotationCanvas(props: {
           h: active.origin.h,
         };
       } else {
-        box = {
-          x: active.origin.x,
-          y: active.origin.y,
-          w: clamp(active.origin.w + point.x - active.start.x, MIN_BOX, 1 - active.origin.x),
-          h: clamp(active.origin.h + point.y - active.start.y, MIN_BOX, 1 - active.origin.y),
-        };
+        box = resizeBox(active, point);
       }
       updatePending({ id: active.id, box });
       return;
@@ -198,7 +212,6 @@ export function AnnotationCanvas(props: {
       if (!edited || !annotation
         || (edited.box.x === annotation.x && edited.box.y === annotation.y
           && edited.box.w === annotation.w && edited.box.h === annotation.h)) {
-        // 没有实际移动：不做持久化，也不保留预览态
         updatePending(null);
       }
       return;
@@ -225,6 +238,7 @@ export function AnnotationCanvas(props: {
         label: label.trim(),
         errorType,
         questionType,
+        status: "WRONG",
         stem: stem.trim(),
         chapterId: chapterId || null,
         knowledgePointId: point,
@@ -255,12 +269,38 @@ export function AnnotationCanvas(props: {
         label: label.trim(),
         errorType,
         questionType,
+        status: selected.status,
         stem: stem.trim(),
         chapterId: chapterId || null,
         knowledgePointId: keepKnowledgePoint ? selected.knowledgePointId : null,
       });
       updatePending(null);
       setSelectedId(null);
+      await props.onChanged();
+    } catch (e) {
+      props.onError(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  const toggleWrong = async () => {
+    if (!selected) return;
+    const nextStatus: "WRONG" | "CORRECT" = selected.status === "WRONG" ? "CORRECT" : "WRONG";
+    const nextLabel = nextStatus === "WRONG" && selected.label === "题目" ? "错题" : selected.label;
+    try {
+      await learnApi.updateAnnotation(task.id, selected.id, {
+        imageId: selected.imageId,
+        x: selected.x,
+        y: selected.y,
+        w: selected.w,
+        h: selected.h,
+        label: nextLabel,
+        errorType: selected.errorType,
+        questionType: selected.questionType,
+        status: nextStatus,
+        stem: selected.stem ?? "",
+        chapterId: selected.chapterId,
+        knowledgePointId: selected.knowledgePointId,
+      });
       await props.onChanged();
     } catch (e) {
       props.onError(e instanceof Error ? e.message : String(e));
@@ -299,6 +339,7 @@ export function AnnotationCanvas(props: {
     event: React.PointerEvent<HTMLElement>,
     annotation: Annotation,
     kind: "move" | "resize",
+    corner?: Corner,
   ) => {
     if (mode !== "edit") return;
     event.stopPropagation();
@@ -306,6 +347,7 @@ export function AnnotationCanvas(props: {
     interaction.current = {
       kind,
       id: annotation.id,
+      corner,
       start: ratio(event.clientX, event.clientY),
       origin,
     };
@@ -319,6 +361,12 @@ export function AnnotationCanvas(props: {
   }
 
   const activeImageAnnotations = task.annotations.filter(annotation => annotation.imageId === image?.id);
+  const visibleAnnotations = activeImageAnnotations.filter(annotation => {
+    if (filter === "hidden") return false;
+    if (filter === "all") return true;
+    if (filter === "wrong") return annotation.status !== "CORRECT";
+    return annotation.status === "CORRECT";
+  });
   const zoomIn = () => setZoom(prev => Math.min(MAX_ZOOM, Number((prev + ZOOM_STEP).toFixed(2))));
   const zoomOut = () => setZoom(prev => Math.max(MIN_ZOOM, Number((prev - ZOOM_STEP).toFixed(2))));
 
@@ -367,7 +415,7 @@ export function AnnotationCanvas(props: {
             </>
           ) : (
             <>
-              <span className="learn-hint">编辑模式：拖拽新建/移动/缩放框，保存后才会生效。</span>
+              <span className="learn-hint">编辑模式：拖拽新建/移动/四角缩放框，保存后才会生效。</span>
               <button className="learn-secondary" onClick={exitEdit}>
                 退出编辑
               </button>
@@ -376,10 +424,30 @@ export function AnnotationCanvas(props: {
         </div>
       </div>
 
+      <div className="annotator-filters">
+        {(
+          [
+            ["all", "全部"],
+            ["wrong", "只看错误"],
+            ["correct", "只看正确"],
+            ["hidden", "隐藏标记"],
+          ] as [Filter, string][]
+        ).map(([value, text]) => (
+          <button
+            key={value}
+            className={filter === value ? "active" : ""}
+            onClick={() => setFilter(value)}
+          >
+            {text}
+          </button>
+        ))}
+      </div>
+
       <div className="annotator-legend">
         <span className="legend-item legend-model">AI 标注</span>
         <span className="legend-item legend-low">待确认</span>
         <span className="legend-item legend-manual">手工</span>
+        <span className="legend-item legend-correct">正确题</span>
       </div>
 
       <div className="annotator-viewport">
@@ -393,15 +461,20 @@ export function AnnotationCanvas(props: {
           onPointerCancel={onPointerUp}
         >
           {imageUrl && <img src={imageUrl} alt={`试卷第 ${image?.ordinal} 页`} draggable={false} />}
-          {activeImageAnnotations.map(annotation => {
+          {visibleAnnotations.map(annotation => {
             const box = pending?.id === annotation.id ? pending.box : annotation;
             const selectedBox = annotation.id === selectedId;
             const lowConfidence = annotation.source === "MODEL" && annotation.confidence < LOW_CONFIDENCE;
             const sourceClass = annotation.source === "MODEL" ? "model" : "manual";
+            const statusClass = annotation.status === "CORRECT" ? " correct"
+              : annotation.status === "UNSURE" ? " unsure" : "";
+            const badge = annotation.status === "CORRECT"
+              ? "正确"
+              : annotation.source === "MODEL" ? (lowConfidence ? "AI·待确认" : "AI") : "手工";
             return (
               <div
                 key={annotation.id}
-                className={`box ${sourceClass}${selectedBox ? " selected" : ""}${lowConfidence ? " low" : ""}`}
+                className={`box ${sourceClass}${statusClass}${selectedBox ? " selected" : ""}${lowConfidence ? " low" : ""}`}
                 style={{
                   left: `${box.x * 100}%`,
                   top: `${box.y * 100}%`,
@@ -411,14 +484,17 @@ export function AnnotationCanvas(props: {
                 onPointerDown={event => startBoxInteraction(event, annotation, "move")}
               >
                 <span>{annotation.label}</span>
-                <em className="box-badge">
-                  {annotation.source === "MODEL" ? (lowConfidence ? "AI·待确认" : "AI") : "手工"}
-                </em>
+                <em className="box-badge">{badge}</em>
                 {selectedBox && mode === "edit" && (
-                  <i
-                    className="box-handle"
-                    onPointerDown={event => startBoxInteraction(event, annotation, "resize")}
-                  />
+                  <>
+                    {(["nw", "ne", "sw", "se"] as Corner[]).map(corner => (
+                      <i
+                        key={corner}
+                        className={`box-handle ${corner}`}
+                        onPointerDown={event => startBoxInteraction(event, annotation, "resize", corner)}
+                      />
+                    ))}
+                  </>
                 )}
               </div>
             );
@@ -437,7 +513,7 @@ export function AnnotationCanvas(props: {
         </div>
       </div>
 
-      {mode === "edit" && (
+      {mode === "edit" && (draft || selected) && (
         <div className="annotator-form">
           <label>
             错题描述
@@ -497,6 +573,9 @@ export function AnnotationCanvas(props: {
               <button className="learn-primary" onClick={() => void saveSelected()}>
                 保存修改
               </button>
+              <button className="learn-secondary" onClick={() => void toggleWrong()}>
+                {selected.status === "WRONG" ? "标记为正确" : "标记为错题"}
+              </button>
               {pending && pending.id === selected.id && (
                 <button className="learn-secondary" onClick={undoPending}>
                   撤销框调整
@@ -505,16 +584,14 @@ export function AnnotationCanvas(props: {
               <button className="learn-danger" onClick={() => void removeSelected()}>
                 删除标注
               </button>
-              <span className="learn-hint">拖动框移动、拖右下角手柄缩放；未保存前不会写入。</span>
+              <span className="learn-hint">拖动框移动、拖四角手柄缩放；未保存前不会写入。</span>
             </>
-          ) : (
-            <span className="learn-hint">在图片上拖拽框选错题，然后填写描述。</span>
-          )}
+          ) : null}
         </div>
       )}
 
-      {mode === "view" && (
-        <p className="learn-hint">查看模式只读展示；切到编辑后可拖动/缩放/删除或新增标注。</p>
+      {mode === "edit" && !draft && !selected && (
+        <p className="learn-hint">在图片上拖拽框选错题，或点选已有标记后编辑。</p>
       )}
 
       {activeImageAnnotations.length > 0 && (
@@ -522,12 +599,13 @@ export function AnnotationCanvas(props: {
           {activeImageAnnotations.map(annotation => (
             <li
               key={annotation.id}
-              className={`${annotation.source === "MODEL" ? "source-model" : "source-manual"}${annotation.id === selectedId ? " active" : ""}`}
+              className={`${annotation.source === "MODEL" ? "source-model" : "source-manual"}${annotation.status === "CORRECT" ? " source-correct" : ""}${annotation.id === selectedId ? " active" : ""}`}
             >
               <button onClick={() => pick(annotation)}>
                 <strong>{annotation.label}</strong>
                 <small>
-                  {annotation.errorType}
+                  {annotation.status === "CORRECT" ? "正确题" : annotation.status === "UNSURE" ? "待确认" : "错题"}
+                  {annotation.errorType ? ` · ${annotation.errorType}` : ""}
                   {annotation.questionType ? ` · ${annotation.questionType}` : ""}
                   {annotation.chapterPath ? ` · ${annotation.chapterPath}` : ""}
                   {annotation.source === "MODEL"
