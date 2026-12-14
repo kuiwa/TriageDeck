@@ -98,5 +98,7 @@
 
 ## 提交记录
 
-- commit-id：`713cbad`
+- commit-id：`713cbad`（功能）；squash 合并 `38b04fb`（PR #87）
 - 提交信息：`T62-67(learn): 查看/编辑模式、放大、框修正、单元标签与识别成本`
+- 生产：CI `test` 与 CD 均成功；线上 `learn.kevivian.com` 资源为 `learn-4jtlt6Dg.js` / `learn-C6dVervO.css`，
+  首页 200、`app.kevivian.com/actuator/health` 200（V9 迁移随启动执行）
