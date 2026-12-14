@@ -74,5 +74,7 @@
 
 ## 提交记录
 
-- commit-id：`93076c5`
+- commit-id：`93076c5`（功能）；squash 合并 `7409c96c`（PR #89）
 - 提交信息：`T68-73(learn): 红迹+OCR 管线、逐块判定开关、题目状态筛选、章节范围与日期`
+- 生产：CI `test`（首次命中既有 `LearnTextbookJobServiceTest` flaky，重跑通过）与 CD 均成功；
+  线上 `learn.kevivian.com` 资源 `learn-Cw-VZs0y.js` / `learn-CC4B-eXy.css`，首页 200、健康端点 200
