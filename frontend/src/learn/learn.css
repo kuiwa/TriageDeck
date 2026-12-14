@@ -260,9 +260,50 @@
   gap: 18px;
 }
 
+.learn-split > * {
+  min-width: 0;
+}
+
+.learn-model-select {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: #4b5563;
+}
+
+.learn-model-select select {
+  border: 1px solid #d7dae5;
+  border-radius: 8px;
+  padding: 5px 8px;
+  background: #fff;
+  font-size: 13px;
+  max-width: 220px;
+}
+
 @media (max-width: 900px) {
   .learn-split {
     grid-template-columns: 1fr;
+  }
+
+  .learn-header {
+    flex-wrap: wrap;
+    gap: 10px 16px;
+    padding: 12px 16px;
+  }
+
+  .annotator-form label {
+    flex: 1 1 100%;
+  }
+}
+
+@media (max-width: 600px) {
+  .learn-main {
+    padding: 16px 12px 64px;
+  }
+
+  .learn-card {
+    padding: 14px 14px;
   }
 }
 
@@ -359,6 +400,8 @@
 
 .annotator {
   margin-top: 14px;
+  max-width: 100%;
+  min-width: 0;
 }
 
 .annotator-tabs {
@@ -381,6 +424,40 @@
   border-color: #a5b4fc;
 }
 
+.annotator-legend {
+  display: flex;
+  gap: 14px;
+  margin-bottom: 6px;
+  font-size: 12px;
+  color: #6b7280;
+  flex-wrap: wrap;
+}
+
+.legend-item::before {
+  content: "";
+  display: inline-block;
+  width: 14px;
+  height: 10px;
+  margin-right: 4px;
+  vertical-align: middle;
+  border: 2px solid;
+  border-radius: 3px;
+}
+
+.legend-model::before {
+  border-color: #3b5bdb;
+  border-style: dashed;
+}
+
+.legend-low::before {
+  border-color: #eab308;
+  border-style: dashed;
+}
+
+.legend-manual::before {
+  border-color: #16a34a;
+}
+
 .annotator-surface {
   position: relative;
   background: #0f172a;
@@ -389,6 +466,8 @@
   touch-action: none;
   user-select: none;
   cursor: crosshair;
+  max-width: 100%;
+  min-width: 0;
 }
 
 .annotator-surface img {
@@ -399,16 +478,44 @@
 
 .annotator-surface .box {
   position: absolute;
-  border: 2px solid #f97316;
-  background: rgba(249, 115, 22, 0.12);
+  border: 2px dashed #3b5bdb;
+  background: rgba(59, 91, 219, 0.12);
   border-radius: 4px;
   cursor: pointer;
   touch-action: none;
 }
 
+.annotator-surface .box.manual {
+  border-style: solid;
+  border-color: #16a34a;
+  background: rgba(22, 163, 74, 0.12);
+}
+
 .annotator-surface .box.low {
   border-color: #eab308;
   background: rgba(234, 179, 8, 0.14);
+}
+
+.annotator-surface .box .box-badge {
+  position: absolute;
+  top: -21px;
+  right: 0;
+  font-style: normal;
+  font-size: 10px;
+  line-height: 1;
+  padding: 3px 5px;
+  border-radius: 4px;
+  background: #3b5bdb;
+  color: #fff;
+  white-space: nowrap;
+}
+
+.annotator-surface .box.manual .box-badge {
+  background: #16a34a;
+}
+
+.annotator-surface .box.low .box-badge {
+  background: #b45309;
 }
 
 .annotator-surface .box span {
@@ -427,8 +534,10 @@
 }
 
 .annotator-surface .box.selected {
+  border-style: solid;
   border-color: #22c55e;
   background: rgba(34, 197, 94, 0.15);
+  box-shadow: 0 0 0 2px rgba(34, 197, 94, 0.25);
 }
 
 .annotator-surface .box .box-handle {
@@ -455,6 +564,8 @@
   gap: 10px;
   align-items: flex-end;
   margin-top: 12px;
+  max-width: 100%;
+  min-width: 0;
 }
 
 .annotator-list {
@@ -464,6 +575,19 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+
+.annotator-list li {
+  border-left: 4px solid transparent;
+  border-radius: 10px;
+}
+
+.annotator-list li.source-model {
+  border-left-color: #3b5bdb;
+}
+
+.annotator-list li.source-manual {
+  border-left-color: #16a34a;
 }
 
 .annotator-list button {
@@ -477,6 +601,7 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
+  overflow-wrap: anywhere;
 }
 
 .annotator-list li.active button {

@@ -17,6 +17,8 @@ import {
   type TextbookDraft,
   type TextbookJob,
   type TextbookDraftStats,
+  type ModelOption,
+  type LearnUnit,
 } from "./api";
 import { AnnotationCanvas } from "./components/AnnotationCanvas";
 import { MarkdownView } from "./components/MarkdownView";
@@ -66,6 +68,8 @@ export function LearnApp() {
   const [tasks, setTasks] = useState<Task[]>([]);
   const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
   const [error, setError] = useState("");
+  const [models, setModels] = useState<ModelOption[]>([]);
+  const [modelId, setModelId] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -98,6 +102,23 @@ export function LearnApp() {
       .capabilities()
       .then(result => setCanCurate(result.canCurate))
       .catch(() => setCanCurate(false));
+  }, [ready]);
+
+  // 可选模型（ADR-0050 §0.4）：只存 modelId，不存任何密钥
+  useEffect(() => {
+    if (!ready) return;
+    void learnApi
+      .models()
+      .then(result => {
+        setModels(result.items);
+        const saved = window.localStorage.getItem("triagedeck.learn.model");
+        const valid = saved && result.items.some(item => item.id === saved) ? saved : "";
+        setModelId(valid || result.defaultModelId || result.items[0]?.id || "");
+      })
+      .catch(() => {
+        setModels([]);
+        setModelId("");
+      });
   }, [ready]);
 
   // 档案昵称比 Keycloak 用户名更贴近使用者，有就优先显示
@@ -191,6 +212,24 @@ export function LearnApp() {
             我的档案
           </button>
         </nav>
+        {models.length > 0 && (
+          <label className="learn-model-select">
+            <span>模型</span>
+            <select
+              value={modelId}
+              onChange={e => {
+                setModelId(e.target.value);
+                window.localStorage.setItem("triagedeck.learn.model", e.target.value);
+              }}
+            >
+              {models.map(item => (
+                <option key={item.id} value={item.id}>
+                  {item.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <div className="learn-account">
           <span className="learn-user" title={actorName || accountLabel}>
             {accountLabel}
@@ -226,9 +265,11 @@ export function LearnApp() {
 
       {view === "tasks" && (
         <TasksPanel
+          key={activeChildId ?? "no-child"}
           children={children}
           activeChildId={activeChildId}
           onSelectChild={setActiveChildId}
+          modelId={modelId}
           tasks={tasks}
           activeTask={activeTask}
           onSelectTask={setActiveTaskId}
@@ -493,6 +534,7 @@ function TasksPanel(props: {
   children: Child[];
   activeChildId: string | null;
   onSelectChild: (id: string | null) => void;
+  modelId: string;
   tasks: Task[];
   activeTask: Task | null;
   onSelectTask: (id: string | null) => void;
@@ -506,9 +548,57 @@ function TasksPanel(props: {
   const [stageTo, setStageTo] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
   const [stageContent, setStageContent] = useState<string | null>(null);
+  const [uploadHint, setUploadHint] = useState("");
 
   const child = props.children.find(c => c.id === props.activeChildId) ?? null;
   const effectiveGrade = child?.grades.find(g => g.effective) ?? null;
+  const initialGrade = effectiveGrade ?? child?.grades[0] ?? null;
+  const [pickGrade, setPickGrade] = useState(initialGrade?.grade ?? "");
+  const [pickSubject, setPickSubject] = useState(initialGrade?.subject ?? "");
+  const [pickPublisher, setPickPublisher] = useState(initialGrade?.publisher ?? "");
+  const [pickEdition, setPickEdition] = useState(initialGrade?.edition ?? "");
+  const [unitChoice, setUnitChoice] = useState("");
+  const [units, setUnits] = useState<LearnUnit[]>([]);
+
+  const allGrades = child?.grades ?? [];
+  const gradeValues = sortGrades(distinctValues(allGrades.map(g => g.grade)));
+  const subjectValues = distinctValues(allGrades.filter(g => g.grade === pickGrade).map(g => g.subject));
+  const publisherValues = distinctValues(
+    allGrades.filter(g => g.grade === pickGrade && g.subject === pickSubject).map(g => g.publisher),
+  );
+  const editionValues = distinctValues(
+    allGrades
+      .filter(g => g.grade === pickGrade && g.subject === pickSubject && g.publisher === pickPublisher)
+      .map(g => g.edition),
+  );
+  const chosenGrade =
+    allGrades.find(
+      g =>
+        g.grade === pickGrade &&
+        g.subject === pickSubject &&
+        g.publisher === pickPublisher &&
+        g.edition === pickEdition,
+    ) ?? null;
+
+  useEffect(() => {
+    setUnitChoice("");
+    if (!chosenGrade) {
+      setUnits([]);
+      return;
+    }
+    let active = true;
+    void learnApi
+      .units(chosenGrade.id)
+      .then(list => {
+        if (active) setUnits(list);
+      })
+      .catch(() => {
+        if (active) setUnits([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [chosenGrade?.id]);
 
   const run = async (action: () => Promise<unknown>) => {
     try {
@@ -540,10 +630,14 @@ function TasksPanel(props: {
     if (!files || !props.activeTask) return;
     const token = await currentToken();
     setUploadPercent(0);
+    const hints: string[] = [];
     try {
       for (const file of Array.from(files)) {
+        const hint = await checkImageSize(file);
+        if (hint) hints.push(hint);
         await learnApi.uploadImage(props.activeTask.id, file, setUploadPercent, token);
       }
+      setUploadHint(hints.join("；"));
       await props.onReload(props.activeChildId);
     } catch (e) {
       props.onError(e instanceof Error ? e.message : String(e));
@@ -574,26 +668,143 @@ function TasksPanel(props: {
 
       <section className="learn-card">
         <h2>新建作业任务</h2>
+        <p className="learn-hint">年级、学科、出版社、版本从孩子档案里选择，单元必须选；选择后错题会优先按该单元定位。</p>
         <div className="learn-form">
+          <label>
+            年级
+            <select
+              value={pickGrade}
+              onChange={e => {
+                const nextGrade = e.target.value;
+                const nextSubjects = distinctValues(
+                  allGrades.filter(g => g.grade === nextGrade).map(g => g.subject),
+                );
+                const nextSubject = nextSubjects.includes(pickSubject) ? pickSubject : (nextSubjects[0] ?? "");
+                const nextPublishers = distinctValues(
+                  allGrades.filter(g => g.grade === nextGrade && g.subject === nextSubject).map(g => g.publisher),
+                );
+                const nextPublisher = nextPublishers.includes(pickPublisher) ? pickPublisher : (nextPublishers[0] ?? "");
+                const nextEditions = distinctValues(
+                  allGrades
+                    .filter(g => g.grade === nextGrade && g.subject === nextSubject && g.publisher === nextPublisher)
+                    .map(g => g.edition),
+                );
+                const nextEdition = nextEditions.includes(pickEdition) ? pickEdition : (nextEditions[0] ?? "");
+                setPickGrade(nextGrade);
+                setPickSubject(nextSubject);
+                setPickPublisher(nextPublisher);
+                setPickEdition(nextEdition);
+              }}
+            >
+              {gradeValues.map(value => (
+                <option key={value} value={value}>
+                  {value}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            学科
+            <select
+              value={pickSubject}
+              disabled={!gradeValues.includes(pickGrade)}
+              onChange={e => {
+                const nextSubject = e.target.value;
+                const nextPublishers = distinctValues(
+                  allGrades.filter(g => g.grade === pickGrade && g.subject === nextSubject).map(g => g.publisher),
+                );
+                const nextPublisher = nextPublishers.includes(pickPublisher) ? pickPublisher : (nextPublishers[0] ?? "");
+                const nextEditions = distinctValues(
+                  allGrades
+                    .filter(g => g.grade === pickGrade && g.subject === nextSubject && g.publisher === nextPublisher)
+                    .map(g => g.edition),
+                );
+                setPickSubject(nextSubject);
+                setPickPublisher(nextPublisher);
+                setPickEdition(nextEditions[0] ?? "");
+              }}
+            >
+              {subjectValues.map(value => (
+                <option key={value} value={value}>
+                  {value}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            出版社
+            <select
+              value={pickPublisher}
+              disabled={!subjectValues.includes(pickSubject)}
+              onChange={e => {
+                const nextPublisher = e.target.value;
+                const nextEditions = distinctValues(
+                  allGrades
+                    .filter(g => g.grade === pickGrade && g.subject === pickSubject && g.publisher === nextPublisher)
+                    .map(g => g.edition),
+                );
+                setPickPublisher(nextPublisher);
+                setPickEdition(nextEditions[0] ?? "");
+              }}
+            >
+              {publisherValues.map(value => (
+                <option key={value} value={value}>
+                  {value || "未标注出版社"}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            版本
+            <select
+              value={pickEdition}
+              disabled={!publisherValues.includes(pickPublisher)}
+              onChange={e => setPickEdition(e.target.value)}
+            >
+              {editionValues.map(value => (
+                <option key={value} value={value}>
+                  {value || "未标注版本"}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            单元
+            <select value={unitChoice} onChange={e => setUnitChoice(e.target.value)}>
+              <option value="">请选择单元</option>
+              {units.map(unit => (
+                <option key={unit.unitNo} value={String(unit.unitNo)}>
+                  {unit.label}
+                </option>
+              ))}
+              <option value="unknown">未知（试卷没写）</option>
+            </select>
+          </label>
           <label>
             任务名称
             <input value={title} onChange={e => setTitle(e.target.value)} placeholder="例如：第三单元测验" />
           </label>
           <button
             className="learn-primary"
-            disabled={!child || !effectiveGrade}
+            disabled={!child || !chosenGrade || unitChoice === ""}
             onClick={() =>
               run(async () => {
-                if (!child) return;
-                const task = await learnApi.createTask(child.id, effectiveGrade?.id ?? null, title.trim());
+                if (!child || !chosenGrade) return;
+                const unitNo = unitChoice === "unknown" ? null : Number(unitChoice);
+                const task = await learnApi.createTask(child.id, chosenGrade.id, title.trim(), unitNo);
                 props.onSelectTask(task.id);
                 setTitle("");
+                setUnitChoice("");
               })
             }
           >
             创建任务
           </button>
         </div>
+        {units.length === 0 && chosenGrade && (
+          <p className="learn-hint">该教材没有解析出单元，可先选「未知」。</p>
+        )}
+        {child && !effectiveGrade && <p className="learn-warn">该孩子还没有生效年级，请先在「我的档案」里设置。</p>}
       </section>
 
       <div className="learn-split">
@@ -636,7 +847,7 @@ function TasksPanel(props: {
                   <button
                     className="learn-primary"
                     disabled={props.activeTask.imageCount === 0 || props.activeTask.status === "ANALYZING"}
-                    onClick={() => run(() => learnApi.analyze(props.activeTask!.id))}
+                    onClick={() => run(() => learnApi.analyze(props.activeTask!.id, props.modelId))}
                   >
                     {props.activeTask.annotations.length > 0 ? "重新识别" : "识别错题"}
                   </button>
@@ -645,7 +856,7 @@ function TasksPanel(props: {
                     disabled={props.activeTask.status !== "ANALYZED" && props.activeTask.status !== "SUMMARIZED"}
                     onClick={() =>
                       run(async () => {
-                        const result = await learnApi.generateSummary(props.activeTask!.id);
+                        const result = await learnApi.generateSummary(props.activeTask!.id, props.modelId);
                         setSummary(result.content);
                       })
                     }
@@ -659,11 +870,13 @@ function TasksPanel(props: {
                 </div>
               </div>
               {props.activeTask.errorMessage && <p className="learn-warn">{props.activeTask.errorMessage}</p>}
+              <p className="learn-hint">建议每页单独拍照，一页一张；长边至少 1200px，避免长截图与压缩转发图。</p>
               {uploadPercent !== null && (
                 <div className="learn-progress">
                   <div style={{ width: `${uploadPercent}%` }} />
                 </div>
               )}
+              {uploadHint && <p className="learn-warn">{uploadHint}</p>}
               <AnnotationCanvas
                 task={props.activeTask}
                 onChanged={() => props.onReload(props.activeChildId)}
@@ -698,12 +911,15 @@ function TasksPanel(props: {
             onClick={() =>
               run(async () => {
                 if (!child) return;
-                const report = await learnApi.createStageReport({
-                  childId: child.id,
-                  from: stageFrom,
-                  to: stageTo,
-                  taskIds: selected,
-                });
+                const report = await learnApi.createStageReport(
+                  {
+                    childId: child.id,
+                    from: stageFrom,
+                    to: stageTo,
+                    taskIds: selected,
+                  },
+                  props.modelId,
+                );
                 setStageContent(report.content);
               })
             }
@@ -733,6 +949,27 @@ function TasksPanel(props: {
       </section>
     </main>
   );
+}
+
+/** 上传前检查分辨率与宽高比，只提示不拦截。 */
+async function checkImageSize(file: File): Promise<string | null> {
+  try {
+    const bitmap = await createImageBitmap(file);
+    const width = bitmap.width;
+    const height = bitmap.height;
+    bitmap.close();
+    const longest = Math.max(width, height);
+    const ratio = longest / Math.max(1, Math.min(width, height));
+    if (longest < 1200) {
+      return `${file.name} 分辨率偏低（${width}×${height}）`;
+    }
+    if (ratio > 3) {
+      return `${file.name} 是长截图（${width}×${height}），建议一页一张`;
+    }
+  } catch {
+    // 无法读取尺寸时不影响上传
+  }
+  return null;
 }
 
 /** 把 JSON 文本解析成导入结构；只做最小校验，字段级限制仍由服务端负责。 */

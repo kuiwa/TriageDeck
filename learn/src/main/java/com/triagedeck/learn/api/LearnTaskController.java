@@ -49,6 +49,14 @@ public class LearnTaskController {
         return service.list(actor, childId, page, size);
     }
 
+    /** 教材根级单元选项（ADR-0050 §2）。 */
+    @GetMapping("/api/learn/tasks/units")
+    @RequirePermission(obj = "learn", act = "read")
+    public java.util.List<LearnUnitView> units(@AuthenticationPrincipal CurrentActor actor,
+                                               @RequestParam UUID gradeId) {
+        return service.units(actor, gradeId);
+    }
+
     @GetMapping("/api/learn/tasks/{taskId}")
     @RequirePermission(obj = "learn", act = "read")
     public LearnTaskView detail(@AuthenticationPrincipal CurrentActor actor,
@@ -96,7 +104,8 @@ public class LearnTaskController {
     @PostMapping("/api/learn/tasks/{taskId}/analyze")
     @RequirePermission(obj = "learn", act = "write")
     public LearnTaskView analyze(@AuthenticationPrincipal CurrentActor actor,
-                                 @PathVariable UUID taskId) {
-        return service.startAnalysis(actor, taskId);
+                                 @PathVariable UUID taskId,
+                                 @RequestParam(required = false) String modelId) {
+        return service.startAnalysis(actor, taskId, modelId);
     }
 }

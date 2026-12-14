@@ -594,6 +594,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/learn/models": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 可选模型列表（#59，权限 learn:read；不含 base-url 与密钥） */
+        get: operations["listLearnModels"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/learn/tasks/units": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 教材单元选项（#60，权限 learn:read） */
+        get: operations["listLearnUnits"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/learn/tasks": {
         parameters: {
             query?: never;
@@ -1286,6 +1320,8 @@ export interface components {
             h: number;
             label: string;
             errorType: string;
+            /** @description 题型（ADR-0050） */
+            questionType: string;
             /** @description 题干；匹配教材时优先于 label */
             stem: string;
             /** Format: uuid */
@@ -1307,6 +1343,8 @@ export interface components {
             h: number;
             label: string;
             errorType?: string;
+            /** @description 题型（ADR-0050） */
+            questionType?: string;
             stem?: string;
             /** Format: uuid */
             chapterId?: string | null;
@@ -1319,6 +1357,22 @@ export interface components {
             /** Format: uuid */
             gradeId?: string | null;
             title?: string;
+            /** @description 单元编号；null=未知（ADR-0050） */
+            unitNo?: number | null;
+        };
+        LearnModelsView: {
+            defaultModelId: string;
+            items: components["schemas"]["ModelOption"][];
+        };
+        ModelOption: {
+            id: string;
+            label: string;
+            textModel: string;
+            visionModel: string;
+        };
+        LearnUnitView: {
+            unitNo: number;
+            label: string;
         };
         LearnTaskView: {
             /** Format: uuid */
@@ -1328,6 +1382,7 @@ export interface components {
             /** Format: uuid */
             gradeId?: string | null;
             title: string;
+            unitNo?: number | null;
             /** @enum {string} */
             status: "PENDING" | "ANALYZING" | "ANALYZED" | "SUMMARIZED" | "FAILED";
             progress: number;
@@ -2641,6 +2696,53 @@ export interface operations {
             403: components["responses"]["Forbidden"];
         };
     };
+    listLearnModels: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 默认模型与可选模型 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearnModelsView"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    listLearnUnits: {
+        parameters: {
+            query: {
+                gradeId: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 根级单元列表（无教材时为空数组） */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearnUnitView"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
     listLearnTasks: {
         parameters: {
             query?: {
@@ -2831,7 +2933,9 @@ export interface operations {
     };
     analyzeLearnTask: {
         parameters: {
-            query?: never;
+            query?: {
+                modelId?: string;
+            };
             header?: never;
             path: {
                 taskId: string;
@@ -2967,7 +3071,9 @@ export interface operations {
     };
     generateLearnSummary: {
         parameters: {
-            query?: never;
+            query?: {
+                modelId?: string;
+            };
             header?: never;
             path: {
                 taskId: string;
@@ -3020,7 +3126,9 @@ export interface operations {
     };
     createLearnStageReport: {
         parameters: {
-            query?: never;
+            query?: {
+                modelId?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;

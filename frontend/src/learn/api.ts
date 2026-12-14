@@ -225,6 +225,7 @@ export interface Annotation {
   h: number;
   label: string;
   errorType: string;
+  questionType: string;
   stem: string;
   chapterId: string | null;
   chapterPath: string | null;
@@ -239,6 +240,7 @@ export interface Task {
   childId: string;
   gradeId: string | null;
   title: string;
+  unitNo: number | null;
   status: TaskStatus;
   progress: number;
   imageCount: number;
@@ -248,6 +250,23 @@ export interface Task {
   images: TaskImage[];
   annotations: Annotation[];
   hasSummary: boolean;
+}
+
+export interface LearnUnit {
+  unitNo: number;
+  label: string;
+}
+
+export interface ModelOption {
+  id: string;
+  label: string;
+  textModel: string;
+  visionModel: string;
+}
+
+export interface LearnModels {
+  defaultModelId: string;
+  items: ModelOption[];
 }
 
 export interface TaskSummary {
@@ -373,20 +392,27 @@ export const learnApi = {
       json<Page<TaskSummary>>(r, "TASKS_FAILED"),
     );
   },
-  createTask: (childId: string, gradeId: string | null, title: string) =>
-    learnFetch("/api/learn/tasks", jsonInit("POST", { childId, gradeId, title })).then(r =>
+  createTask: (childId: string, gradeId: string | null, title: string, unitNo: number | null) =>
+    learnFetch("/api/learn/tasks", jsonInit("POST", { childId, gradeId, title, unitNo })).then(r =>
       json<Task>(r, "TASK_FAILED"),
     ),
+  units: (gradeId: string) =>
+    learnFetch(`/api/learn/tasks/units?gradeId=${encodeURIComponent(gradeId)}`).then(r =>
+      json<LearnUnit[]>(r, "UNITS_FAILED"),
+    ),
+  models: () => learnFetch("/api/learn/models").then(r => json<LearnModels>(r, "MODELS_FAILED")),
   task: (taskId: string) =>
     learnFetch(`/api/learn/tasks/${taskId}`).then(r => json<Task>(r, "TASK_FAILED")),
   deleteTask: (taskId: string) =>
     learnFetch(`/api/learn/tasks/${taskId}`, { method: "DELETE" }).then(r =>
       r.ok ? undefined : json<never>(r, "TASK_FAILED"),
     ),
-  analyze: (taskId: string) =>
-    learnFetch(`/api/learn/tasks/${taskId}/analyze`, { method: "POST" }).then(r =>
+  analyze: (taskId: string, modelId?: string) => {
+    const query = modelId ? `?modelId=${encodeURIComponent(modelId)}` : "";
+    return learnFetch(`/api/learn/tasks/${taskId}/analyze${query}`, { method: "POST" }).then(r =>
       json<Task>(r, "TASK_FAILED"),
-    ),
+    );
+  },
 
   /** 图片必须带 Bearer，所以先取 blob 再转 objectURL。 */
   imageBlob: async (taskId: string, imageId: string): Promise<Blob> => {
@@ -405,6 +431,7 @@ export const learnApi = {
       h: number;
       label: string;
       errorType: string;
+      questionType?: string;
       stem?: string;
       chapterId: string | null;
       knowledgePointId: string | null;
@@ -424,6 +451,7 @@ export const learnApi = {
       h: number;
       label: string;
       errorType: string;
+      questionType?: string;
       stem?: string;
       chapterId: string | null;
       knowledgePointId: string | null;
@@ -439,10 +467,12 @@ export const learnApi = {
 
   summary: (taskId: string) =>
     learnFetch(`/api/learn/tasks/${taskId}/summary`).then(r => json<Summary>(r, "SUMMARY_FAILED")),
-  generateSummary: (taskId: string) =>
-    learnFetch(`/api/learn/tasks/${taskId}/summary`, { method: "POST" }).then(r =>
+  generateSummary: (taskId: string, modelId?: string) => {
+    const query = modelId ? `?modelId=${encodeURIComponent(modelId)}` : "";
+    return learnFetch(`/api/learn/tasks/${taskId}/summary${query}`, { method: "POST" }).then(r =>
       json<Summary>(r, "SUMMARY_FAILED"),
-    ),
+    );
+  },
 
   stageReports: (childId?: string, page = 0, size = 20) => {
     const params = new URLSearchParams({ page: String(page), size: String(size) });
@@ -451,10 +481,15 @@ export const learnApi = {
       json<Page<StageReport>>(r, "REPORTS_FAILED"),
     );
   },
-  createStageReport: (body: { childId: string; from: string; to: string; taskIds: string[] }) =>
-    learnFetch("/api/learn/stage-reports", jsonInit("POST", body)).then(r =>
+  createStageReport: (
+    body: { childId: string; from: string; to: string; taskIds: string[] },
+    modelId?: string,
+  ) => {
+    const query = modelId ? `?modelId=${encodeURIComponent(modelId)}` : "";
+    return learnFetch(`/api/learn/stage-reports${query}`, jsonInit("POST", body)).then(r =>
       json<StageReport>(r, "REPORTS_FAILED"),
-    ),
+    );
+  },
 
   /**
    * 上传图片用 XHR 才能拿到进度（fetch 没有上传进度事件）。

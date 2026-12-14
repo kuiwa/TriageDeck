@@ -84,6 +84,23 @@ public class LearnChildRepository {
         return findGrades(childId).stream().filter(g -> g.id().equals(gradeId)).findFirst();
     }
 
+    /** 按年级 id 查归属，避免按 id 猜别人的数据。 */
+    public Optional<LearnGradeView> findGradeForOwner(UUID gradeId, String ownerSubject) {
+        return jdbc.query(
+                "select g.id, g.grade, g.subject, g.publisher, g.edition, g.effective "
+                        + "from learn_child_grade g join learn_child c on c.id = g.child_id "
+                        + "where g.id = :gradeId and c.owner_subject = :owner",
+                new MapSqlParameterSource().addValue("gradeId", gradeId).addValue("owner", ownerSubject),
+                (rs, rowNum) -> new LearnGradeView(
+                        rs.getObject("id", UUID.class),
+                        rs.getString("grade"),
+                        rs.getString("subject"),
+                        rs.getString("publisher"),
+                        rs.getString("edition"),
+                        rs.getBoolean("effective")))
+                .stream().findFirst();
+    }
+
     public void insertGrade(UUID id, UUID childId, String grade, String subject,
                             String publisher, String edition, boolean effective, Instant now) {
         jdbc.update(

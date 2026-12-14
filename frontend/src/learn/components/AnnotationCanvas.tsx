@@ -9,6 +9,7 @@ import { learnApi, type Annotation, type Chapter, type Task } from "../api";
  */
 
 const ERROR_TYPES = ["计算错误", "概念错误", "审题错误", "书写错误", "其他"];
+const QUESTION_TYPES = ["选择", "填空", "计算", "解答", "阅读", "写作", "听力", "实验", "其他", "未分类"];
 
 interface Draft {
   x: number;
@@ -41,6 +42,7 @@ export function AnnotationCanvas(props: {
   const [label, setLabel] = useState("");
   const [stem, setStem] = useState("");
   const [errorType, setErrorType] = useState(ERROR_TYPES[0]);
+  const [questionType, setQuestionType] = useState(QUESTION_TYPES[QUESTION_TYPES.length - 1]);
   const [chapterId, setChapterId] = useState("");
   const [chapters, setChapters] = useState<Chapter[]>([]);
   const surfaceRef = useRef<HTMLDivElement>(null);
@@ -64,6 +66,8 @@ export function AnnotationCanvas(props: {
     setLabel("");
     setStem("");
     setChapterId("");
+    setErrorType(ERROR_TYPES[0]);
+    setQuestionType(QUESTION_TYPES[QUESTION_TYPES.length - 1]);
   }, [task.id]);
 
   useEffect(() => {
@@ -142,6 +146,7 @@ export function AnnotationCanvas(props: {
         h: box.h,
         label: annotation.label,
         errorType: annotation.errorType,
+        questionType: annotation.questionType,
         stem: annotation.stem ?? "",
         chapterId: annotation.chapterId,
         knowledgePointId: annotation.knowledgePointId,
@@ -227,6 +232,7 @@ export function AnnotationCanvas(props: {
         h: draft.h,
         label: label.trim(),
         errorType,
+        questionType,
         stem: stem.trim(),
         chapterId: chapterId || null,
         knowledgePointId: point,
@@ -234,6 +240,7 @@ export function AnnotationCanvas(props: {
       setDraft(null);
       setLabel("");
       setStem("");
+      setQuestionType(QUESTION_TYPES[QUESTION_TYPES.length - 1]);
       await props.onChanged();
     } catch (e) {
       props.onError(e instanceof Error ? e.message : String(e));
@@ -252,6 +259,7 @@ export function AnnotationCanvas(props: {
         h: selected.h,
         label: label.trim(),
         errorType,
+        questionType,
         stem: stem.trim(),
         chapterId: chapterId || null,
         knowledgePointId: keepKnowledgePoint ? selected.knowledgePointId : null,
@@ -280,6 +288,7 @@ export function AnnotationCanvas(props: {
     setLabel(annotation.label);
     setStem(annotation.stem ?? "");
     setErrorType(annotation.errorType || ERROR_TYPES[0]);
+    setQuestionType(annotation.questionType || "未分类");
     setChapterId(annotation.chapterId ?? "");
   };
 
@@ -328,6 +337,12 @@ export function AnnotationCanvas(props: {
         ))}
       </div>
 
+      <div className="annotator-legend">
+        <span className="legend-item legend-model">AI 标注</span>
+        <span className="legend-item legend-low">待确认</span>
+        <span className="legend-item legend-manual">手工</span>
+      </div>
+
       <div
         ref={surfaceRef}
         className="annotator-surface"
@@ -340,10 +355,11 @@ export function AnnotationCanvas(props: {
           const box = editing?.id === annotation.id ? editing.box : annotation;
           const selectedBox = annotation.id === selectedId;
           const lowConfidence = annotation.source === "MODEL" && annotation.confidence < LOW_CONFIDENCE;
+          const sourceClass = annotation.source === "MODEL" ? "model" : "manual";
           return (
             <div
               key={annotation.id}
-              className={`box${selectedBox ? " selected" : ""}${lowConfidence ? " low" : ""}`}
+              className={`box ${sourceClass}${selectedBox ? " selected" : ""}${lowConfidence ? " low" : ""}`}
               style={{
                 left: `${box.x * 100}%`,
                 top: `${box.y * 100}%`,
@@ -353,6 +369,9 @@ export function AnnotationCanvas(props: {
               onPointerDown={event => startBoxInteraction(event, annotation, "move")}
             >
               <span>{annotation.label}</span>
+              <em className="box-badge">
+                {annotation.source === "MODEL" ? (lowConfidence ? "AI·待确认" : "AI") : "手工"}
+              </em>
               {selectedBox && (
                 <i
                   className="box-handle"
@@ -405,6 +424,16 @@ export function AnnotationCanvas(props: {
           </select>
         </label>
         <label>
+          题型
+          <select value={questionType} onChange={e => setQuestionType(e.target.value)}>
+            {QUESTION_TYPES.map(type => (
+              <option key={type} value={type}>
+                {type}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
           对应章节
           <select value={chapterId} onChange={e => setChapterId(e.target.value)}>
             <option value="">不关联</option>
@@ -437,11 +466,15 @@ export function AnnotationCanvas(props: {
       {activeImageAnnotations.length > 0 && (
         <ul className="annotator-list">
           {activeImageAnnotations.map(annotation => (
-            <li key={annotation.id} className={annotation.id === selectedId ? "active" : ""}>
+            <li
+              key={annotation.id}
+              className={`${annotation.source === "MODEL" ? "source-model" : "source-manual"}${annotation.id === selectedId ? " active" : ""}`}
+            >
               <button onClick={() => pick(annotation)}>
                 <strong>{annotation.label}</strong>
                 <small>
                   {annotation.errorType}
+                  {annotation.questionType ? ` · ${annotation.questionType}` : ""}
                   {annotation.chapterPath ? ` · ${annotation.chapterPath}` : ""}
                   {annotation.source === "MODEL"
                     ? ` · 模型识别 ${Math.round(annotation.confidence * 100)}%`

@@ -23,7 +23,7 @@ final class ModelAnnotationParser {
     static final int MAX_ITEMS = 30;
 
     record Item(double x, double y, double w, double h, String label, String errorType,
-                String stem, double confidence) {
+                String questionType, String stem, double confidence) {
     }
 
     private final ObjectMapper objectMapper;
@@ -45,6 +45,11 @@ final class ModelAnnotationParser {
                 parsed.add(item);
             }
         }
+        return normalize(parsed);
+    }
+
+    /** 去重、按卷面排序并截断到单页上限（合并器也复用这套规则）。 */
+    static List<Item> normalize(List<Item> parsed) {
         List<Item> deduped = dedupe(parsed);
         return deduped.size() <= MAX_ITEMS ? deduped : List.copyOf(deduped.subList(0, MAX_ITEMS));
     }
@@ -67,6 +72,7 @@ final class ModelAnnotationParser {
         }
         return new Item(x, y, w, h, label,
                 AnnotationErrorTypes.normalize(node.path("errorType").asText("")),
+                QuestionTypes.normalize(node.path("questionType").asText("")),
                 node.path("stem").asText("").strip(), confidence);
     }
 
