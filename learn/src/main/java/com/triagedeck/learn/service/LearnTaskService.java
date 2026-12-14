@@ -115,9 +115,15 @@ public class LearnTaskService {
         if (unitNo != null && (unitNo < 1 || unitNo > 99)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         }
+        String unitLabel = request.unitLabel() == null ? "" : request.unitLabel().strip();
+        if (unitNo != null) {
+            unitLabel = "";
+        } else if (unitLabel.length() > 32) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        }
         UUID id = UUID.randomUUID();
-        taskRepository.insertTask(id, actor.subject(), request.childId(), grade.id(), unitNo, title,
-                Instant.now());
+        taskRepository.insertTask(id, actor.subject(), request.childId(), grade.id(), unitNo, unitLabel,
+                title, Instant.now());
         return detail(actor, id);
     }
 
@@ -137,7 +143,7 @@ public class LearnTaskService {
         LearnTaskRepository.TaskRow task = requireTask(actor, taskId);
         return new LearnTaskView(
                 task.id(), task.childId(), task.gradeId(), task.title(), task.unitNo(),
-                task.status(), task.progress(), task.imageCount(), task.errorMessage(),
+                task.unitLabel(), task.status(), task.progress(), task.imageCount(), task.errorMessage(),
                 task.createdAt(), task.updatedAt(),
                 taskRepository.findImages(taskId).stream()
                         .map(image -> new LearnImageView(image.id(), image.ordinal(), image.fileName(),

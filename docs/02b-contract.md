@@ -191,6 +191,7 @@
 | 标注 `errorType` | 可选；`计算错误` / `概念错误` / `审题错误` / `书写错误` / `其他`，缺省归为 `其他` | 自动归一 |
 | 标注 `questionType` | 可选；`选择` / `填空` / `计算` / `解答` / `阅读` / `写作` / `听力` / `实验` / `其他` / `未分类`，缺省 `未分类`（ADR-0050） | 自动归一 |
 | 任务 `unitNo` | 可选（前端必选，含「未知」=null）；整数 1..99（ADR-0050） | 400 `VALIDATION_FAILED` |
+| 任务 `unitLabel` | 可选；strip 后 0..32，仅在 `unitNo` 为空时生效（期中/期末/自定义文本）；为空=未知（ADR-0051） | 400 `VALIDATION_FAILED` |
 | 教材导入请求体 | ≤8MB（`app.learn.max-textbook-bytes`，按**实际读取字节数**计数，chunked 无效绕过）；单条切片 ≤2000 字（默认 500 字，超出按段落优先切分） | 400（超限）/ 自动切分 |
 | 教材章节 `content` | ≤20000 字（ADR-0039）；入库时按 `app.learn.max-chunk-chars`（默认 500）切成切片 | 400 `VALIDATION_FAILED` |
 | 教材章节 `pageFrom/pageTo` | 可选正整数，`pageFrom ≤ pageTo`；只在来源带页码（MinerU JSON）时有值（ADR-0045） | 400 `VALIDATION_FAILED` |
@@ -530,7 +531,8 @@
 | `owner_subject` | `varchar(128)` | 否 | — | 归属用户 |
 | `child_id` | `uuid` | 否 | — | → `learn_child`，级联删除 |
 | `grade_id` | `uuid` | 是 | — | → `learn_child_grade`，`on delete set null` |
-| `unit_no` | `smallint` | 是 | — | 单元/UNIT 编号 1..99；null=未知（V8，ADR-0050） |
+| `unit_no` | `smallint` | 是 | — | 单元/UNIT 编号 1..99；null 表示未选编号单元（V8，ADR-0050） |
+| `unit_label` | `varchar(64)` | 否 | `''` | 期中/期末/自定义文本，最多 32 字；与 `unit_no` 都为空=未知（V9，ADR-0051） |
 | `title` | `varchar(200)` | 否 | `''` | 展示名 |
 | `status` | `varchar(16)` | 否 | — | 见 §1.7 |
 | `progress` | `int` | 否 | `0` | `ck_learn_upload_task_progress` 0..100 |
@@ -1152,8 +1154,9 @@
 ### #36 `POST /api/learn/tasks`
 
 权限 `learn:write`。请求体 `{"childId":"uuid","gradeId":"uuid（可选）","title":"单元测验","unitNo":3}`。
-`gradeId` 缺省取该孩子当前生效年级；没有生效年级则 400；`unitNo` 可为 null（未知），非空须在 1..99。
-返回 `LearnTaskView`（`status=PENDING`，带 `unitNo`）。错误：400、401、403、404。
+`gradeId` 缺省取该孩子当前生效年级；没有生效年级则 400；`unitNo` 可为 null（未知），非空须在 1..99；
+`unitLabel` 可选（期中/期末/自定义文本，≤32 字），`unitNo` 非空时忽略 `unitLabel`。
+返回 `LearnTaskView`（`status=PENDING`，带 `unitNo`、`unitLabel`）。错误：400、401、403、404。
 
 ### #37 `GET /api/learn/tasks?childId&page&size`
 
@@ -1165,7 +1168,7 @@
 权限 `learn:read`。返回：
 
 ```json
-{ "id": "uuid", "childId": "uuid", "gradeId": "uuid", "title": "单元测验", "unitNo": 3,
+{ "id": "uuid", "childId": "uuid", "gradeId": "uuid", "title": "单元测验", "unitNo": 3, "unitLabel": "",
   "status": "ANALYZED", "progress": 100, "imageCount": 2, "errorMessage": "",
   "createdAt": "…", "updatedAt": "…",
   "images": [{ "id": "uuid", "ordinal": 1, "fileName": "p1.jpg", "contentType": "image/jpeg", "byteSize": 12345 }],

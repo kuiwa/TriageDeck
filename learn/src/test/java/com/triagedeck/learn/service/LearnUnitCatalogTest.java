@@ -43,4 +43,24 @@ class LearnUnitCatalogTest {
         assertThat(LearnUnitCatalog.options(List.of())).isEmpty();
         assertThat(LearnUnitCatalog.options(null)).isEmpty();
     }
+
+    @Test
+    void should_ignore_non_unit_roots_when_numbered_units_exist() {
+        List<LearnUnitView> options = LearnUnitCatalog.options(List.of(
+                "前言", "UNIT 1 You and Me", "UNIT 2 We're Family!", "Listening Scripts", "Grammar"));
+
+        assertThat(options).extracting(LearnUnitView::label).containsExactly("UNIT 1", "UNIT 2");
+        assertThat(options).extracting(LearnUnitView::unitNo).containsExactly(1, 2);
+    }
+
+    @Test
+    void should_keep_starter_and_regular_units_without_collision() {
+        List<LearnUnitView> options = LearnUnitCatalog.options(List.of(
+                "前言", "Starter Unit 1 Hello!", "Starter Unit 2 Keep Tidy!",
+                "UNIT 1 You and Me", "UNIT 2 We're Family!", "Appendix"));
+
+        assertThat(options).extracting(LearnUnitView::label)
+                .containsExactly("Starter Unit 1", "Starter Unit 2", "UNIT 1", "UNIT 2");
+        assertThat(options).extracting(LearnUnitView::unitNo).doesNotHaveDuplicates();
+    }
 }

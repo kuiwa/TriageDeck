@@ -28,6 +28,7 @@ public class LearnTaskRepository {
             UUID childId,
             UUID gradeId,
             Integer unitNo,
+            String unitLabel,
             String title,
             String status,
             int progress,
@@ -55,19 +56,20 @@ public class LearnTaskRepository {
     }
 
     public void insertTask(UUID id, String ownerSubject, UUID childId, UUID gradeId,
-                           Integer unitNo, String title, Instant now) {
+                           Integer unitNo, String unitLabel, String title, Instant now) {
         jdbc.update(
                 "insert into learn_upload_task "
-                        + "(id, owner_subject, child_id, grade_id, unit_no, title, status, progress, "
-                        + " image_count, error_message, created_at, updated_at) "
-                        + "values (:id, :owner, :childId, :gradeId, :unitNo, :title, 'PENDING', 0, 0, '', "
-                        + " :now, :now)",
+                        + "(id, owner_subject, child_id, grade_id, unit_no, unit_label, title, status, "
+                        + " progress, image_count, error_message, created_at, updated_at) "
+                        + "values (:id, :owner, :childId, :gradeId, :unitNo, :unitLabel, :title, "
+                        + " 'PENDING', 0, 0, '', :now, :now)",
                 new MapSqlParameterSource()
                         .addValue("id", id)
                         .addValue("owner", ownerSubject)
                         .addValue("childId", childId)
                         .addValue("gradeId", gradeId)
                         .addValue("unitNo", unitNo)
+                        .addValue("unitLabel", unitLabel == null ? "" : unitLabel)
                         .addValue("title", title)
                         .addValue("now", Timestamp.from(now)));
     }
@@ -308,6 +310,7 @@ public class LearnTaskRepository {
                 rs.getObject("child_id", UUID.class),
                 rs.getObject("grade_id", UUID.class),
                 (Integer) rs.getObject("unit_no"),
+                rs.getString("unit_label"),
                 rs.getString("title"),
                 rs.getString("status"),
                 rs.getInt("progress"),
