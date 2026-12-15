@@ -21,5 +21,6 @@ public record LearnTaskView(
         Instant updatedAt,
         List<LearnImageView> images,
         List<LearnAnnotationView> annotations,
-        boolean hasSummary) {
+        boolean hasSummary,
+        LearnTaskStatsView stats) {
 }

@@ -1432,6 +1432,18 @@ export interface components {
             images: components["schemas"]["LearnImageView"][];
             annotations: components["schemas"]["LearnAnnotationView"][];
             hasSummary: boolean;
+            stats?: components["schemas"]["LearnTaskStatsView"];
+        };
+        LearnTaskStatsView: {
+            total: number;
+            wrong: number;
+            correct: number;
+            autoWrong: number;
+            manualWrong: number;
+            falsePositive: number;
+            markRate: number;
+            falsePositiveRate: number;
+            avgConfidence: number;
         };
         LearnTaskSummaryView: {
             /** Format: uuid */
@@ -1445,6 +1457,7 @@ export interface components {
             imageCount: number;
             annotationCount: number;
             hasSummary: boolean;
+            stats?: components["schemas"]["LearnTaskStatsView"];
             /** Format: date-time */
             createdAt: string;
         };

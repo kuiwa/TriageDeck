@@ -253,6 +253,19 @@ export interface Task {
   images: TaskImage[];
   annotations: Annotation[];
   hasSummary: boolean;
+  stats?: TaskStats;
+}
+
+export interface TaskStats {
+  total: number;
+  wrong: number;
+  correct: number;
+  autoWrong: number;
+  manualWrong: number;
+  falsePositive: number;
+  markRate: number;
+  falsePositiveRate: number;
+  avgConfidence: number;
 }
 
 export interface LearnUnit {

@@ -114,7 +114,7 @@ public class LearnTaskController {
     public LearnTaskView analyze(@AuthenticationPrincipal CurrentActor actor,
                                  @PathVariable UUID taskId,
                                  @RequestParam(required = false) String modelId,
-                                 @RequestParam(required = false, defaultValue = "false") boolean useModel) {
+                                 @RequestParam(required = false, defaultValue = "true") boolean useModel) {
         return service.startAnalysis(actor, taskId, modelId, useModel);
     }
 }

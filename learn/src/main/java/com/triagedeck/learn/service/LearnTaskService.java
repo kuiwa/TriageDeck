@@ -22,6 +22,7 @@ import com.triagedeck.learn.api.LearnImageView;
 import com.triagedeck.learn.api.LearnTaskCreateRequest;
 import com.triagedeck.learn.api.LearnTaskPage;
 import com.triagedeck.learn.api.LearnTaskSummaryView;
+import com.triagedeck.learn.api.LearnTaskStatsView;
 import com.triagedeck.learn.api.LearnTaskView;
 import com.triagedeck.learn.api.LearnUnitView;
 import com.triagedeck.learn.config.LearnProperties;
@@ -184,6 +185,7 @@ public class LearnTaskService {
     @Transactional(readOnly = true)
     public LearnTaskView detail(CurrentActor actor, UUID taskId) {
         LearnTaskRepository.TaskRow task = requireTask(actor, taskId);
+        List<LearnAnnotationView> annotations = taskRepository.findAnnotations(taskId);
         return new LearnTaskView(
                 task.id(), task.childId(), task.gradeId(), task.title(), task.unitNo(),
                 task.unitLabel(), task.examDate(), task.status(), task.progress(), task.imageCount(),
@@ -193,8 +195,50 @@ public class LearnTaskService {
                         .map(image -> new LearnImageView(image.id(), image.ordinal(), image.fileName(),
                                 image.contentType(), image.byteSize()))
                         .toList(),
-                taskRepository.findAnnotations(taskId),
-                summaryRepository.existsSummary(taskId));
+                annotations,
+                summaryRepository.existsSummary(taskId),
+                statsOf(annotations));
+    }
+
+    /** 识别统计（ADR-0053 #78）：按当前标注计算，随人工修改动态变化。 */
+    static LearnTaskStatsView statsOf(List<LearnAnnotationView> annotations) {
+        int total = annotations.size();
+        int wrong = 0;
+        int correct = 0;
+        int autoWrong = 0;
+        int manualWrong = 0;
+        int falsePositive = 0;
+        int modelCount = 0;
+        double confidenceSum = 0;
+        for (LearnAnnotationView annotation : annotations) {
+            boolean isWrong = "WRONG".equals(annotation.status());
+            boolean isCorrect = "CORRECT".equals(annotation.status());
+            if (isWrong) {
+                wrong++;
+                if ("MODEL".equals(annotation.source())) {
+                    autoWrong++;
+                } else {
+                    manualWrong++;
+                }
+            }
+            if (isCorrect) {
+                correct++;
+                if ("MANUAL".equals(annotation.source())) {
+                    falsePositive++;
+                }
+            }
+            if ("MODEL".equals(annotation.source())) {
+                modelCount++;
+                confidenceSum += annotation.confidence();
+            }
+        }
+        double markRate = wrong == 0 ? 0.0 : Math.round((double) autoWrong / wrong * 1000.0) / 1000.0;
+        double falsePositiveRate = wrong == 0 ? 0.0
+                : Math.round((double) falsePositive / wrong * 1000.0) / 1000.0;
+        double avgConfidence = modelCount == 0 ? 0.0
+                : Math.round(confidenceSum / modelCount * 1000.0) / 1000.0;
+        return new LearnTaskStatsView(total, wrong, correct, autoWrong, manualWrong,
+                falsePositive, markRate, falsePositiveRate, avgConfidence);
     }
 
     @Transactional(readOnly = true)

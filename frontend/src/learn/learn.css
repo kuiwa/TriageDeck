@@ -264,6 +264,42 @@
   min-width: 0;
 }
 
+.learn-stats {
+  margin: 10px 0;
+  padding: 10px 12px;
+  border: 1px solid #e6e8f0;
+  border-radius: 10px;
+  background: #fafbff;
+}
+
+.learn-stats-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: #4b5563;
+  cursor: pointer;
+}
+
+.learn-stats-grid {
+  margin-top: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  font-size: 12px;
+  color: #374151;
+}
+
+.learn-analysis-progress {
+  margin: 8px 0;
+  font-size: 13px;
+  color: #4b5563;
+}
+
+.learn-analysis-progress .learn-progress {
+  margin-top: 4px;
+}
+
 .learn-model-toggle {
   display: flex;
   align-items: center;

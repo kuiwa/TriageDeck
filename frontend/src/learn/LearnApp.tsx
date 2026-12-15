@@ -71,7 +71,7 @@ export function LearnApp() {
   const [models, setModels] = useState<ModelOption[]>([]);
   const [modelId, setModelId] = useState("");
   const [useModel, setUseModel] = useState<boolean>(
-    () => window.localStorage.getItem("triagedeck.learn.useModel") === "true",
+    () => window.localStorage.getItem("triagedeck.learn.useModel") !== "false",
   );
 
   useEffect(() => {
@@ -565,6 +565,9 @@ function TasksPanel(props: {
   const [selected, setSelected] = useState<string[]>([]);
   const [stageContent, setStageContent] = useState<string | null>(null);
   const [uploadHint, setUploadHint] = useState("");
+  const [showStats, setShowStats] = useState<boolean>(
+    () => window.localStorage.getItem("triagedeck.learn.showStats") !== "false",
+  );
 
   const child = props.children.find(c => c.id === props.activeChildId) ?? null;
   const effectiveGrade = child?.grades.find(g => g.effective) ?? null;
@@ -920,8 +923,45 @@ function TasksPanel(props: {
                   </label>
                 </div>
               </div>
+              {(props.activeTask.status === "ANALYZING" || props.activeTask.status === "PENDING") && (
+                <div className="learn-analysis-progress">
+                  <span>
+                    {props.activeTask.status === "ANALYZING" ? "识别中" : "排队中"} {props.activeTask.progress}%
+                  </span>
+                  <div className="learn-progress">
+                    <div style={{ width: `${Math.max(2, props.activeTask.progress)}%` }} />
+                  </div>
+                </div>
+              )}
               {props.activeTask.errorMessage && <p className="learn-warn">{props.activeTask.errorMessage}</p>}
               <p className="learn-hint">建议每页单独拍照，一页一张；长边至少 1200px，避免长截图与压缩转发图。</p>
+              {props.activeTask.stats && (
+                <div className="learn-stats">
+                  <label className="learn-stats-toggle">
+                    <input
+                      type="checkbox"
+                      checked={showStats}
+                      onChange={e => {
+                        setShowStats(e.target.checked);
+                        window.localStorage.setItem("triagedeck.learn.showStats", String(e.target.checked));
+                      }}
+                    />
+                    <span>识别统计</span>
+                  </label>
+                  {showStats && (
+                    <div className="learn-stats-grid">
+                      <span>错题 {props.activeTask.stats.wrong}</span>
+                      <span>正确 {props.activeTask.stats.correct}</span>
+                      <span>自动标记 {props.activeTask.stats.autoWrong}</span>
+                      <span>人工错题 {props.activeTask.stats.manualWrong}</span>
+                      <span>误标改回 {props.activeTask.stats.falsePositive}</span>
+                      <span>错题标记率 {Math.round(props.activeTask.stats.markRate * 100)}%</span>
+                      <span>标记错误率 {Math.round(props.activeTask.stats.falsePositiveRate * 100)}%</span>
+                      <span>平均置信度 {Math.round(props.activeTask.stats.avgConfidence * 100)}%</span>
+                    </div>
+                  )}
+                </div>
+              )}
               {uploadPercent !== null && (
                 <div className="learn-progress">
                   <div style={{ width: `${uploadPercent}%` }} />
