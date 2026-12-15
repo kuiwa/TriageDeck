@@ -1000,7 +1000,7 @@ paths:
       parameters:
         - { name: taskId, in: path, required: true, schema: { type: string, format: uuid } }
         - { name: modelId, in: query, required: false, schema: { type: string } }
-        - { name: useModel, in: query, required: false, schema: { type: boolean, default: false } }
+        - { name: useModel, in: query, required: false, schema: { type: boolean, default: true } }
       responses:
         '200':
           description: 已进入 ANALYZING（或幂等返回当前状态）
@@ -2011,6 +2011,21 @@ components:
           type: array
           items: { $ref: '#/components/schemas/LearnAnnotationView' }
         hasSummary: { type: boolean }
+        stats: { $ref: '#/components/schemas/LearnTaskStatsView' }
+
+    LearnTaskStatsView:
+      type: object
+      required: [total, wrong, correct, autoWrong, manualWrong, falsePositive, markRate, falsePositiveRate, avgConfidence]
+      properties:
+        total: { type: integer }
+        wrong: { type: integer }
+        correct: { type: integer }
+        autoWrong: { type: integer }
+        manualWrong: { type: integer }
+        falsePositive: { type: integer }
+        markRate: { type: number }
+        falsePositiveRate: { type: number }
+        avgConfidence: { type: number }
 
     LearnTaskSummaryView:
       type: object
@@ -2024,6 +2039,7 @@ components:
         imageCount: { type: integer }
         annotationCount: { type: integer }
         hasSummary: { type: boolean }
+        stats: { $ref: '#/components/schemas/LearnTaskStatsView' }
         createdAt: { type: string, format: date-time }
 
     LearnTaskPage:

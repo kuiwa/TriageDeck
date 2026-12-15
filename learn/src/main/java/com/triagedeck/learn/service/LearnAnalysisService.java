@@ -161,7 +161,21 @@ public class LearnAnalysisService {
                 .recognize(prepared, image.contentType(), image.fileName())
                 .orElse(DeepSeekOcrClient.Result.EMPTY);
         boolean signal = ocr.hasText() || !clusters.isEmpty();
-        List<Candidate> candidates = buildCandidates(clusters, ocr.blocks());
+        if (!ocr.hasText()) {
+            log.info("action=learn_ocr_empty taskId={} imageId={} redClusters={}",
+                    taskId, image.id(), clusters.size());
+        }
+        List<Candidate> candidates = buildCandidates(ocr.blocks());
+        if (candidates.isEmpty() && !clusters.isEmpty()) {
+            // OCR 完全不可用时的极端降级：仅用红迹簇生成错题，明确打日志便于排查
+            log.warn("action=learn_ocr_unavailable_red_fallback taskId={} imageId={} redClusters={}",
+                    taskId, image.id(), clusters.size());
+            for (int i = 0; i < Math.min(clusters.size(), 40); i++) {
+                RedInkDetector.Box c = padded(clusters.get(i));
+                candidates.add(new Candidate(c.x(), c.y(), c.w(), c.h(), "错题（红迹标记）",
+                        AnnotationErrorTypes.OTHER, QuestionTypes.UNKNOWN, "WRONG", "", 0.55));
+            }
+        }
         if (modelUsable) {
             if (candidates.isEmpty()) {
                 Optional<String> reply = modelGateway.describeImage(modelId, FULL_SYSTEM,
@@ -181,47 +195,61 @@ public class LearnAnalysisService {
                 signal = true;
             }
         }
+        // 先 OCR 建立全部题块（默认 CORRECT），最后红迹兜底只改判已有题块（ADR-0053 #76）
+        candidates = applyRedInkFallback(candidates, clusters);
         return new ImageResult(signal, candidates);
     }
 
-    /** 红迹/OCR 生成候选题块：红迹相交=WRONG，其余=CORRECT（默认隐藏）。 */
-    private static List<Candidate> buildCandidates(List<RedInkDetector.Box> clusters,
-                                                   List<OcrMarkupParser.Block> blocks) {
+    /** OCR 题块统一先建为 CORRECT，题型来自分组启发式（ADR-0053）。 */
+    private static List<Candidate> buildCandidates(List<OcrMarkupParser.Block> blocks) {
         List<QuestionBlockGrouper.Block> grouped = QuestionBlockGrouper.group(blocks);
         List<Candidate> candidates = new ArrayList<>();
-        List<RedInkDetector.Box> boxes = new ArrayList<>();
-        if (grouped.isEmpty() && !clusters.isEmpty()) {
-            for (int i = 0; i < Math.min(clusters.size(), 40); i++) {
-                RedInkDetector.Box c = padded(clusters.get(i));
-                grouped = List.of();
-                boolean wrong = true;
-                candidates.add(new Candidate(c.x(), c.y(), c.w(), c.h(), "错题（红迹标记）",
-                        wrong ? AnnotationErrorTypes.OTHER : "", QuestionTypes.UNKNOWN,
-                        wrong ? "WRONG" : "CORRECT", "", wrong ? 0.55 : 1.0));
-                boxes.add(c);
-            }
-            return candidates;
-        }
         for (QuestionBlockGrouper.Block block : grouped) {
-            RedInkDetector.Box box = new RedInkDetector.Box(block.x(), block.y(), block.w(), block.h());
-            boolean wrong = clusters.stream().anyMatch(cluster -> intersects(box, cluster));
             String stem = truncate(block.text(), 500);
-            candidates.add(new Candidate(box.x(), box.y(), box.w(), box.h(),
-                    wrong ? "错题（红迹标记）" : "题目",
-                    wrong ? AnnotationErrorTypes.OTHER : "",
-                    QuestionBlockGrouper.inferQuestionType(block.text()),
-                    wrong ? "WRONG" : "CORRECT", stem, wrong ? 0.55 : 1.0));
-            boxes.add(box);
-        }
-        for (RedInkDetector.Box cluster : clusters) {
-            boolean covered = boxes.stream().anyMatch(box -> intersects(box, cluster));
-            if (!covered) {
-                RedInkDetector.Box box = padded(cluster);
-                candidates.add(new Candidate(box.x(), box.y(), box.w(), box.h(), "错题（红迹标记）",
-                        AnnotationErrorTypes.OTHER, QuestionTypes.UNKNOWN, "WRONG", "", 0.55));
-            }
+            candidates.add(new Candidate(block.x(), block.y(), block.w(), block.h(), "题目", "",
+                    block.questionType(), "CORRECT", stem, 1.0));
         }
         return candidates.size() <= 40 ? candidates : candidates.subList(0, 40);
+    }
+
+    /**
+     * 红迹兜底：只对已有题块判断，命中才从 CORRECT 改为 WRONG。
+     * 选择题只看题块前 1–2 行（上 45% 区域）的红迹/红叉，填空题看题块内（横线附近）红迹。
+     */
+    private static List<Candidate> applyRedInkFallback(List<Candidate> candidates,
+                                                       List<RedInkDetector.Box> clusters) {
+        if (clusters.isEmpty() || candidates.isEmpty()) {
+            return candidates;
+        }
+        List<Candidate> result = new ArrayList<>(candidates.size());
+        for (Candidate item : candidates) {
+            boolean hit = "CORRECT".equals(item.status())
+                    && clusters.stream().anyMatch(cluster -> redMatches(item, cluster));
+            if (hit && "CORRECT".equals(item.status())) {
+                result.add(new Candidate(item.x(), item.y(), item.w(), item.h(),
+                        item.label().equals("题目") ? "错题（红迹兜底）" : item.label(),
+                        AnnotationErrorTypes.OTHER, item.questionType(), "WRONG",
+                        item.stem(), 0.55));
+            } else {
+                result.add(item);
+            }
+        }
+        return result;
+    }
+
+    private static boolean redMatches(Candidate item, RedInkDetector.Box cluster) {
+        RedInkDetector.Box box = new RedInkDetector.Box(item.x(), item.y(), item.w(), item.h());
+        if (!intersects(box, cluster)) {
+            return false;
+        }
+        if ("选择".equals(item.questionType())) {
+            double centerY = cluster.y() + cluster.h() / 2;
+            return centerY <= box.y() + box.h() * 0.45;
+        }
+        if ("填空".equals(item.questionType())) {
+            return true;
+        }
+        return true;
     }
 
     private Optional<Candidate> adjudicate(LearnTaskRepository.ImageRow image, byte[] prepared,

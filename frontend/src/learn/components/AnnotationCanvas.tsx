@@ -388,6 +388,12 @@ export function AnnotationCanvas(props: {
             }}
           >
             第 {item.ordinal} 张
+            {(() => {
+              const count = task.annotations.filter(
+                annotation => annotation.imageId === item.id && annotation.status === "WRONG",
+              ).length;
+              return count > 0 ? ` · 错 ${count}` : "";
+            })()}
           </button>
         ))}
       </div>

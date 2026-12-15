@@ -1183,7 +1183,9 @@
                      "chapterId": "uuid", "chapterPath": "第一单元 小数乘法 / 1.1 小数乘整数",
                      "knowledgePointId": "uuid", "knowledgePointName": "积中小数点定位",
                      "confidence": 0.8, "source": "MODEL" } ],
-  "hasSummary": false }
+  "hasSummary": false,
+  "stats": { "total": 2, "wrong": 1, "correct": 1, "autoWrong": 1, "manualWrong": 0,
+             "falsePositive": 0, "markRate": 1.0, "falsePositiveRate": 0.0, "avgConfidence": 0.86 } }
 ```
 
 错误：401、403、404（含「不是你的任务」）。
@@ -1209,9 +1211,9 @@
 
 ### #43 `POST /api/learn/tasks/{taskId}/analyze?modelId&useModel`
 
-权限 `learn:write`。`modelId` 可选；`useModel` 可选，默认 `false`（不调用大模型，仅红迹+OCR 生成候选题块）。
+权限 `learn:write`。`modelId` 可选；`useModel` 可选，默认 `true`（可传 `false` 关闭大模型，仅 OCR+启发式）。
 `useModel=true` 且无视觉模型返回 400。异步触发识别，立即返回 `status=ANALYZING`；前端轮询 `#38` 的 `progress`。
-`useModel=true` 时按候选题块裁剪小图逐块判定。
+流程：OCR 先生成全部题块（默认 CORRECT）→ 逐题块裁剪小图由模型判定是否错题/题型/错因 → 红迹兜底只改判已有题块。
 已在 `ANALYZING` 时幂等返回当前状态。无图片、状态不允许（`SUMMARIZED`）返回 400。
 未配置 `app.ai.vision-model` 时不报错：任务仍进入 `ANALYZED`，但无模型标注，`errorMessage` 提示需人工标注。
 错误：400、401、403、404。

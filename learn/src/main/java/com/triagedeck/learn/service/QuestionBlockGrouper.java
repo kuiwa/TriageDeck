@@ -3,15 +3,22 @@ package com.triagedeck.learn.service;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * 把 OCR 文本块按题号与行距聚合成「题块」（ADR-0052 #68）：
- * 用于无模型模式下给每道题一个候选框，并作为逐块模型判定的输入。
+ * 把 OCR 文本块按题号与行距聚合成「题块」，并推断题型（ADR-0052 / ADR-0053）。
+ *
+ * <p>题型识别先按 y 顺序扫描分区标题（如「一、选择题」）并沿用到后续题块；
+ * 题块内再用关键词与结构特征（A/B/C/D 选项、下划线/空括号、√×、计算/解方程等）补判。</p>
  */
 final class QuestionBlockGrouper {
 
-    record Block(double x, double y, double w, double h, String text) {
+    record Block(double x, double y, double w, double h, String text, String questionType) {
+        Block(double x, double y, double w, double h, String text) {
+            this(x, y, w, h, text, inferQuestionType(text));
+        }
+
         double right() {
             return x + w;
         }
@@ -23,6 +30,9 @@ final class QuestionBlockGrouper {
 
     private static final Pattern QUESTION_START = Pattern.compile(
             "^\\s*(\\d+\\s*[.、．)）]|[（(]\\s*\\d+\\s*[)）]|[一二三四五六七八九十]+\\s*[、.．])");
+    private static final Pattern SECTION_HEADER = Pattern.compile(
+            "^\\s*([一二三四五六七八九十]+\\s*[、.．]|第[一二三四五六七八九十]+[部分大题节])\\s*(.*)$");
+    private static final Pattern OPTION_MARK = Pattern.compile("(?:^|\\s)([A-D])\\s*[.．、:：)）]");
     private static final int MAX_BLOCKS = 40;
 
     private QuestionBlockGrouper() {
@@ -52,13 +62,26 @@ final class QuestionBlockGrouper {
         StringBuilder text = new StringBuilder();
         double lastBottom = 0;
         boolean open = false;
+        String currentSectionType = "";
         for (OcrMarkupParser.Block block : sorted) {
             String line = block.text().strip();
+            String sectionType = detectSectionHeader(line);
+            if (!sectionType.isEmpty()) {
+                if (open) {
+                    result.add(new Block(x0, y0, x1 - x0, y1 - y0, text.toString().strip(), resolveType(text.toString(), currentSectionType)));
+                    if (result.size() >= MAX_BLOCKS) {
+                        return result;
+                    }
+                }
+                open = false;
+                currentSectionType = sectionType;
+                continue;
+            }
             boolean starts = QUESTION_START.matcher(line).find();
             boolean gap = open && block.y() - lastBottom > gapLimit;
             if (!open || starts || gap) {
                 if (open) {
-                    result.add(new Block(x0, y0, x1 - x0, y1 - y0, text.toString().strip()));
+                    result.add(new Block(x0, y0, x1 - x0, y1 - y0, text.toString().strip(), resolveType(text.toString(), currentSectionType)));
                     if (result.size() >= MAX_BLOCKS) {
                         return result;
                     }
@@ -82,33 +105,108 @@ final class QuestionBlockGrouper {
             lastBottom = Math.max(lastBottom, block.y() + block.h());
         }
         if (open) {
-            result.add(new Block(x0, y0, x1 - x0, y1 - y0, text.toString().strip()));
+            result.add(new Block(x0, y0, x1 - x0, y1 - y0, text.toString().strip(), resolveType(text.toString(), currentSectionType)));
         }
         return result.size() <= MAX_BLOCKS ? result : result.subList(0, MAX_BLOCKS);
     }
 
+    /** 识别分区标题文本（如「一、选择题」「二、填空题」）；不是分区标题返回空串。 */
+    static String detectSectionHeader(String line) {
+        if (line == null) {
+            return "";
+        }
+        Matcher matcher = SECTION_HEADER.matcher(line);
+        if (!matcher.find()) {
+            return "";
+        }
+        String rest = matcher.group(2) == null ? "" : matcher.group(2);
+        String type = inferByKeyword(rest);
+        if (!QuestionTypes.UNKNOWN.equals(type) || type.equals(QuestionTypes.OTHER)) {
+            return type;
+        }
+        if (rest.contains("判断") || rest.contains("对错") || rest.contains("√") || rest.contains("×")) {
+            return QuestionTypes.OTHER;
+        }
+        return "";
+    }
+
+    private static String resolveType(String text, String sectionType) {
+        String keyword = inferByKeyword(text);
+        if (!QuestionTypes.UNKNOWN.equals(keyword)) {
+            return keyword;
+        }
+        if (sectionType != null && !sectionType.isBlank() && !QuestionTypes.UNKNOWN.equals(sectionType)) {
+            return sectionType;
+        }
+        return inferByStructure(text);
+    }
+
+    /** 仅按关键词推断题型（兼容旧调用）。 */
     static String inferQuestionType(String text) {
+        String keyword = inferByKeyword(text);
+        if (!QuestionTypes.UNKNOWN.equals(keyword)) {
+            return keyword;
+        }
+        String structure = inferByStructure(text);
+        return QuestionTypes.UNKNOWN.equals(structure) ? QuestionTypes.UNKNOWN : structure;
+    }
+
+    private static String inferByKeyword(String text) {
         if (text == null) {
             return QuestionTypes.UNKNOWN;
         }
         String value = text;
-        if (value.contains("选择") || value.contains("单项选择") || value.contains("A.")) {
+        if (value.contains("单项选择") || value.contains("选择题") || value.contains("选择")) {
             return "选择";
+        }
+        if (value.contains("判断") || value.contains("对错")) {
+            return QuestionTypes.OTHER;
         }
         if (value.contains("填空")) {
             return "填空";
         }
-        if (value.contains("计算") || value.contains("解方程")) {
+        if (value.contains("计算") || value.contains("解方程") || value.contains("竖式")
+                || value.contains("脱式") || value.contains("口算")) {
             return "计算";
         }
-        if (value.contains("阅读") || value.contains("阅读理解")) {
+        if (value.contains("阅读理解") || value.contains("阅读")) {
             return "阅读";
         }
-        if (value.contains("作文") || value.contains("写作")) {
+        if (value.contains("作文") || value.contains("写作") || value.contains("习作")) {
             return "写作";
         }
-        if (value.contains("解答") || value.contains("应用题")) {
+        if (value.contains("解决问题") || value.contains("应用题") || value.contains("解答")) {
             return "解答";
+        }
+        if (value.contains("听力") || value.contains("Listen")) {
+            return "听力";
+        }
+        if (value.contains("实验")) {
+            return "实验";
+        }
+        return QuestionTypes.UNKNOWN;
+    }
+
+    private static String inferByStructure(String text) {
+        if (text == null || text.isBlank()) {
+            return QuestionTypes.UNKNOWN;
+        }
+        int options = 0;
+        Matcher matcher = OPTION_MARK.matcher(text);
+        java.util.Set<String> letters = new java.util.HashSet<>();
+        while (matcher.find()) {
+            letters.add(matcher.group(1));
+        }
+        options = letters.size();
+        if (options >= 2) {
+            return "选择";
+        }
+        if (text.contains("____") || text.contains("（ ）") || text.contains("( )")
+                || text.contains("（  ）") || text.contains("()")) {
+            return "填空";
+        }
+        if (text.contains("√") || text.contains("×")) {
+            return QuestionTypes.OTHER;
         }
         return QuestionTypes.UNKNOWN;
     }
