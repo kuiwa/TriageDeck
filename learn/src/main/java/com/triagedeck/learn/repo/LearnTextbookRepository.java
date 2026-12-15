@@ -397,6 +397,116 @@ public class LearnTextbookRepository {
                         rs.getDouble("score")));
     }
 
+    /**
+     * 关键词召回（ADR-0058 #95）：题目题干与教材正文整句相似度极低，改用从 label/stem 提取的
+     * 短关键词匹配章节标题/路径/知识点名/切片正文，按命中加权排序；限定教材与可选单元。
+     */
+    public List<LearnRetrievalCandidate> recallByKeywords(UUID textbookId, String unitPrefix,
+                                                          String query, List<String> keywords, int limit) {
+        if (textbookId == null || keywords == null || keywords.isEmpty()) {
+            return List.of();
+        }
+        String prefix = unitPrefix == null ? "" : unitPrefix.strip();
+        StringBuilder score = new StringBuilder("0");
+        StringBuilder where = new StringBuilder("0");
+        MapSqlParameterSource params = new MapSqlParameterSource();
+        params.addValue("textbookId", textbookId);
+        params.addValue("unitPrefix", prefix);
+        params.addValue("unitLike", prefix + "%");
+        params.addValue("q", query == null ? "" : query.strip());
+        params.addValue("limit", limit);
+        for (int i = 0; i < keywords.size(); i++) {
+            String kw = keywords.get(i);
+            String like = "%" + kw + "%";
+            double weight = 1.0 + Math.max(0, kw.length() - 2) * 0.25;
+            params.addValue("like" + i, like);
+            params.addValue("w" + i, weight);
+            score.append(" + (case when c.path ilike :like").append(i).append(" then 1.5 else 0 end)")
+                    .append(" + (case when c.title ilike :like").append(i).append(" then 1.0 else 0 end)")
+                    .append(" + (case when coalesce(k.name, '') ilike :like").append(i).append(" then 1.5 else 0 end)")
+                    .append(" + (case when ch.content ilike :like").append(i).append(" then :w").append(i).append(" else 0 end)");
+            if (i > 0) {
+                where.append(" or ");
+            }
+            where.append("(c.path ilike :like").append(i)
+                    .append(" or c.title ilike :like").append(i)
+                    .append(" or coalesce(k.name, '') ilike :like").append(i)
+                    .append(" or ch.content ilike :like").append(i).append(")");
+        }
+        return jdbc.query(
+                "select ch.chapter_id, c.path, c.page_from, c.page_to, "
+                        + "  ch.knowledge_point_id, k.name, ch.content, "
+                        + "  (" + score + " + similarity(ch.content, :q)) as score "
+                        + "from learn_textbook_chunk ch "
+                        + "join learn_textbook_chapter c on c.id = ch.chapter_id "
+                        + "left join learn_knowledge_point k on k.id = ch.knowledge_point_id "
+                        + "where ch.textbook_id = :textbookId "
+                        + "  and (:unitPrefix = '' or split_part(c.path, ' / ', 1) ilike :unitLike) "
+                        + "  and (" + where + ") "
+                        + "order by score desc, c.path limit :limit",
+                params,
+                (rs, rowNum) -> candidateRow(rs));
+    }
+
+    /** 跨教材关键词召回（无教材绑定时按 subject/grade 兜底，ADR-0058 #95）。 */
+    public List<LearnRetrievalCandidate> recallByKeywords(String subject, String grade,
+                                                          String query, List<String> keywords, int limit) {
+        if (keywords == null || keywords.isEmpty()) {
+            return List.of();
+        }
+        StringBuilder score = new StringBuilder("0");
+        StringBuilder where = new StringBuilder("0");
+        MapSqlParameterSource params = new MapSqlParameterSource();
+        params.addValue("subject", subject == null ? "" : subject);
+        params.addValue("grade", grade == null ? "" : grade);
+        params.addValue("q", query == null ? "" : query.strip());
+        params.addValue("limit", limit);
+        for (int i = 0; i < keywords.size(); i++) {
+            String kw = keywords.get(i);
+            String like = "%" + kw + "%";
+            double weight = 1.0 + Math.max(0, kw.length() - 2) * 0.25;
+            params.addValue("like" + i, like);
+            params.addValue("w" + i, weight);
+            score.append(" + (case when c.path ilike :like").append(i).append(" then 1.5 else 0 end)")
+                    .append(" + (case when c.title ilike :like").append(i).append(" then 1.0 else 0 end)")
+                    .append(" + (case when coalesce(k.name, '') ilike :like").append(i).append(" then 1.5 else 0 end)")
+                    .append(" + (case when ch.content ilike :like").append(i).append(" then :w").append(i).append(" else 0 end)");
+            if (i > 0) {
+                where.append(" or ");
+            }
+            where.append("(c.path ilike :like").append(i)
+                    .append(" or c.title ilike :like").append(i)
+                    .append(" or coalesce(k.name, '') ilike :like").append(i)
+                    .append(" or ch.content ilike :like").append(i).append(")");
+        }
+        return jdbc.query(
+                "select ch.chapter_id, c.path, c.page_from, c.page_to, "
+                        + "  ch.knowledge_point_id, k.name, ch.content, "
+                        + "  (" + score + " + similarity(ch.content, :q)) as score "
+                        + "from learn_textbook_chunk ch "
+                        + "join learn_textbook t on t.id = ch.textbook_id "
+                        + "join learn_textbook_chapter c on c.id = ch.chapter_id "
+                        + "left join learn_knowledge_point k on k.id = ch.knowledge_point_id "
+                        + "where (:subject = '' or t.subject = :subject) "
+                        + "  and (:grade = '' or t.grade = :grade) "
+                        + "  and (" + where + ") "
+                        + "order by score desc, c.path limit :limit",
+                params,
+                (rs, rowNum) -> candidateRow(rs));
+    }
+
+    private static LearnRetrievalCandidate candidateRow(java.sql.ResultSet rs) throws java.sql.SQLException {
+        return new LearnRetrievalCandidate(
+                rs.getObject("chapter_id", UUID.class),
+                rs.getString("path"),
+                (Integer) rs.getObject("page_from"),
+                (Integer) rs.getObject("page_to"),
+                rs.getObject("knowledge_point_id", UUID.class),
+                rs.getString("name"),
+                rs.getString("content"),
+                rs.getDouble("score"));
+    }
+
     public int countChunks(String subject, String grade) {
         Integer count = jdbc.queryForObject(
                 "select count(*) from learn_textbook_chunk ch "

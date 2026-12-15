@@ -73,27 +73,131 @@ public class LearnRetrievalService {
     public Optional<LearnRetrievalCandidate> locate(String label, String stem, String subject, String grade,
                                                     UUID textbookId, String unitPrefix) {
         List<String> queries = locateQueries(label, stem);
-        if (queries.isEmpty()) {
-            return Optional.empty();
-        }
-        for (String query : queries) {
-            Optional<LearnRetrievalCandidate> hit = pick(query, subject, grade, textbookId, unitPrefix);
-            if (hit.isPresent()) {
-                return hit;
-            }
+        List<String> keywords = extractKeywords(label, stem);
+        String query = queries.isEmpty() ? "" : queries.get(0);
+        if (!keywords.isEmpty()) {
             if (textbookId != null && unitPrefix != null && !unitPrefix.isBlank()) {
-                hit = pick(query, subject, grade, textbookId, "");
+                Optional<LearnRetrievalCandidate> hit = keywordPick(repository.recallByKeywords(
+                        textbookId, unitPrefix, query, keywords, properties.getRecallLimit()));
                 if (hit.isPresent()) {
                     return hit;
                 }
             }
-            hit = best(query, subject, grade);
+            if (textbookId != null) {
+                Optional<LearnRetrievalCandidate> hit = keywordPick(repository.recallByKeywords(
+                        textbookId, "", query, keywords, properties.getRecallLimit()));
+                if (hit.isPresent()) {
+                    return hit;
+                }
+            }
+            Optional<LearnRetrievalCandidate> globalHit = keywordPick(repository.recallByKeywords(
+                    subject == null ? "" : subject, grade == null ? "" : grade, query, keywords,
+                    properties.getRecallLimit()));
+            if (globalHit.isPresent()) {
+                return globalHit;
+            }
+        }
+        for (String candidateQuery : queries) {
+            Optional<LearnRetrievalCandidate> hit = pick(candidateQuery, subject, grade, textbookId, unitPrefix);
+            if (hit.isPresent()) {
+                return hit;
+            }
+            if (textbookId != null && unitPrefix != null && !unitPrefix.isBlank()) {
+                hit = pick(candidateQuery, subject, grade, textbookId, "");
+                if (hit.isPresent()) {
+                    return hit;
+                }
+            }
+            hit = best(candidateQuery, subject, grade);
             if (hit.isPresent()) {
                 return hit;
             }
         }
         return Optional.empty();
     }
+
+    private static Optional<LearnRetrievalCandidate> keywordPick(List<LearnRetrievalCandidate> candidates) {
+        return candidates.stream()
+                .filter(candidate -> candidate.score() >= 1.0)
+                .findFirst();
+    }
+
+    /**
+     * 从 label / stem 提取用于关键词召回的中英文片段（ADR-0058 #95）：去掉题号与常见题干停用词，
+     * 中文生成 2–4 字片段，英文取长度≥3 的单词；按 label 优先排序，最多 12 个。
+     */
+    static List<String> extractKeywords(String label, String stem) {
+        java.util.LinkedHashSet<String> ordered = new java.util.LinkedHashSet<>();
+        addKeywords(ordered, label, 6);
+        addKeywords(ordered, stem, 16);
+        return ordered.stream().limit(16).toList();
+    }
+
+    private static void addKeywords(java.util.Set<String> out, String text, int max) {
+        if (text == null || text.isBlank()) {
+            return;
+        }
+        String cleaned = text.replaceAll("^\\s*\\d+\\s*[.、．)）]\\s*", " ");
+        for (String segment : cleaned.split("[\\s，。、；：:（）()\\[\\]“”\"'《》？！?!,.;/\\\\|_\\-—…]+")) {
+            String seg = segment.strip();
+            if (seg.isEmpty()) {
+                continue;
+            }
+            int added = 0;
+            if (seg.matches(".*[A-Za-z].*")) {
+                for (String word : seg.toLowerCase(java.util.Locale.ROOT).split("[^a-z0-9']+")) {
+                    if (word.length() >= 3 && !EN_STOP.contains(word)) {
+                        if (out.add(word)) {
+                            added++;
+                        }
+                        if (added >= max) {
+                            return;
+                        }
+                    }
+                }
+            }
+            if (seg.matches(".*[\\u4e00-\\u9fa5].*")) {
+                if (seg.length() <= 12 && seg.length() >= 2 && !ZH_STOP.contains(seg) && out.add(seg)) {
+                    added++;
+                }
+                for (int n = 4; n >= 2 && added < max; n--) {
+                    for (int i = 0; i + n <= seg.length() && added < max; i++) {
+                        String gram = seg.substring(i, i + n);
+                        if (gram.matches("[\\u4e00-\\u9fa5]{" + n + "}")
+                                && !ZH_STOP.contains(gram) && !containsFunctionChar(gram)
+                                && out.add(gram)) {
+                            added++;
+                        }
+                    }
+                }
+            }
+            if (added >= max) {
+                return;
+            }
+        }
+    }
+
+    private static boolean containsFunctionChar(String gram) {
+        for (int i = 0; i < gram.length(); i++) {
+            if ("的了是在有和与中为对把被这那个一不也都就而及其之无".indexOf(gram.charAt(i)) >= 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static final java.util.Set<String> ZH_STOP = java.util.Set.of(
+            "下列", "下面", "一项", "正确", "错误", "有误", "没有", "关于", "说法", "选项", "括号",
+            "横线", "句子", "文段", "回答", "问题", "选出", "根据", "内容", "结合", "文章", "要求",
+            "小题", "每小题", "分值", "题目", "下列各", "一项是", "的是", "中的", "一个", "我们",
+            "可以", "这个", "那个", "以及", "或者", "因为", "所以", "但是", "如果", "那么", "已经",
+            "有误的", "语病的一项是", "的一项是", "没有语病", "画横线", "横线的", "的句子");
+
+    private static final java.util.Set<String> EN_STOP = java.util.Set.of(
+            "the", "and", "for", "with", "that", "this", "are", "was", "you", "your", "his", "her",
+            "not", "but", "from", "have", "has", "had", "will", "can", "what", "which", "who", "how",
+            "she", "they", "them", "there", "here", "about", "into", "than", "then", "when", "where",
+            "why", "does", "did", "all", "one", "two", "three", "four", "five", "its", "it's");
 
     private Optional<LearnRetrievalCandidate> pick(String query, String subject, String grade,
                                                    UUID textbookId, String unitPrefix) {

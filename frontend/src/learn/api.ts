@@ -479,6 +479,11 @@ export const learnApi = {
     learnFetch(`/api/learn/tasks/${taskId}/copy`, { method: "POST" }).then(r =>
       json<Task>(r, "TASK_FAILED"),
     ),
+  /** 按当前任务教材/单元重新关联未挂章节的错题（ADR-0058 #95）。 */
+  reassociateTask: (taskId: string) =>
+    learnFetch(`/api/learn/tasks/${taskId}/reassociate`, { method: "POST" }).then(r =>
+      json<Task>(r, "TASK_FAILED"),
+    ),
   deleteTask: (taskId: string) =>
     learnFetch(`/api/learn/tasks/${taskId}`, { method: "DELETE" }).then(r =>
       r.ok ? undefined : json<never>(r, "TASK_FAILED"),

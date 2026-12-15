@@ -1217,6 +1217,7 @@ AI 标注被删除时不物理删除，置 `status=DELETED`（灰色显示、计
 
 权限 `learn:write`。请求可传 `title`（1..200）、`gradeId`、`unitNo`、`unitLabel`、`examDate`；
 仅传 `title` 时只改名，其余字段为空保留任务原单元/日期/年级；同时传其他字段时按提交值更新（`unitNo` 为 null 即「未知」）。
+若 `gradeId/unitNo/unitLabel` 发生变化，后端自动对未挂章节的 WRONG 标注重新关联教材（ADR-0058 #95）。
 返回 Task 详情（含 `grade/subject/publisher/edition`）。错误：400、401、403、404。
 
 ### #65 `POST /api/learn/tasks/{taskId}/copy`
@@ -1286,7 +1287,8 @@ OCR 默认 `app.learn.ocr.purpose=rich_layout_recognition`（ADR-0055）：返�
 
 ### #47 `POST /api/learn/tasks/{taskId}/summary?modelId`
 
-权限 `learn:write`。`modelId` 可选（非法返回 400）。要求状态为 `ANALYZED` 或 `SUMMARIZED`，否则 400。生成后任务置 `SUMMARIZED`。返回：
+权限 `learn:write`。`modelId` 可选（非法返回 400）。要求状态为 `ANALYZED` 或 `SUMMARIZED`，否则 400。生成后任务置 `SUMMARIZED`。
+「知识点定位」每项格式为 `- 错题 1、2：章节路径 / 知识点（N 处） · 第 X–Y 页`（无页码省略），错题编号对应错题列表序号（ADR-0058 #94）。返回：
 
 ```json
 { "taskId": "uuid", "content": "## 错题概览\n…", "degraded": false, "model": "gpt-4o-mini", "createdAt": "…" }
@@ -1297,6 +1299,11 @@ OCR 默认 `app.learn.ocr.purpose=rich_layout_recognition`（ADR-0055）：返�
 错误：400、401、403、404。
 
 `POST` 每任务仅允许一次：已存在总结时返回 409（ADR-0056 #85）。
+
+### #66 `POST /api/learn/tasks/{taskId}/reassociate`
+
+权限 `learn:write`。按当前任务的教材/单元重新检索未挂章节的 WRONG 标注并回写 `chapter_id`/`knowledge_point_id`
+（关键词匹配 + 相似度兜底，ADR-0058），返回最新 Task 详情。错误：400（任务缺年级）、401、403、404。
 
 ### #48 `GET /api/learn/tasks/{taskId}/summary`
 

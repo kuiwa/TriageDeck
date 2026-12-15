@@ -887,6 +887,24 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /api/learn/tasks/{taskId}/reassociate:
+    post:
+      tags: [learn]
+      operationId: reassociateLearnTaskAnnotations
+      summary: 重新关联未挂章节的错题（#66，权限 learn:write）
+      parameters:
+        - { name: taskId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: 最新任务详情
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LearnTaskView' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   /api/learn/tasks/{taskId}/copy:
     post:
       tags: [learn]

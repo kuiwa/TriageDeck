@@ -186,7 +186,51 @@ public class LearnTaskService {
         }
         LocalDate examDate = request.examDate() == null ? task.examDate() : request.examDate();
         taskRepository.updateTaskMeta(taskId, gradeId, unitNo, unitLabel, examDate, title, Instant.now());
+        boolean scopeChanged = !java.util.Objects.equals(task.gradeId(), gradeId)
+                || !java.util.Objects.equals(task.unitNo(), unitNo)
+                || !java.util.Objects.equals(task.unitLabel(), unitLabel);
+        if (scopeChanged) {
+            LearnTaskRepository.TaskRow updated = requireTask(actor, taskId);
+            TaskScope updatedScope = scopeFor(actor, updated);
+            int matched = reassociateAnnotations(taskId, updatedScope);
+            log.info("action=learn_annotation_reassociated taskId={} matched={} reason=task-meta-updated",
+                    taskId, matched);
+        }
         return detail(actor, taskId);
+    }
+
+    /** 按当前任务教材/单元重新关联未挂章节的错题（ADR-0058 #95）。 */
+    @Transactional
+    public LearnTaskView reassociate(CurrentActor actor, UUID taskId) {
+        LearnTaskRepository.TaskRow task = requireTask(actor, taskId);
+        TaskScope scope = scopeFor(actor, task);
+        int matched = reassociateAnnotations(taskId, scope);
+        log.info("action=learn_annotation_reassociated taskId={} matched={} subject={} grade={} unitPrefix={}",
+                taskId, matched, scope.subject(), scope.grade(), scope.unitPrefix());
+        return detail(actor, taskId);
+    }
+
+    private int reassociateAnnotations(UUID taskId, TaskScope scope) {
+        int matched = 0;
+        Instant now = Instant.now();
+        for (LearnAnnotationView annotation : taskRepository.findAnnotations(taskId)) {
+            if (!AnnotationStatuses.WRONG.equals(annotation.status()) || annotation.chapterId() != null) {
+                continue;
+            }
+            Optional<LearnRetrievalCandidate> candidate = retrievalService.locate(
+                    annotation.label(), annotation.stem(), scope.subject(), scope.grade(),
+                    scope.textbookId(), scope.unitPrefix());
+            if (candidate.isEmpty()) {
+                continue;
+            }
+            UUID chapterId = candidate.get().chapterId();
+            UUID knowledgePointId = candidate.get().knowledgePointId();
+            if (taskRepository.updateAnnotationAssociation(taskId, annotation.id(), chapterId,
+                    knowledgePointId, now)) {
+                matched++;
+            }
+        }
+        return matched;
     }
 
     /** 复制任务（ADR-0056 #87）：只复制创建信息与图片，不复制标注和总结。 */

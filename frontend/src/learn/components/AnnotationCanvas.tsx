@@ -51,6 +51,7 @@ export function AnnotationCanvas(props: {
   const [mode, setMode] = useState<Mode>("view");
   const [zoom, setZoom] = useState(1);
   const [filter, setFilter] = useState<Filter>("wrong");
+  const [hideImage, setHideImage] = useState(false);
   const [singleBusy, setSingleBusy] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -444,6 +445,13 @@ export function AnnotationCanvas(props: {
           >
             {singleBusy ? "识别本页中…" : "识别本页"}
           </button>
+          <button
+            className="learn-secondary"
+            onClick={() => setHideImage(prev => !prev)}
+            title={hideImage ? "显示图片与标注框" : "隐藏图片区域，保留标注列表与编辑"}
+          >
+            {hideImage ? "显示图片" : "隐藏图片"}
+          </button>
           {mode === "view" ? (
             <>
               <span className="learn-hint">查看模式：可缩放查看题目，点「编辑标注」修改框与描述。</span>
@@ -487,6 +495,7 @@ export function AnnotationCanvas(props: {
         <span className="legend-item legend-deleted">已删除</span>
       </div>
 
+      {!hideImage && (
       <div className="annotator-viewport">
         <div
           ref={surfaceRef}
@@ -547,6 +556,7 @@ export function AnnotationCanvas(props: {
           )}
         </div>
       </div>
+      )}
 
       {mode === "edit" && (draft || selected) && (
         <div className="annotator-form">

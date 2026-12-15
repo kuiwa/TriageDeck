@@ -31,7 +31,8 @@ class LearnSummaryServiceTest {
 
         assertThat(markdown).contains("共识别 2 处错题");
         assertThat(markdown).contains("- 计算错误：2 处");
-        assertThat(markdown).contains("第一单元 小数乘法 / 1.1 小数乘整数（1 处）");
+        assertThat(markdown).contains("- 错题 1：第一单元 小数乘法 / 1.1 小数乘整数（1 处）");
+        assertThat(markdown).contains("- 错题 2：第一单元 小数乘法 / 1.2 小数乘小数（1 处）");
         assertThat(markdown).contains("## 学习建议");
     }
 
@@ -44,7 +45,7 @@ class LearnSummaryServiceTest {
 
         String markdown = service.template(annotations, candidates);
 
-        assertThat(markdown).contains("按相似度最接近：第一单元 小数乘法 / 1.3 积的近似数");
+        assertThat(markdown).contains("- 错题 1：按相似度最接近 第一单元 小数乘法 / 1.3 积的近似数");
     }
 
     private static LearnAnnotationView annotation(String label, String errorType, String chapterPath) {
