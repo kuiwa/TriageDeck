@@ -695,8 +695,8 @@ export interface paths {
         delete: operations["deleteLearnTask"];
         options?: never;
         head?: never;
-        /** 修改任务名称（#64，权限 learn:write） */
-        patch: operations["renameLearnTask"];
+        /** 修改任务信息（#64/#66，权限 learn:write；标题/年级/单元/做题日期） */
+        patch: operations["updateLearnTask"];
         trace?: never;
     };
     "/api/learn/tasks/{taskId}/images": {
@@ -1394,10 +1394,10 @@ export interface components {
             /** @description 题型（ADR-0050） */
             questionType: string;
             /**
-             * @description 题目状态（ADR-0052）
+             * @description 题目状态（ADR-0052 / ADR-0057）
              * @enum {string}
              */
-            status: "WRONG" | "CORRECT" | "UNSURE";
+            status: "WRONG" | "CORRECT" | "UNSURE" | "DELETED";
             /** @description 题干；匹配教材时优先于 label */
             stem: string;
             /** Format: uuid */
@@ -1427,10 +1427,10 @@ export interface components {
             /** @description 题型（ADR-0050） */
             questionType?: string;
             /**
-             * @description 题目状态（ADR-0052）
+             * @description 题目状态（ADR-0052 / ADR-0057）
              * @enum {string}
              */
-            status?: "WRONG" | "CORRECT" | "UNSURE";
+            status?: "WRONG" | "CORRECT" | "UNSURE" | "DELETED";
             stem?: string;
             /** Format: uuid */
             chapterId?: string | null;
@@ -1474,6 +1474,12 @@ export interface components {
             childId: string;
             /** Format: uuid */
             gradeId?: string | null;
+            /** @description 任务年级（ADR-0057 #93） */
+            grade?: string;
+            /** @description 学科（ADR-0057 #93） */
+            subject?: string;
+            publisher?: string;
+            edition?: string;
             title: string;
             unitNo?: number | null;
             unitLabel?: string;
@@ -1505,8 +1511,14 @@ export interface components {
             precision: number;
             accuracy: number;
         };
-        LearnTaskRenameRequest: {
-            title: string;
+        LearnTaskUpdateRequest: {
+            title?: string;
+            /** Format: uuid */
+            gradeId?: string | null;
+            unitNo?: number | null;
+            unitLabel?: string;
+            /** Format: date */
+            examDate?: string | null;
         };
         LearnImageDiagnosticsView: {
             /** Format: uuid */
@@ -3032,7 +3044,7 @@ export interface operations {
             404: components["responses"]["NotFound"];
         };
     };
-    renameLearnTask: {
+    updateLearnTask: {
         parameters: {
             query?: never;
             header?: never;
@@ -3043,7 +3055,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["LearnTaskRenameRequest"];
+                "application/json": components["schemas"]["LearnTaskUpdateRequest"];
             };
         };
         responses: {

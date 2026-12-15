@@ -575,6 +575,11 @@
   border-color: #dc2626;
 }
 
+.legend-deleted::before {
+  border-color: #6b7280;
+  background: rgba(107, 114, 128, 0.2);
+}
+
 .annotator-surface {
   position: relative;
   background: #0f172a;
@@ -617,6 +622,21 @@
   border-style: solid;
   border-color: #dc2626;
   background: rgba(220, 38, 38, 0.12);
+}
+
+.annotator-surface .box.deleted {
+  border-style: dashed;
+  border-color: #6b7280;
+  background: rgba(107, 114, 128, 0.18);
+  opacity: 0.85;
+}
+
+.annotator-surface .box.deleted .box-badge {
+  background: #6b7280;
+}
+
+.annotator-surface .box.deleted span {
+  background: #6b7280;
 }
 
 .annotator-surface .box.low {
@@ -1156,4 +1176,54 @@
   border: 1px solid #cbd5e1;
   border-radius: 8px;
   font-size: 16px;
+}
+
+
+/* ADR-0057 #93：任务信息与编辑 */
+.learn-task-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin: 8px 0;
+  padding: 8px 10px;
+  border: 1px solid #e5e7ef;
+  border-radius: 8px;
+  background: #fafbff;
+  font-size: 13px;
+  color: #374151;
+}
+
+.learn-meta-editor {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: flex-end;
+  margin: 8px 0;
+  padding: 10px;
+  border: 1px solid #dbe1f5;
+  border-radius: 8px;
+  background: #f8f9ff;
+}
+
+.learn-meta-editor label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: #4b5563;
+}
+
+.learn-meta-editor input,
+.learn-meta-editor select {
+  padding: 6px 8px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  font-size: 13px;
+  max-width: 280px;
+}
+
+.learn-meta-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
 }

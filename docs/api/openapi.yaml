@@ -941,15 +941,15 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
     patch:
       tags: [learn]
-      operationId: renameLearnTask
-      summary: 修改任务名称（#64，权限 learn:write）
+      operationId: updateLearnTask
+      summary: 修改任务信息（#64/#66，权限 learn:write；标题/年级/单元/做题日期）
       parameters:
         - { name: taskId, in: path, required: true, schema: { type: string, format: uuid } }
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: '#/components/schemas/LearnTaskRenameRequest' }
+            schema: { $ref: '#/components/schemas/LearnTaskUpdateRequest' }
       responses:
         '200':
           description: 改名后的任务详情
@@ -2007,7 +2007,7 @@ components:
         label: { type: string }
         errorType: { type: string }
         questionType: { type: string, description: 题型（ADR-0050） }
-        status: { type: string, enum: [WRONG, CORRECT, UNSURE], description: 题目状态（ADR-0052） }
+        status: { type: string, enum: [WRONG, CORRECT, UNSURE, DELETED], description: 题目状态（ADR-0052 / ADR-0057） }
         stem: { type: string, maxLength: 500, description: 题干；匹配教材时优先于 label }
         chapterId: { type: string, format: uuid, nullable: true }
         chapterPath: { type: string, nullable: true }
@@ -2029,7 +2029,7 @@ components:
         label: { type: string, minLength: 1, maxLength: 200 }
         errorType: { type: string, maxLength: 32 }
         questionType: { type: string, maxLength: 32, description: 题型（ADR-0050） }
-        status: { type: string, maxLength: 16, enum: [WRONG, CORRECT, UNSURE], description: 题目状态（ADR-0052） }
+        status: { type: string, maxLength: 16, enum: [WRONG, CORRECT, UNSURE, DELETED], description: 题目状态（ADR-0052 / ADR-0057） }
         stem: { type: string, maxLength: 500 }
         chapterId: { type: string, format: uuid, nullable: true }
         knowledgePointId: { type: string, format: uuid, nullable: true }
@@ -2077,6 +2077,10 @@ components:
         id: { type: string, format: uuid }
         childId: { type: string, format: uuid }
         gradeId: { type: string, format: uuid, nullable: true }
+        grade: { type: string, description: "任务年级（ADR-0057 #93）" }
+        subject: { type: string, description: "学科（ADR-0057 #93）" }
+        publisher: { type: string }
+        edition: { type: string }
         title: { type: string }
         unitNo: { type: integer, nullable: true }
         unitLabel: { type: string }
@@ -2110,11 +2114,14 @@ components:
         precision: { type: number }
         accuracy: { type: number }
 
-    LearnTaskRenameRequest:
+    LearnTaskUpdateRequest:
       type: object
-      required: [title]
       properties:
         title: { type: string, minLength: 1, maxLength: 200 }
+        gradeId: { type: string, format: uuid, nullable: true }
+        unitNo: { type: integer, minimum: 1, maximum: 99, nullable: true }
+        unitLabel: { type: string, maxLength: 32 }
+        examDate: { type: string, format: date, nullable: true }
 
     LearnImageDiagnosticsView:
       type: object

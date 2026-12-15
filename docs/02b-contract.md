@@ -584,7 +584,7 @@ V11 诊断列由识别流程每图必写，仅用于排查 OCR/解析/分组/红
 | `label` | `varchar(200)` | 否 | — | 错题描述 |
 | `error_type` | `varchar(32)` | 否 | `''` | 见 §1.6 |
 | `question_type` | `varchar(32)` | 否 | `'未分类'` | 题型字典见 §1.7（V8，ADR-0050） |
-| `status` | `varchar(16)` | 否 | `'WRONG'` | 题目状态 `WRONG/CORRECT/UNSURE`（V10，ADR-0052） |
+| `status` | `varchar(16)` | 否 | `'WRONG'` | 题目状态 `WRONG/CORRECT/UNSURE/DELETED`（V10/V13，ADR-0052/ADR-0057） |
 | `stem` | `varchar(500)` | 否 | `''` | 视觉模型抽出的题干；匹配教材时优先于 `label`（ADR-0045） |
 | `chapter_id` | `uuid` | 是 | — | `on delete set null` |
 | `knowledge_point_id` | `uuid` | 是 | — | `on delete set null` |
@@ -1204,7 +1204,9 @@ V11 诊断列由识别流程每图必写，仅用于排查 OCR/解析/分组/红
 ```
 
 错误：401、403、404（含「不是你的任务」）。
+返回包含任务年级元信息 `grade/subject/publisher/edition`（ADR-0057 #93）。
 `images[].analyzed` 表示该页是否已识别；`annotations[].autoStatus` 为模型原始判定（手工新增为 null，ADR-0056）。
+AI 标注被删除时不物理删除，置 `status=DELETED`（灰色显示、计入 FP，ADR-0057 #92）。
 `stats` 只返回 `tp/fn/fp/total/recall/precision/accuracy`（ADR-0056 #90）。
 
 ### #39 `DELETE /api/learn/tasks/{taskId}`
@@ -1213,7 +1215,9 @@ V11 诊断列由识别流程每图必写，仅用于排查 OCR/解析/分组/红
 
 ### #64 `PATCH /api/learn/tasks/{taskId}`
 
-权限 `learn:write`。请求 `{"title":"新名称"}`（strip 后 1..200），返回 Task 详情。错误：400、401、403、404。
+权限 `learn:write`。请求可传 `title`（1..200）、`gradeId`、`unitNo`、`unitLabel`、`examDate`；
+仅传 `title` 时只改名，其余字段为空保留任务原单元/日期/年级；同时传其他字段时按提交值更新（`unitNo` 为 null 即「未知」）。
+返回 Task 详情（含 `grade/subject/publisher/edition`）。错误：400、401、403、404。
 
 ### #65 `POST /api/learn/tasks/{taskId}/copy`
 
@@ -1277,7 +1281,8 @@ OCR 默认 `app.learn.ocr.purpose=rich_layout_recognition`（ADR-0055）：返�
 
 ### #46 `DELETE /api/learn/tasks/{taskId}/annotations/{annotationId}`
 
-权限 `learn:write`。错误：401、403、404。
+权限 `learn:write`。错误：401、403、404。若标注有 `auto_status`（AI 标注）则软删除为 `status=DELETED` 并保留行；
+手工标注仍物理删除（ADR-0057 #92）。
 
 ### #47 `POST /api/learn/tasks/{taskId}/summary?modelId`
 

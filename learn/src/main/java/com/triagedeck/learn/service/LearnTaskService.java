@@ -32,6 +32,7 @@ import com.triagedeck.learn.api.LearnImageView;
 import com.triagedeck.learn.api.LearnTaskCreateRequest;
 import com.triagedeck.learn.api.LearnTaskPage;
 import com.triagedeck.learn.api.LearnTaskSummaryView;
+import com.triagedeck.learn.api.LearnTaskUpdateRequest;
 import com.triagedeck.learn.api.LearnTaskStatsView;
 import com.triagedeck.learn.api.LearnTaskView;
 import com.triagedeck.learn.api.LearnUnitView;
@@ -149,15 +150,42 @@ public class LearnTaskService {
         return detail(actor, id);
     }
 
-    /** 修改任务名称（ADR-0056 #83）。 */
+    /** 修改任务信息（ADR-0056 #83 / ADR-0057 #93）：标题、年级、单元、做题日期。 */
     @Transactional
-    public LearnTaskView rename(CurrentActor actor, UUID taskId, String title) {
-        requireTask(actor, taskId);
-        String value = title == null ? "" : title.strip();
-        if (value.isEmpty() || value.length() > 200) {
+    public LearnTaskView update(CurrentActor actor, UUID taskId, LearnTaskUpdateRequest request) {
+        LearnTaskRepository.TaskRow task = requireTask(actor, taskId);
+        String title = task.title();
+        if (request.title() != null) {
+            String value = request.title().strip();
+            if (value.isEmpty() || value.length() > 200) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+            }
+            title = value;
+        }
+        boolean renameOnly = request.gradeId() == null && request.unitNo() == null
+                && request.unitLabel() == null && request.examDate() == null;
+        if (renameOnly) {
+            taskRepository.updateTitle(taskId, actor.subject(), title, Instant.now());
+            return detail(actor, taskId);
+        }
+        UUID gradeId = task.gradeId();
+        if (request.gradeId() != null) {
+            LearnGradeView grade = profileService.findGrade(task.childId(), request.gradeId())
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST));
+            gradeId = grade.id();
+        }
+        Integer unitNo = request.unitNo();
+        if (unitNo != null && (unitNo < 1 || unitNo > 99)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         }
-        taskRepository.updateTitle(taskId, actor.subject(), value, Instant.now());
+        String unitLabel = request.unitLabel() == null ? "" : request.unitLabel().strip();
+        if (unitNo != null) {
+            unitLabel = "";
+        } else if (unitLabel.length() > 32) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        }
+        LocalDate examDate = request.examDate() == null ? task.examDate() : request.examDate();
+        taskRepository.updateTaskMeta(taskId, gradeId, unitNo, unitLabel, examDate, title, Instant.now());
         return detail(actor, taskId);
     }
 
@@ -221,6 +249,13 @@ public class LearnTaskService {
                      UUID textbookId, String unitPrefix) {
     }
 
+    private Optional<LearnGradeView> resolveTaskGrade(LearnTaskRepository.TaskRow task) {
+        if (task.gradeId() != null) {
+            return profileService.findGrade(task.childId(), task.gradeId());
+        }
+        return profileService.findEffectiveGrade(task.childId());
+    }
+
     TaskScope scopeFor(CurrentActor actor, LearnTaskRepository.TaskRow task) {
         LearnGradeView grade = task.gradeId() == null
                 ? profileService.requireEffectiveGrade(actor, task.childId())
@@ -246,8 +281,14 @@ public class LearnTaskService {
         LearnTaskRepository.TaskRow task = requireTask(actor, taskId);
         List<LearnAnnotationView> annotations = taskRepository.findAnnotations(taskId);
         boolean hasSummary = summaryRepository.existsSummary(taskId);
+        Optional<LearnGradeView> gradeInfo = resolveTaskGrade(task);
         return new LearnTaskView(
-                task.id(), task.childId(), task.gradeId(), task.title(), task.unitNo(),
+                task.id(), task.childId(), task.gradeId(),
+                gradeInfo.map(LearnGradeView::grade).orElse(""),
+                gradeInfo.map(LearnGradeView::subject).orElse(""),
+                gradeInfo.map(LearnGradeView::publisher).orElse(""),
+                gradeInfo.map(LearnGradeView::edition).orElse(""),
+                task.title(), task.unitNo(),
                 task.unitLabel(), task.examDate(), task.status(), task.progress(), task.imageCount(),
                 task.analysisCount(), task.analysisCount() < 2
                         && !LearnTaskStatus.ANALYZING.name().equals(task.status()),
@@ -651,6 +692,16 @@ public class LearnTaskService {
     @Transactional
     public void deleteAnnotation(CurrentActor actor, UUID taskId, UUID annotationId) {
         requireTask(actor, taskId);
+        LearnAnnotationView existing = taskRepository.findAnnotations(taskId).stream()
+                .filter(a -> a.id().equals(annotationId))
+                .findFirst()
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        if (existing.autoStatus() != null) {
+            if (!taskRepository.markAnnotationDeleted(taskId, annotationId, Instant.now())) {
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+            }
+            return;
+        }
         if (!taskRepository.deleteAnnotation(taskId, annotationId)) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }

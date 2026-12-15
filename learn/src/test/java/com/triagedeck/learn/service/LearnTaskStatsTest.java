@@ -32,6 +32,22 @@ class LearnTaskStatsTest {
     }
 
     @Test
+    void should_count_deleted_ai_annotation_as_fp() {
+        List<LearnAnnotationView> annotations = List.of(
+                annotation("DELETED", "WRONG"),
+                annotation("WRONG", "WRONG"));
+
+        LearnTaskStatsView stats = LearnTaskService.statsOf(annotations);
+
+        assertThat(stats.tp()).isEqualTo(1);
+        assertThat(stats.fp()).isEqualTo(1);
+        assertThat(stats.total()).isEqualTo(1);
+        assertThat(stats.recall()).isEqualTo(1.0);
+        assertThat(stats.precision()).isEqualTo(0.5);
+        assertThat(stats.accuracy()).isEqualTo(1.0);
+    }
+
+    @Test
     void should_return_zero_rates_when_empty() {
         LearnTaskStatsView stats = LearnTaskService.statsOf(List.of());
 
