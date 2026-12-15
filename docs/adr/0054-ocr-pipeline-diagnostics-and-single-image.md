@@ -85,5 +85,8 @@
 
 ## 提交记录
 
-- commit-id：待回填
+- commit-id：`a8dcc82`（功能）；squash 合并 `cae949e7`（PR #93）
 - 提交信息：`T76-80(learn): OCR 管线诊断、单图识别、红迹开关与统计修复`
+- 验证：`./gradlew :learn:test`（157 tests，含新增解析/分组/统计/OCR 客户端测试；LearnSqlIT 本机无 Docker 时按既有约定跳过）；
+  `npm run typecheck`、`npm run build` 通过；`/api/learn/...` 契约与 `schema.d.ts` 已同步。
+- 生产：CI 与 CD 成功；线上 `learn.kevivian.com` 资源 `learn-O06SWEt5.js` / `learn-BWtESwjc.css`（首页 200、健康端点 200）
