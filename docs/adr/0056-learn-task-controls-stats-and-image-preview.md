@@ -58,5 +58,6 @@
 
 ## 提交记录
 
-- commit-id：待回填
+- commit-id：`cc27ac1`（功能）；squash 合并 `feae6795`（PR #97）
 - 提交信息：`T82-91(learn): 任务管理、一次性识别、统计口径与图片预览`
+- 验证：`./gradlew :learn:test` 通过；`npm run typecheck`、`npm run build` 通过；CI 231 与 CD 101 成功；线上健康端点与学习中心 200。
