@@ -140,6 +140,10 @@ public class LearnProfileService {
         return childRepository.findGrade(childId, gradeId);
     }
 
+    public java.util.Optional<LearnGradeView> findEffectiveGrade(UUID childId) {
+        return childRepository.findEffectiveGrade(childId);
+    }
+
     private static String parseRole(String role) {
         if (role == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);

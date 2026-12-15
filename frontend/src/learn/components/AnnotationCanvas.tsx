@@ -13,7 +13,7 @@ const ERROR_TYPES = ["计算错误", "概念错误", "审题错误", "书写错�
 const QUESTION_TYPES = ["选择", "填空", "计算", "解答", "阅读", "写作", "听力", "实验", "其他", "未分类"];
 
 type Mode = "view" | "edit";
-type Filter = "wrong" | "hidden";
+type Filter = "wrong" | "deleted" | "hidden";
 type Corner = "nw" | "ne" | "sw" | "se";
 
 interface Draft {
@@ -364,9 +364,14 @@ export function AnnotationCanvas(props: {
   }
 
   const activeImageAnnotations = task.annotations.filter(
-    annotation => annotation.imageId === image?.id && annotation.status === "WRONG",
+    annotation => annotation.imageId === image?.id
+      && (annotation.status === "WRONG" || annotation.status === "DELETED"),
   );
-  const visibleAnnotations = filter === "hidden" ? [] : activeImageAnnotations;
+  const wrongAnnotations = activeImageAnnotations.filter(annotation => annotation.status === "WRONG");
+  const deletedAnnotations = activeImageAnnotations.filter(annotation => annotation.status === "DELETED");
+  const visibleAnnotations = filter === "hidden" ? []
+    : filter === "deleted" ? deletedAnnotations
+    : wrongAnnotations;
   const zoomIn = () => setZoom(prev => Math.min(MAX_ZOOM, Number((prev + ZOOM_STEP).toFixed(2))));
   const zoomOut = () => setZoom(prev => Math.max(MIN_ZOOM, Number((prev - ZOOM_STEP).toFixed(2))));
 
@@ -461,6 +466,7 @@ export function AnnotationCanvas(props: {
         {(
           [
             ["wrong", "只看错题"],
+            ["deleted", "只看删除"],
             ["hidden", "隐藏标记"],
           ] as [Filter, string][]
         ).map(([value, text]) => (
@@ -478,6 +484,7 @@ export function AnnotationCanvas(props: {
         <span className="legend-item legend-model">AI 高置信</span>
         <span className="legend-item legend-low">AI 低置信</span>
         <span className="legend-item legend-manual">手工</span>
+        <span className="legend-item legend-deleted">已删除</span>
       </div>
 
       <div className="annotator-viewport">
@@ -494,13 +501,15 @@ export function AnnotationCanvas(props: {
           {visibleAnnotations.map(annotation => {
             const box = pending?.id === annotation.id ? pending.box : annotation;
             const selectedBox = annotation.id === selectedId;
+            const deleted = annotation.status === "DELETED";
             const lowConfidence = annotation.source === "MODEL" && annotation.confidence < LOW_CONFIDENCE;
-            const sourceClass = annotation.source === "MODEL" ? "model" : "manual";
-            const badge = annotation.source === "MODEL" ? (lowConfidence ? "AI·待确认" : "AI") : "手工";
+            const sourceClass = deleted ? "deleted" : annotation.source === "MODEL" ? "model" : "manual";
+            const badge = deleted ? "已删除"
+              : annotation.source === "MODEL" ? (lowConfidence ? "AI·待确认" : "AI") : "手工";
             return (
               <div
                 key={annotation.id}
-                className={`box ${sourceClass}${selectedBox ? " selected" : ""}${lowConfidence ? " low" : ""}`}
+                className={`box ${sourceClass}${selectedBox ? " selected" : ""}${lowConfidence && !deleted ? " low" : ""}`}
                 style={{
                   left: `${box.x * 100}%`,
                   top: `${box.y * 100}%`,
@@ -601,7 +610,7 @@ export function AnnotationCanvas(props: {
               </button>
               {selected.status !== "WRONG" && (
                 <button className="learn-secondary" onClick={() => void toggleWrong()}>
-                  标记为错题
+                  {selected.status === "DELETED" ? "恢复为错题" : "标记为错题"}
                 </button>
               )}
               {pending && pending.id === selected.id && (
@@ -627,12 +636,12 @@ export function AnnotationCanvas(props: {
           {activeImageAnnotations.map(annotation => (
             <li
               key={annotation.id}
-              className={`${annotation.source === "MODEL" ? "source-model" : "source-manual"}${annotation.status === "CORRECT" ? " source-correct" : ""}${annotation.id === selectedId ? " active" : ""}`}
+              className={`${annotation.status === "DELETED" ? "source-deleted" : annotation.source === "MODEL" ? "source-model" : "source-manual"}${annotation.status === "CORRECT" ? " source-correct" : ""}${annotation.id === selectedId ? " active" : ""}`}
             >
               <button onClick={() => pick(annotation)}>
                 <strong>{annotation.label}</strong>
                 <small>
-                  {annotation.status === "CORRECT" ? "正确题" : annotation.status === "UNSURE" ? "待确认" : "错题"}
+                  {annotation.status === "DELETED" ? "已删除（计 FP）" : annotation.status === "CORRECT" ? "正确题" : annotation.status === "UNSURE" ? "待确认" : "错题"}
                   {annotation.errorType ? ` · ${annotation.errorType}` : ""}
                   {annotation.questionType ? ` · ${annotation.questionType}` : ""}
                   {annotation.chapterPath ? ` · ${annotation.chapterPath}` : ""}

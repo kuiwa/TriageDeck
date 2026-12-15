@@ -227,7 +227,7 @@ export interface Annotation {
   label: string;
   errorType: string;
   questionType: string;
-  status: "WRONG" | "CORRECT" | "UNSURE";
+  status: "WRONG" | "CORRECT" | "UNSURE" | "DELETED";
   stem: string;
   chapterId: string | null;
   chapterPath: string | null;
@@ -242,6 +242,10 @@ export interface Task {
   id: string;
   childId: string;
   gradeId: string | null;
+  grade: string;
+  subject: string;
+  publisher: string;
+  edition: string;
   title: string;
   unitNo: number | null;
   unitLabel: string;
@@ -454,6 +458,19 @@ export const learnApi = {
   models: () => learnFetch("/api/learn/models").then(r => json<LearnModels>(r, "MODELS_FAILED")),
   task: (taskId: string) =>
     learnFetch(`/api/learn/tasks/${taskId}`).then(r => json<Task>(r, "TASK_FAILED")),
+  updateTask: (
+    taskId: string,
+    body: {
+      title?: string;
+      gradeId?: string | null;
+      unitNo?: number | null;
+      unitLabel?: string;
+      examDate?: string | null;
+    },
+  ) =>
+    learnFetch(`/api/learn/tasks/${taskId}`, jsonInit("PATCH", body)).then(r =>
+      json<Task>(r, "TASK_FAILED"),
+    ),
   renameTask: (taskId: string, title: string) =>
     learnFetch(`/api/learn/tasks/${taskId}`, jsonInit("PATCH", { title })).then(r =>
       json<Task>(r, "TASK_FAILED"),
@@ -518,7 +535,7 @@ export const learnApi = {
       label: string;
       errorType: string;
       questionType?: string;
-      status?: "WRONG" | "CORRECT" | "UNSURE";
+      status?: "WRONG" | "CORRECT" | "UNSURE" | "DELETED";
       stem?: string;
       chapterId: string | null;
       knowledgePointId: string | null;
@@ -539,7 +556,7 @@ export const learnApi = {
       label: string;
       errorType: string;
       questionType?: string;
-      status?: "WRONG" | "CORRECT" | "UNSURE";
+      status?: "WRONG" | "CORRECT" | "UNSURE" | "DELETED";
       stem?: string;
       chapterId: string | null;
       knowledgePointId: string | null;

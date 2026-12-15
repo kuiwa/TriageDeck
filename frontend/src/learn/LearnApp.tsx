@@ -326,7 +326,8 @@ export function LearnApp() {
                     for (const item of page.items) {
                       const existing = byId.get(item.id);
                       merged.push(existing ?? {
-                        id: item.id, childId: item.childId, gradeId: null, title: item.title,
+                        id: item.id, childId: item.childId, gradeId: null,
+                        grade: "", subject: "", publisher: "", edition: "", title: item.title,
                         unitNo: null, unitLabel: "", examDate: null, status: item.status,
                         progress: item.progress, imageCount: item.imageCount, analysisCount: 0,
                         canReanalyze: false, errorMessage: "", createdAt: item.createdAt,
@@ -608,8 +609,13 @@ function TasksPanel(props: {
   const [title, setTitle] = useState("");
   const [uploadPercent, setUploadPercent] = useState<number | null>(null);
   const [summary, setSummary] = useState<{ taskId: string; content: string } | null>(null);
-  const [renaming, setRenaming] = useState(false);
-  const [titleDraft, setTitleDraft] = useState("");
+  const [editingMeta, setEditingMeta] = useState(false);
+  const [metaTitle, setMetaTitle] = useState("");
+  const [metaGradeId, setMetaGradeId] = useState("");
+  const [metaUnitChoice, setMetaUnitChoice] = useState("");
+  const [metaCustomUnit, setMetaCustomUnit] = useState("");
+  const [metaExamDate, setMetaExamDate] = useState("");
+  const [metaUnits, setMetaUnits] = useState<LearnUnit[]>([]);
   const [stageFrom, setStageFrom] = useState("");
   const [stageTo, setStageTo] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
@@ -684,10 +690,80 @@ function TasksPanel(props: {
   };
 
   useEffect(() => {
+    if (!editingMeta || !metaGradeId) {
+      setMetaUnits([]);
+      return;
+    }
+    let active = true;
+    void learnApi
+      .units(metaGradeId)
+      .then(list => {
+        if (active) setMetaUnits(list);
+      })
+      .catch(() => {
+        if (active) setMetaUnits([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [editingMeta, metaGradeId]);
+
+  const openMetaEditor = () => {
+    const task = props.activeTask;
+    if (!task) return;
+    setMetaTitle(task.title);
+    setMetaGradeId(task.gradeId ?? child?.grades.find(g => g.effective)?.id ?? "");
+    if (task.unitNo !== null) {
+      setMetaUnitChoice(String(task.unitNo));
+      setMetaCustomUnit("");
+    } else if (task.unitLabel === "期中") {
+      setMetaUnitChoice("midterm");
+      setMetaCustomUnit("");
+    } else if (task.unitLabel === "期末") {
+      setMetaUnitChoice("final");
+      setMetaCustomUnit("");
+    } else if (task.unitLabel) {
+      setMetaUnitChoice("custom");
+      setMetaCustomUnit(task.unitLabel);
+    } else {
+      setMetaUnitChoice("unknown");
+      setMetaCustomUnit("");
+    }
+    setMetaExamDate(task.examDate ?? todayText);
+    setEditingMeta(true);
+  };
+
+  const saveMeta = async () => {
+    const task = props.activeTask;
+    if (!task || !metaTitle.trim()) return;
+    let unitNo: number | null = null;
+    let unitLabel = "";
+    if (metaUnitChoice === "midterm") {
+      unitLabel = "期中";
+    } else if (metaUnitChoice === "final") {
+      unitLabel = "期末";
+    } else if (metaUnitChoice === "custom") {
+      unitLabel = metaCustomUnit.trim();
+    } else if (metaUnitChoice !== "unknown") {
+      unitNo = Number(metaUnitChoice);
+    }
+    await run(async () => {
+      await learnApi.updateTask(task.id, {
+        title: metaTitle.trim(),
+        gradeId: metaGradeId || null,
+        unitNo,
+        unitLabel,
+        examDate: metaExamDate || null,
+      });
+      setEditingMeta(false);
+    });
+  };
+
+  useEffect(() => {
     let active = true;
     setSummary(null);
     setStageContent(null);
-    setRenaming(false);
+    setEditingMeta(false);
     const task = props.activeTask;
     if (task?.hasSummary) {
       void learnApi
@@ -942,6 +1018,7 @@ function TasksPanel(props: {
                   </span>
                 </div>
                 <small>
+                  {task.subject ? `${task.subject} · ${task.grade} · ${task.publisher} ${task.edition} · ` : ""}
                   {new Date(task.createdAt).toLocaleString()} · {task.imageCount} 张图 · {task.annotations.length} 处标注
                 </small>
                 {task.status === "ANALYZING" && (
@@ -960,43 +1037,10 @@ function TasksPanel(props: {
           {props.activeTask && (
             <>
               <div className="learn-detail-head">
-                {renaming ? (
-                  <div className="learn-rename">
-                    <input
-                      value={titleDraft}
-                      maxLength={200}
-                      onChange={e => setTitleDraft(e.target.value)}
-                    />
-                    <button
-                      className="learn-primary"
-                      disabled={!titleDraft.trim()}
-                      onClick={() =>
-                        void run(async () => {
-                          await learnApi.renameTask(props.activeTask!.id, titleDraft.trim());
-                          setRenaming(false);
-                        })
-                      }
-                    >
-                      保存
-                    </button>
-                    <button className="learn-secondary" onClick={() => setRenaming(false)}>
-                      取消
-                    </button>
-                  </div>
-                ) : (
-                  <>
-                    <h2>{props.activeTask.title}</h2>
-                    <button
-                      className="learn-link-button"
-                      onClick={() => {
-                        setTitleDraft(props.activeTask!.title);
-                        setRenaming(true);
-                      }}
-                    >
-                      改名
-                    </button>
-                  </>
-                )}
+                <h2>{props.activeTask.title}</h2>
+                <button className="learn-link-button" onClick={openMetaEditor}>
+                  编辑信息
+                </button>
                 <div className="learn-actions">
                   <button
                     className="learn-primary"
@@ -1058,6 +1102,91 @@ function TasksPanel(props: {
                   </label>
                 </div>
               </div>
+              <div className="learn-task-meta">
+                <span>学科：{props.activeTask.subject || "未设置"}</span>
+                <span>年级：{props.activeTask.grade || "未设置"}</span>
+                <span>
+                  教材：{props.activeTask.publisher || "未设置"} {props.activeTask.edition}
+                </span>
+                <span>
+                  单元：
+                  {props.activeTask.unitNo !== null
+                    ? `单元 ${props.activeTask.unitNo}`
+                    : props.activeTask.unitLabel || "未知"}
+                </span>
+                <span>做题日期：{props.activeTask.examDate ?? "未设置"}</span>
+              </div>
+              {editingMeta && (
+                <div className="learn-meta-editor">
+                  <label>
+                    任务名称
+                    <input
+                      value={metaTitle}
+                      maxLength={200}
+                      onChange={e => setMetaTitle(e.target.value)}
+                    />
+                  </label>
+                  <label>
+                    教材/学科
+                    <select value={metaGradeId} onChange={e => {
+                      setMetaGradeId(e.target.value);
+                      setMetaUnitChoice("");
+                      setMetaCustomUnit("");
+                    }}>
+                      {(child?.grades ?? []).map(grade => (
+                        <option key={grade.id} value={grade.id}>
+                          {grade.grade} · {grade.subject} · {grade.publisher} {grade.edition}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    单元
+                    <select value={metaUnitChoice} onChange={e => setMetaUnitChoice(e.target.value)}>
+                      <option value="unknown">未知</option>
+                      {metaUnits.map(unit => (
+                        <option key={unit.unitNo} value={String(unit.unitNo)}>
+                          {unit.label}
+                        </option>
+                      ))}
+                      <option value="midterm">期中</option>
+                      <option value="final">期末</option>
+                      <option value="custom">自定义</option>
+                    </select>
+                  </label>
+                  {metaUnitChoice === "custom" && (
+                    <label>
+                      自定义单元
+                      <input
+                        value={metaCustomUnit}
+                        maxLength={32}
+                        onChange={e => setMetaCustomUnit(e.target.value)}
+                      />
+                    </label>
+                  )}
+                  <label>
+                    做题日期
+                    <input
+                      type="date"
+                      value={metaExamDate}
+                      onChange={e => setMetaExamDate(e.target.value)}
+                    />
+                  </label>
+                  <div className="learn-meta-actions">
+                    <button
+                      className="learn-primary"
+                      disabled={!metaTitle.trim() || !metaGradeId
+                        || (metaUnitChoice === "custom" && !metaCustomUnit.trim())}
+                      onClick={() => void saveMeta()}
+                    >
+                      保存信息
+                    </button>
+                    <button className="learn-secondary" onClick={() => setEditingMeta(false)}>
+                      取消
+                    </button>
+                  </div>
+                </div>
+              )}
               {(props.activeTask.status === "ANALYZING" || props.activeTask.status === "PENDING") && (
                 <div className="learn-analysis-progress">
                   <span>

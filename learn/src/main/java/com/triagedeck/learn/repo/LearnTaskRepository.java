@@ -436,6 +436,34 @@ public class LearnTaskRepository {
                 new MapSqlParameterSource().addValue("taskId", taskId).addValue("id", annotationId)) > 0;
     }
 
+    /** AI 标注被用户删除：软删除为 DELETED（保留 auto_status 以便统计 FP，ADR-0057）。 */
+    public boolean markAnnotationDeleted(UUID taskId, UUID annotationId, Instant now) {
+        return jdbc.update(
+                "update learn_annotation set status = 'DELETED', updated_at = :now "
+                        + "where task_id = :taskId and id = :id and auto_status is not null",
+                new MapSqlParameterSource()
+                        .addValue("taskId", taskId)
+                        .addValue("id", annotationId)
+                        .addValue("now", Timestamp.from(now))) > 0;
+    }
+
+    /** 修改任务基础信息（标题/年级/单元/做题日期，ADR-0057 #93）。 */
+    public boolean updateTaskMeta(UUID id, UUID gradeId, Integer unitNo, String unitLabel,
+                                  LocalDate examDate, String title, Instant now) {
+        return jdbc.update(
+                "update learn_upload_task set title = :title, grade_id = :gradeId, unit_no = :unitNo, "
+                        + "  unit_label = :unitLabel, exam_date = :examDate, updated_at = :now "
+                        + "where id = :id",
+                new MapSqlParameterSource()
+                        .addValue("id", id)
+                        .addValue("gradeId", gradeId)
+                        .addValue("unitNo", unitNo)
+                        .addValue("unitLabel", unitLabel == null ? "" : unitLabel)
+                        .addValue("examDate", java.sql.Date.valueOf(examDate))
+                        .addValue("title", title)
+                        .addValue("now", Timestamp.from(now))) > 0;
+    }
+
     public List<LearnAnnotationView> findAnnotations(UUID taskId) {
         return jdbc.query(
                 "select a.id, a.image_id, a.x, a.y, a.w, a.h, a.label, a.error_type, "

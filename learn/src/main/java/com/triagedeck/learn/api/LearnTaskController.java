@@ -80,13 +80,13 @@ public class LearnTaskController {
         service.deleteTask(actor, taskId);
     }
 
-    /** 修改任务名称（ADR-0056 #83）。 */
+    /** 修改任务信息（ADR-0056 #83 / ADR-0057 #93）。 */
     @PatchMapping("/api/learn/tasks/{taskId}")
     @RequirePermission(obj = "learn", act = "write")
-    public LearnTaskView rename(@AuthenticationPrincipal CurrentActor actor,
+    public LearnTaskView update(@AuthenticationPrincipal CurrentActor actor,
                                 @PathVariable UUID taskId,
-                                @Valid @RequestBody LearnTaskRenameRequest request) {
-        return service.rename(actor, taskId, request.title());
+                                @Valid @RequestBody LearnTaskUpdateRequest request) {
+        return service.update(actor, taskId, request);
     }
 
     /** 复制任务（ADR-0056 #87）：只复制创建信息和图片。 */
