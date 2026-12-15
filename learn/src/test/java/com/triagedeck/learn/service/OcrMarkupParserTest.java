@@ -37,6 +37,28 @@ class OcrMarkupParserTest {
     }
 
     @Test
+    void should_tolerate_whitespace_and_single_brackets_and_count_markers() {
+        OcrMarkupParser.Parsed parsed = OcrMarkupParser.parse(
+                "<｜ref｜>题一<｜/ref｜>\n<｜box｜>[100,200,300,400]<｜/box｜>\n"
+                        + "<｜ref｜><｜/ref｜><｜box｜>[[500,600,700,800]]<｜/box｜>");
+
+        assertThat(parsed.markerCount()).isEqualTo(2);
+        assertThat(parsed.blocks()).hasSize(1);
+        assertThat(parsed.blocks().get(0).text()).isEqualTo("题一");
+        assertThat(parsed.droppedCount()).isEqualTo(1);
+    }
+
+    @Test
+    void should_count_markers_even_when_no_block_matches() {
+        OcrMarkupParser.Parsed parsed = OcrMarkupParser.parse(
+                "<｜box｜>[[1,2,3,4]]<｜/box｜> 无 ref 文本");
+
+        assertThat(parsed.blocks()).isEmpty();
+        assertThat(parsed.markerCount()).isEqualTo(1);
+        assertThat(parsed.droppedCount()).isEqualTo(1);
+    }
+
+    @Test
     void should_clamp_out_of_range_coordinates() {
         OcrMarkupParser.Parsed parsed = OcrMarkupParser.parse(
                 "<｜ref｜>题<｜/ref｜><｜box｜>[[-10, 20, 1200, 300]]<｜/box｜>");

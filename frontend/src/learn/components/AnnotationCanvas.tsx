@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { learnApi, type Annotation, type Chapter, type Task } from "../api";
+import { learnApi, type Annotation, type Chapter, type ImageDiagnostics, type Task } from "../api";
 
 /**
  * 在原图上查看/标注错题（ADR-0051 / ADR-0052）。
@@ -39,6 +39,9 @@ type BoxInteraction = {
 
 export function AnnotationCanvas(props: {
   task: Task;
+  modelId?: string;
+  useModel?: boolean;
+  useRedInk?: boolean;
   onChanged: () => Promise<void>;
   onError: (message: string) => void;
 }) {
@@ -47,7 +50,13 @@ export function AnnotationCanvas(props: {
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const [mode, setMode] = useState<Mode>("view");
   const [zoom, setZoom] = useState(1);
-  const [filter, setFilter] = useState<Filter>("wrong");
+  const [filter, setFilter] = useState<Filter>("all");
+  const [showOcrBoxes, setShowOcrBoxes] = useState(false);
+  const [showRedClusters, setShowRedClusters] = useState(false);
+  const [showDiagnostics, setShowDiagnostics] = useState(false);
+  const [diagnostics, setDiagnostics] = useState<ImageDiagnostics | null>(null);
+  const [diagnosticsError, setDiagnosticsError] = useState("");
+  const [singleBusy, setSingleBusy] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [pending, setPending] = useState<{ id: string; box: Draft } | null>(null);
@@ -125,6 +134,30 @@ export function AnnotationCanvas(props: {
       active = false;
     };
   }, [task.id]);
+
+  // 诊断数据（ADR-0054 #80）：随图片与任务更新时间刷新
+  useEffect(() => {
+    if (!image) {
+      setDiagnostics(null);
+      return;
+    }
+    let active = true;
+    setDiagnosticsError("");
+    void learnApi
+      .imageDiagnostics(task.id, image.id)
+      .then(result => {
+        if (active) setDiagnostics(result);
+      })
+      .catch(() => {
+        if (active) {
+          setDiagnostics(null);
+          setDiagnosticsError("诊断数据不可用（重新识别后生成）");
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [task.id, image?.id, task.updatedAt, task.annotations.length]);
 
   const ratio = (clientX: number, clientY: number) => {
     const rect = surfaceRef.current?.getBoundingClientRect();
@@ -370,6 +403,25 @@ export function AnnotationCanvas(props: {
   const zoomIn = () => setZoom(prev => Math.min(MAX_ZOOM, Number((prev + ZOOM_STEP).toFixed(2))));
   const zoomOut = () => setZoom(prev => Math.max(MIN_ZOOM, Number((prev - ZOOM_STEP).toFixed(2))));
 
+  const analyzeCurrentImage = async () => {
+    if (!image || singleBusy) return;
+    setSingleBusy(true);
+    try {
+      await learnApi.analyzeImage(
+        task.id,
+        image.id,
+        props.modelId,
+        props.useModel ?? true,
+        props.useRedInk ?? true,
+      );
+      await props.onChanged();
+    } catch (e) {
+      props.onError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSingleBusy(false);
+    }
+  };
+
   return (
     <div className="annotator">
       <div className="annotator-tabs">
@@ -412,6 +464,14 @@ export function AnnotationCanvas(props: {
           </button>
         </div>
         <div className="annotator-mode">
+          <button
+            className="learn-secondary"
+            disabled={singleBusy || task.status === "ANALYZING"}
+            onClick={() => void analyzeCurrentImage()}
+            title="只重新识别当前这一张图片，不影响其他图片"
+          >
+            {singleBusy ? "识别本张中…" : "识别本张"}
+          </button>
           {mode === "view" ? (
             <>
               <span className="learn-hint">查看模式：可缩放查看题目，点「编辑标注」修改框与描述。</span>
@@ -454,6 +514,34 @@ export function AnnotationCanvas(props: {
         <span className="legend-item legend-low">待确认</span>
         <span className="legend-item legend-manual">手工</span>
         <span className="legend-item legend-correct">正确题</span>
+      </div>
+
+      <div className="annotator-debug">
+        <label>
+          <input
+            type="checkbox"
+            checked={showOcrBoxes}
+            onChange={e => setShowOcrBoxes(e.target.checked)}
+          />
+          <span>显示 OCR 框</span>
+        </label>
+        <label>
+          <input
+            type="checkbox"
+            checked={showRedClusters}
+            onChange={e => setShowRedClusters(e.target.checked)}
+          />
+          <span>显示红迹</span>
+        </label>
+        <label>
+          <input
+            type="checkbox"
+            checked={showDiagnostics}
+            onChange={e => setShowDiagnostics(e.target.checked)}
+          />
+          <span>显示识别诊断</span>
+        </label>
+        {diagnosticsError && <span className="learn-hint">{diagnosticsError}</span>}
       </div>
 
       <div className="annotator-viewport">
@@ -516,8 +604,56 @@ export function AnnotationCanvas(props: {
               }}
             />
           )}
+          {showOcrBoxes &&
+            diagnostics?.ocrBlocks.map((box, index) => (
+              <div
+                key={`ocr-${index}`}
+                className="diag-box ocr"
+                style={{
+                  left: `${box.x * 100}%`,
+                  top: `${box.y * 100}%`,
+                  width: `${box.w * 100}%`,
+                  height: `${box.h * 100}%`,
+                }}
+              >
+                <span>{box.text}</span>
+              </div>
+            ))}
+          {showRedClusters &&
+            diagnostics?.redClusters.map((box, index) => (
+              <div
+                key={`red-${index}`}
+                className="diag-box red"
+                style={{
+                  left: `${box.x * 100}%`,
+                  top: `${box.y * 100}%`,
+                  width: `${box.w * 100}%`,
+                  height: `${box.h * 100}%`,
+                }}
+              />
+            ))}
         </div>
       </div>
+
+      {showDiagnostics && diagnostics && (
+        <div className="annotator-diagnostics">
+          <div className="diagnostics-grid">
+            <span>OCR 标记 {diagnostics.markerCount}</span>
+            <span>OCR 块 {diagnostics.ocrBlockCount}</span>
+            <span>解析/分组丢弃 {diagnostics.droppedCount}</span>
+            <span>题块 {diagnostics.ocrGroupCount}</span>
+            <span>候选 {diagnostics.candidateCount}</span>
+            <span>红迹簇 {diagnostics.redClusterCount}</span>
+          </div>
+          {diagnostics.pipelineNote && (
+            <p className="learn-hint">诊断备注：{diagnostics.pipelineNote}</p>
+          )}
+          <details>
+            <summary>OCR 原始文本（前 2000 字）</summary>
+            <pre className="diagnostics-raw">{diagnostics.rawText.slice(0, 2000) || "（空）"}</pre>
+          </details>
+        </div>
+      )}
 
       {mode === "edit" && (draft || selected) && (
         <div className="annotator-form">

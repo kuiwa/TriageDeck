@@ -557,9 +557,20 @@
 | `content_type` | `varchar(64)` | 否 | — | jpeg/png/webp |
 | `byte_size` | `bigint` | 否 | — | >0 |
 | `storage_path` | `varchar(500)` | 否 | — | 相对 `app.learn.upload-dir` 的路径，不对外 |
+| `ocr_raw_text` | `text` | 否 | `''` | 最近一次 OCR 原始文本（前 20000 字，V11 / ADR-0054） |
+| `ocr_marker_count` | `int` | 否 | `0` | OCR 坐标标记数（`<｜box｜>` 数量） |
+| `ocr_block_count` | `int` | 否 | `0` | 解析出的 OCR 文本块数 |
+| `ocr_dropped_count` | `int` | 否 | `0` | 各阶段丢弃数（解析未匹配 + 分组非法/截断） |
+| `ocr_group_count` | `int` | 否 | `0` | 分组后的题块数 |
+| `candidate_count` | `int` | 否 | `0` | 该图最终候选标注数 |
+| `red_cluster_count` | `int` | 否 | `0` | 红迹簇数 |
+| `ocr_blocks_json` | `text` | 否 | `[]` | OCR 块坐标 JSON（x/y/w/h/text） |
+| `red_clusters_json` | `text` | 否 | `[]` | 红迹簇坐标 JSON（x/y/w/h） |
+| `pipeline_note` | `varchar(500)` | 否 | `''` | 管线备注（如 ocr-empty;red-fallback;truncated=N） |
 | `created_at` | `timestamptz` | 否 | `now()` | — |
 
 唯一索引 `uq_learn_task_image_ordinal (task_id, ordinal)`。图片二进制不在数据库里（ADR-0037 §5）。
+V11 诊断列由识别流程每图必写，仅用于排查 OCR/解析/分组/红迹/落库各层数量，不参与业务判定。
 
 ### 2.21 `learn_annotation`（错题标注）
 
@@ -1185,7 +1196,9 @@
                      "confidence": 0.8, "source": "MODEL" } ],
   "hasSummary": false,
   "stats": { "total": 2, "wrong": 1, "correct": 1, "autoWrong": 1, "manualWrong": 0,
-             "falsePositive": 0, "markRate": 1.0, "falsePositiveRate": 0.0, "avgConfidence": 0.86 } }
+             "falsePositive": 0, "markRate": 1.0, "falsePositiveRate": 0.0, "avgConfidence": 0.86,
+             "ocrMarkerCount": 8, "ocrBlockCount": 8, "ocrGroupCount": 5, "candidateCount": 5,
+             "droppedCount": 0, "missedRate": 0.0 } }
 ```
 
 错误：401、403、404（含「不是你的任务」）。
@@ -1209,10 +1222,12 @@
 
 权限 `learn:write`。任务回到 `PENDING`。错误：401、403、404。
 
-### #43 `POST /api/learn/tasks/{taskId}/analyze?modelId&useModel`
+### #43 `POST /api/learn/tasks/{taskId}/analyze?modelId&useModel&useRedInk`
 
-权限 `learn:write`。`modelId` 可选；`useModel` 可选，默认 `true`（可传 `false` 关闭大模型，仅 OCR+启发式）。
+权限 `learn:write`。`modelId` 可选；`useModel` 可选，默认 `true`（可传 `false` 关闭大模型，仅 OCR+启发式）；
+`useRedInk` 可选，默认 `true`（传 `false` 关闭红迹兜底，用于只看纯 OCR 输出）。
 `useModel=true` 且无视觉模型返回 400。异步触发识别，立即返回 `status=ANALYZING`；前端轮询 `#38` 的 `progress`。
+每张图识别后写入 V11 诊断快照并输出 `action=learn_pipeline_counts` 日志；某图无候选时保留旧模型标注，不再整任务清空。
 流程：OCR 先生成全部题块（默认 CORRECT）→ 逐题块裁剪小图由模型判定是否错题/题型/错因 → 红迹兜底只改判已有题块。
 已在 `ANALYZING` 时幂等返回当前状态。无图片、状态不允许（`SUMMARIZED`）返回 400。
 未配置 `app.ai.vision-model` 时不报错：任务仍进入 `ANALYZED`，但无模型标注，`errorMessage` 提示需人工标注。
@@ -1290,6 +1305,17 @@
 
 权限 `learn:read`。只返回当前任务年级/学科/出版社/版本对应教材的章节（`LearnChapterView` 列表）；
 教材未导入时返回空数组。错误：401、403、404。
+
+### #62 `POST /api/learn/tasks/{taskId}/images/{imageId}/analyze?modelId&useModel&useRedInk`
+
+权限 `learn:write`。只重新识别指定图片，替换该图的 `source=MODEL` 标注，不影响其他图片与手工标注。
+任务处于 `ANALYZING` 时返回 409；其余参数与 `#43` 一致。错误：400、401、403、404、409。
+
+### #63 `GET /api/learn/tasks/{taskId}/images/{imageId}/diagnostics`
+
+权限 `learn:read`。返回 `LearnImageDiagnosticsView`：`markerCount/ocrBlockCount/droppedCount/ocrGroupCount/
+candidateCount/redClusterCount/pipelineNote/ocrBlocks/redClusters/rawText`（原始文本最多 20000 字）。
+错误：401、403、404。
 
 ### #60 `GET /api/learn/tasks/units?gradeId=uuid`
 

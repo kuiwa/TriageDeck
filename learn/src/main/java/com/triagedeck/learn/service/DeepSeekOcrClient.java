@@ -33,8 +33,15 @@ public class DeepSeekOcrClient {
 
     private static final Logger log = LoggerFactory.getLogger(DeepSeekOcrClient.class);
 
-    public record Result(List<OcrMarkupParser.Block> blocks, String plainText) {
-        static final Result EMPTY = new Result(List.of(), "");
+    public record Result(List<OcrMarkupParser.Block> blocks, String plainText, String rawText,
+                         int pageCount, int markerCount, int droppedCount) {
+        public Result(List<OcrMarkupParser.Block> blocks, String plainText) {
+            this(blocks, plainText, plainText == null ? "" : plainText,
+                    plainText == null || plainText.isBlank() ? 0 : 1,
+                    blocks == null ? 0 : blocks.size(), 0);
+        }
+
+        static final Result EMPTY = new Result(List.of(), "", "", 0, 0, 0);
 
         public boolean hasText() {
             return !plainText.isBlank();
@@ -114,7 +121,8 @@ public class DeepSeekOcrClient {
             HttpResponse<String> response = httpClient.send(request,
                     HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
             if (response.statusCode() / 100 != 2) {
-                log.warn("action=learn_ocr_non_2xx status={}", response.statusCode());
+                log.warn("action=learn_ocr_non_2xx status={} bodyLength={}",
+                        response.statusCode(), response.body() == null ? 0 : response.body().length());
                 return Optional.empty();
             }
             return parseResponse(response.body());
@@ -155,7 +163,7 @@ public class DeepSeekOcrClient {
         };
     }
 
-    private Optional<Result> parseResponse(String body) throws java.io.IOException {
+    Optional<Result> parseResponse(String body) throws java.io.IOException {
         if (body == null || body.isBlank()) {
             return Optional.empty();
         }
@@ -174,8 +182,10 @@ public class DeepSeekOcrClient {
         }
         JsonNode pages = root.path("pages");
         StringBuilder text = new StringBuilder();
+        int pageCount = 0;
         if (pages.isArray()) {
             for (JsonNode page : pages) {
+                pageCount++;
                 String pageText = page.path("text").asText("");
                 if (!pageText.isBlank()) {
                     if (!text.isEmpty()) {
@@ -186,9 +196,14 @@ public class DeepSeekOcrClient {
             }
         }
         if (text.isEmpty()) {
-            return Optional.of(Result.EMPTY);
+            log.info("action=learn_ocr_empty_response pages={}", pageCount);
+            return Optional.of(new Result(List.of(), "", "", pageCount, 0, 0));
         }
         OcrMarkupParser.Parsed parsed = OcrMarkupParser.parse(text.toString());
-        return Optional.of(new Result(parsed.blocks(), parsed.plainText()));
+        log.info("action=learn_ocr_response pages={} rawLength={} markers={} blocks={} dropped={}",
+                pageCount, text.length(), parsed.markerCount(), parsed.blocks().size(),
+                parsed.droppedCount());
+        return Optional.of(new Result(parsed.blocks(), parsed.plainText(), text.toString(),
+                pageCount, parsed.markerCount(), parsed.droppedCount()));
     }
 }

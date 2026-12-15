@@ -992,6 +992,47 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /api/learn/tasks/{taskId}/images/{imageId}/analyze:
+    post:
+      tags: [learn]
+      operationId: analyzeLearnTaskImage
+      summary: 单张图片重新识别（#62，权限 learn:write）
+      parameters:
+        - { name: taskId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: imageId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: modelId, in: query, required: false, schema: { type: string } }
+        - { name: useModel, in: query, required: false, schema: { type: boolean, default: true } }
+        - { name: useRedInk, in: query, required: false, schema: { type: boolean, default: true } }
+      responses:
+        '200':
+          description: 已进入 ANALYZING
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LearnTaskView' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 任务正在识别中 }
+
+  /api/learn/tasks/{taskId}/images/{imageId}/diagnostics:
+    get:
+      tags: [learn]
+      operationId: getLearnTaskImageDiagnostics
+      summary: 单图识别诊断（#63，权限 learn:read；OCR 原始文本与各阶段计数）
+      parameters:
+        - { name: taskId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: imageId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: 诊断数据
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LearnImageDiagnosticsView' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   /api/learn/tasks/{taskId}/analyze:
     post:
       tags: [learn]
@@ -1001,6 +1042,7 @@ paths:
         - { name: taskId, in: path, required: true, schema: { type: string, format: uuid } }
         - { name: modelId, in: query, required: false, schema: { type: string } }
         - { name: useModel, in: query, required: false, schema: { type: boolean, default: true } }
+        - { name: useRedInk, in: query, required: false, schema: { type: boolean, default: true } }
       responses:
         '200':
           description: 已进入 ANALYZING（或幂等返回当前状态）
@@ -2015,7 +2057,7 @@ components:
 
     LearnTaskStatsView:
       type: object
-      required: [total, wrong, correct, autoWrong, manualWrong, falsePositive, markRate, falsePositiveRate, avgConfidence]
+      required: [total, wrong, correct, autoWrong, manualWrong, falsePositive, markRate, falsePositiveRate, avgConfidence, ocrMarkerCount, ocrBlockCount, ocrGroupCount, candidateCount, droppedCount, missedRate]
       properties:
         total: { type: integer }
         wrong: { type: integer }
@@ -2026,6 +2068,44 @@ components:
         markRate: { type: number }
         falsePositiveRate: { type: number }
         avgConfidence: { type: number }
+        ocrMarkerCount: { type: integer }
+        ocrBlockCount: { type: integer }
+        ocrGroupCount: { type: integer }
+        candidateCount: { type: integer }
+        droppedCount: { type: integer }
+        missedRate: { type: number }
+
+    LearnImageDiagnosticsView:
+      type: object
+      required: [imageId, ordinal, fileName, pipelineNote, markerCount, ocrBlockCount, droppedCount, ocrGroupCount, candidateCount, redClusterCount, ocrBlocks, redClusters, rawText]
+      properties:
+        imageId: { type: string, format: uuid }
+        ordinal: { type: integer }
+        fileName: { type: string }
+        pipelineNote: { type: string }
+        markerCount: { type: integer }
+        ocrBlockCount: { type: integer }
+        droppedCount: { type: integer }
+        ocrGroupCount: { type: integer }
+        candidateCount: { type: integer }
+        redClusterCount: { type: integer }
+        ocrBlocks:
+          type: array
+          items: { $ref: '#/components/schemas/LearnDiagnosticsBox' }
+        redClusters:
+          type: array
+          items: { $ref: '#/components/schemas/LearnDiagnosticsBox' }
+        rawText: { type: string }
+
+    LearnDiagnosticsBox:
+      type: object
+      required: [x, y, w, h, text]
+      properties:
+        x: { type: number }
+        y: { type: number }
+        w: { type: number }
+        h: { type: number }
+        text: { type: string }
 
     LearnTaskSummaryView:
       type: object

@@ -3,12 +3,15 @@ package com.triagedeck.learn.service;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.triagedeck.learn.api.LearnImageDiagnosticsView;
 import com.triagedeck.learn.api.LearnRetrievalCandidate;
 import com.triagedeck.learn.domain.AnnotationSource;
 import com.triagedeck.learn.domain.LearnTaskStatus;
@@ -89,15 +92,20 @@ public class LearnAnalysisService {
     }
 
     public void analyze(UUID taskId, String subject, String grade) {
-        analyze(taskId, subject, grade, "", false, null, null);
+        analyze(taskId, subject, grade, "", false, true, null, null);
     }
 
     public void analyze(UUID taskId, String subject, String grade, String modelId) {
-        analyze(taskId, subject, grade, modelId, false, null, null);
+        analyze(taskId, subject, grade, modelId, false, true, null, null);
     }
 
     public void analyze(UUID taskId, String subject, String grade, String modelId,
                         boolean useModel, UUID textbookId, String unitPrefix) {
+        analyze(taskId, subject, grade, modelId, useModel, true, textbookId, unitPrefix);
+    }
+
+    public void analyze(UUID taskId, String subject, String grade, String modelId,
+                        boolean useModel, boolean useRedInk, UUID textbookId, String unitPrefix) {
         try {
             List<LearnTaskRepository.ImageRow> images = taskRepository.findImages(taskId);
             if (images.isEmpty()) {
@@ -108,15 +116,19 @@ public class LearnAnalysisService {
                     && !modelGateway.visionModelName(modelId).isBlank();
             String modelNote = useModel && !modelUsable ? "vision model not configured" : "";
             int total = images.size();
-            List<PendingAnnotation> pending = new ArrayList<>();
+            Map<UUID, List<PendingAnnotation>> pendingByImage = new LinkedHashMap<>();
             boolean anySignal = false;
             for (int i = 0; i < total; i++) {
                 LearnTaskRepository.ImageRow image = images.get(i);
                 ImageResult result = analyzeImage(taskId, image, subject, grade, modelId,
-                        modelUsable, textbookId, unitPrefix);
+                        modelUsable, useRedInk, textbookId, unitPrefix);
                 anySignal |= result.signal();
-                for (Candidate item : result.items()) {
-                    pending.add(new PendingAnnotation(image.id(), item));
+                if (!result.items().isEmpty()) {
+                    List<PendingAnnotation> list = new ArrayList<>(result.items().size());
+                    for (Candidate item : result.items()) {
+                        list.add(new PendingAnnotation(image.id(), item));
+                    }
+                    pendingByImage.put(image.id(), list);
                 }
                 int progress = (int) Math.round((i + 1) * 95.0 / total);
                 taskRepository.updateState(taskId, LearnTaskStatus.ANALYZING.name(), progress, "",
@@ -127,7 +139,7 @@ public class LearnAnalysisService {
                         "ocr/red ink returned no result", Instant.now());
                 return;
             }
-            replaceModelAnnotations(taskId, pending, subject, grade, textbookId, unitPrefix);
+            replaceModelAnnotations(taskId, pendingByImage, null, subject, grade, textbookId, unitPrefix);
             taskRepository.updateState(taskId, LearnTaskStatus.ANALYZED.name(), 100, modelNote,
                     Instant.now());
         } catch (Exception e) {
@@ -137,14 +149,46 @@ public class LearnAnalysisService {
         }
     }
 
+    /** 单张图片重新识别（ADR-0054 #76）：只替换该图的模型标注，不影响同任务其他图片。 */
+    public void analyzeSingleImage(UUID taskId, UUID imageId, String subject, String grade,
+                                   String modelId, boolean useModel, boolean useRedInk,
+                                   UUID textbookId, String unitPrefix) {
+        try {
+            LearnTaskRepository.ImageRow image = taskRepository.findImage(taskId, imageId)
+                    .orElseThrow(() -> new IllegalStateException("image vanished"));
+            boolean modelUsable = useModel && modelGateway.isConfigured(modelId)
+                    && !modelGateway.visionModelName(modelId).isBlank();
+            String modelNote = useModel && !modelUsable ? "vision model not configured" : "";
+            ImageResult result = analyzeImage(taskId, image, subject, grade, modelId,
+                    modelUsable, useRedInk, textbookId, unitPrefix);
+            Map<UUID, List<PendingAnnotation>> pendingByImage = new LinkedHashMap<>();
+            if (!result.items().isEmpty()) {
+                List<PendingAnnotation> list = new ArrayList<>(result.items().size());
+                for (Candidate item : result.items()) {
+                    list.add(new PendingAnnotation(image.id(), item));
+                }
+                pendingByImage.put(image.id(), list);
+            }
+            replaceModelAnnotations(taskId, pendingByImage, image.id(), subject, grade, textbookId, unitPrefix);
+            taskRepository.updateState(taskId, LearnTaskStatus.ANALYZED.name(), 100,
+                    result.signal() ? modelNote : "ocr/red ink returned no result", Instant.now());
+        } catch (Exception e) {
+            log.warn("action=learn_analysis_single_failed taskId={} imageId={} reason={}",
+                    taskId, imageId, e.getClass().getSimpleName());
+            fail(taskId, "analysis failed: " + e.getClass().getSimpleName());
+        }
+    }
+
     private ImageResult analyzeImage(UUID taskId, LearnTaskRepository.ImageRow image,
                                      String subject, String grade, String modelId,
-                                     boolean modelUsable, UUID textbookId, String unitPrefix) {
+                                     boolean modelUsable, boolean useRedInk,
+                                     UUID textbookId, String unitPrefix) {
         Path path;
         try {
             path = uploadStore.resolve(image.storagePath());
         } catch (RuntimeException e) {
             log.warn("action=learn_analysis_missing_image taskId={} imageId={}", taskId, image.id());
+            saveDiagnostics(taskId, image.id(), Diagnostics.empty("missing image"));
             return ImageResult.EMPTY;
         }
         byte[] bytes;
@@ -152,20 +196,26 @@ public class LearnAnalysisService {
             bytes = java.nio.file.Files.readAllBytes(path);
         } catch (java.io.IOException e) {
             log.warn("action=learn_analysis_read_failed taskId={} imageId={}", taskId, image.id());
+            saveDiagnostics(taskId, image.id(), Diagnostics.empty("read failed"));
             return ImageResult.EMPTY;
         }
         byte[] prepared = imagePreprocessor.prepare(bytes, image.contentType());
-        List<RedInkDetector.Box> clusters = redInkDetector.detect(prepared, image.contentType())
-                .map(RedInkDetector.Result::clusters).orElse(List.of());
+        List<RedInkDetector.Box> clusters = useRedInk
+                ? redInkDetector.detect(prepared, image.contentType())
+                        .map(RedInkDetector.Result::clusters).orElse(List.of())
+                : List.of();
         DeepSeekOcrClient.Result ocr = ocrClient
                 .recognize(prepared, image.contentType(), image.fileName())
                 .orElse(DeepSeekOcrClient.Result.EMPTY);
         boolean signal = ocr.hasText() || !clusters.isEmpty();
         if (!ocr.hasText()) {
-            log.info("action=learn_ocr_empty taskId={} imageId={} redClusters={}",
-                    taskId, image.id(), clusters.size());
+            log.info("action=learn_ocr_empty taskId={} imageId={} redClusters={} useRedInk={}",
+                    taskId, image.id(), clusters.size(), useRedInk);
         }
-        List<Candidate> candidates = buildCandidates(ocr.blocks());
+        GroupBuild build = buildCandidates(ocr.blocks());
+        List<Candidate> candidates = build.candidates();
+        QuestionBlockGrouper.GroupStats groupStats = build.stats();
+        String note = "";
         if (candidates.isEmpty() && !clusters.isEmpty()) {
             // OCR 完全不可用时的极端降级：仅用红迹簇生成错题，明确打日志便于排查
             log.warn("action=learn_ocr_unavailable_red_fallback taskId={} imageId={} redClusters={}",
@@ -175,6 +225,7 @@ public class LearnAnalysisService {
                 candidates.add(new Candidate(c.x(), c.y(), c.w(), c.h(), "错题（红迹标记）",
                         AnnotationErrorTypes.OTHER, QuestionTypes.UNKNOWN, "WRONG", "", 0.55));
             }
+            note = "ocr-empty;red-fallback";
         }
         if (modelUsable) {
             if (candidates.isEmpty()) {
@@ -185,6 +236,7 @@ public class LearnAnalysisService {
                 if (reply.isPresent()) {
                     signal = true;
                     candidates = fullPageItems(reply.get());
+                    note = appendNote(note, "full-page-model");
                 }
             } else {
                 List<Candidate> adjudicated = new ArrayList<>(candidates.size());
@@ -196,20 +248,77 @@ public class LearnAnalysisService {
             }
         }
         // 先 OCR 建立全部题块（默认 CORRECT），最后红迹兜底只改判已有题块（ADR-0053 #76）
-        candidates = applyRedInkFallback(candidates, clusters);
+        if (useRedInk) {
+            candidates = applyRedInkFallback(candidates, clusters);
+        }
+        int droppedTotal = ocr.droppedCount() + groupStats.invalidDropped() + groupStats.truncated();
+        if (groupStats.truncated() > 0) {
+            note = appendNote(note, "truncated=" + groupStats.truncated());
+        }
+        if (groupStats.invalidDropped() > 0) {
+            note = appendNote(note, "invalid=" + groupStats.invalidDropped());
+        }
+        Diagnostics diagnostics = new Diagnostics(
+                truncate(ocr.rawText(), 20000), ocr.markerCount(), ocr.blocks().size(),
+                droppedTotal, build.groupCount(), candidates.size(), clusters.size(),
+                toBlocksJson(ocr.blocks()), toBlocksJson(clusters), note);
+        saveDiagnostics(taskId, image.id(), diagnostics);
+        log.info("action=learn_pipeline_counts taskId={} imageId={} rawLen={} markers={} blocks={} "
+                        + "parserDropped={} groups={} invalid={} headers={} truncated={} red={} "
+                        + "candidates={} useModel={} useRedInk={} note={}",
+                taskId, image.id(), ocr.rawText().length(), ocr.markerCount(), ocr.blocks().size(),
+                ocr.droppedCount(), build.groupCount(), groupStats.invalidDropped(),
+                groupStats.sectionHeaders(), groupStats.truncated(), clusters.size(),
+                candidates.size(), modelUsable, useRedInk, note);
         return new ImageResult(signal, candidates);
     }
 
-    /** OCR 题块统一先建为 CORRECT，题型来自分组启发式（ADR-0053）。 */
-    private static List<Candidate> buildCandidates(List<OcrMarkupParser.Block> blocks) {
-        List<QuestionBlockGrouper.Block> grouped = QuestionBlockGrouper.group(blocks);
+    /** OCR 题块统一先建为 CORRECT，题型来自分组启发式（ADR-0053）；不再静默截断到 40（ADR-0054）。 */
+    private static GroupBuild buildCandidates(List<OcrMarkupParser.Block> blocks) {
+        QuestionBlockGrouper.Grouped grouped = QuestionBlockGrouper.groupWithStats(blocks);
         List<Candidate> candidates = new ArrayList<>();
-        for (QuestionBlockGrouper.Block block : grouped) {
+        for (QuestionBlockGrouper.Block block : grouped.blocks()) {
             String stem = truncate(block.text(), 500);
             candidates.add(new Candidate(block.x(), block.y(), block.w(), block.h(), "题目", "",
                     block.questionType(), "CORRECT", stem, 1.0));
         }
-        return candidates.size() <= 40 ? candidates : candidates.subList(0, 40);
+        return new GroupBuild(candidates, grouped.stats(), grouped.blocks().size());
+    }
+
+    private void saveDiagnostics(UUID taskId, UUID imageId, Diagnostics diagnostics) {
+        try {
+            taskRepository.saveImageDiagnostics(imageId, diagnostics.rawText(),
+                    diagnostics.markerCount(), diagnostics.ocrBlockCount(),
+                    diagnostics.droppedCount(), diagnostics.groupCount(),
+                    diagnostics.candidateCount(), diagnostics.redClusterCount(),
+                    diagnostics.ocrBlocksJson(), diagnostics.redClustersJson(),
+                    diagnostics.note());
+        } catch (RuntimeException e) {
+            log.warn("action=learn_pipeline_diagnostics_failed taskId={} imageId={} reason={}",
+                    taskId, imageId, e.getClass().getSimpleName());
+        }
+    }
+
+    private String toBlocksJson(List<?> boxes) {
+        List<LearnImageDiagnosticsView.DiagnosticsBox> items = new ArrayList<>(boxes.size());
+        for (Object box : boxes) {
+            if (box instanceof OcrMarkupParser.Block block) {
+                items.add(new LearnImageDiagnosticsView.DiagnosticsBox(block.x(), block.y(), block.w(),
+                        block.h(), block.text()));
+            } else if (box instanceof RedInkDetector.Box cluster) {
+                items.add(new LearnImageDiagnosticsView.DiagnosticsBox(cluster.x(), cluster.y(),
+                        cluster.w(), cluster.h(), ""));
+            }
+        }
+        try {
+            return objectMapper.writeValueAsString(items);
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            return "[]";
+        }
+    }
+
+    private static String appendNote(String note, String extra) {
+        return note == null || note.isBlank() ? extra : note + ";" + extra;
     }
 
     /**
@@ -306,28 +415,50 @@ public class LearnAnalysisService {
         }
     }
 
-    private void replaceModelAnnotations(UUID taskId, List<PendingAnnotation> pending,
-                                         String subject, String grade,
+    /**
+     * 按图片替换模型标注：只清理有候选结果的图片的旧 MODEL 标注再插入新结果；
+     * 某张图没有候选（OCR 空/模型失败）时保留旧标注，避免「一次识别失败全部清空」（ADR-0054 #78）。
+     */
+    private void replaceModelAnnotations(UUID taskId, Map<UUID, List<PendingAnnotation>> pendingByImage,
+                                         UUID singleImageId, String subject, String grade,
                                          UUID textbookId, String unitPrefix) {
         Instant now = Instant.now();
         transactionTemplate.executeWithoutResult(status -> {
-            int removed = taskRepository.deleteModelAnnotations(taskId);
-            for (int i = 0; i < pending.size(); i++) {
-                PendingAnnotation annotation = pending.get(i);
-                Candidate item = annotation.item();
-                String query = item.stem().isBlank() ? item.label() : item.stem();
-                Optional<LearnRetrievalCandidate> candidate = "WRONG".equals(item.status())
-                        ? retrievalService.bestScoped(query, subject, grade, textbookId, unitPrefix)
-                        : Optional.empty();
-                taskRepository.insertAnnotation(UUID.randomUUID(), taskId, annotation.imageId(),
-                        item.x(), item.y(), item.w(), item.h(), truncate(item.label(), 200),
-                        item.errorType(), item.questionType(), item.status(), truncate(item.stem(), 500),
-                        candidate.map(LearnRetrievalCandidate::chapterId).orElse(null),
-                        candidate.map(LearnRetrievalCandidate::knowledgePointId).orElse(null),
-                        item.confidence(), AnnotationSource.MODEL.name(), now.plusMillis(i));
+            int removed = 0;
+            int added = 0;
+            if (pendingByImage == null || pendingByImage.isEmpty()) {
+                log.info("action=learn_model_annotations_kept taskId={} imageId={} reason=no-candidates",
+                        taskId, singleImageId);
+                return;
             }
-            log.info("action=learn_model_annotations_replaced taskId={} removed={} added={}",
-                    taskId, removed, pending.size());
+            for (Map.Entry<UUID, List<PendingAnnotation>> entry : pendingByImage.entrySet()) {
+                UUID imageId = entry.getKey();
+                List<PendingAnnotation> pending = entry.getValue();
+                if (pending == null || pending.isEmpty()) {
+                    continue;
+                }
+                if (singleImageId != null && !singleImageId.equals(imageId)) {
+                    continue;
+                }
+                removed += taskRepository.deleteModelAnnotations(taskId, imageId);
+                for (int i = 0; i < pending.size(); i++) {
+                    PendingAnnotation annotation = pending.get(i);
+                    Candidate item = annotation.item();
+                    String query = item.stem().isBlank() ? item.label() : item.stem();
+                    Optional<LearnRetrievalCandidate> candidate = "WRONG".equals(item.status())
+                            ? retrievalService.bestScoped(query, subject, grade, textbookId, unitPrefix)
+                            : Optional.empty();
+                    taskRepository.insertAnnotation(UUID.randomUUID(), taskId, annotation.imageId(),
+                            item.x(), item.y(), item.w(), item.h(), truncate(item.label(), 200),
+                            item.errorType(), item.questionType(), item.status(),
+                            truncate(item.stem(), 500),
+                            candidate.map(LearnRetrievalCandidate::chapterId).orElse(null),
+                            candidate.map(LearnRetrievalCandidate::knowledgePointId).orElse(null),
+                            item.confidence(), AnnotationSource.MODEL.name(), now.plusMillis(added++));
+                }
+            }
+            log.info("action=learn_model_annotations_replaced taskId={} imageId={} removed={} added={}",
+                    taskId, singleImageId, removed, added);
         });
     }
 
@@ -369,5 +500,17 @@ public class LearnAnalysisService {
     private record ImageResult(boolean signal, List<Candidate> items) {
 
         static final ImageResult EMPTY = new ImageResult(false, List.of());
+    }
+
+    private record GroupBuild(List<Candidate> candidates, QuestionBlockGrouper.GroupStats stats,
+                              int groupCount) {
+    }
+
+    private record Diagnostics(String rawText, int markerCount, int ocrBlockCount, int droppedCount,
+                               int groupCount, int candidateCount, int redClusterCount,
+                               String ocrBlocksJson, String redClustersJson, String note) {
+        static Diagnostics empty(String note) {
+            return new Diagnostics("", 0, 0, 0, 0, 0, 0, "[]", "[]", note);
+        }
     }
 }

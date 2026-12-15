@@ -1082,3 +1082,78 @@
 .learn-link:hover {
   text-decoration: underline;
 }
+
+/* ADR-0054：OCR 调试叠加与识别诊断面板 */
+.annotator-debug {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin: 8px 0;
+  font-size: 13px;
+  color: #374151;
+}
+
+.annotator-debug label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+}
+
+.annotator-surface .diag-box {
+  position: absolute;
+  box-sizing: border-box;
+  pointer-events: none;
+  font-size: 10px;
+  line-height: 1.2;
+  overflow: hidden;
+}
+
+.annotator-surface .diag-box.ocr {
+  border: 1px solid rgba(6, 182, 212, 0.85);
+  background: rgba(6, 182, 212, 0.08);
+  color: #0e7490;
+}
+
+.annotator-surface .diag-box.ocr span {
+  display: block;
+  padding: 1px 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.annotator-surface .diag-box.red {
+  border: 1px dashed rgba(249, 115, 22, 0.95);
+  background: rgba(249, 115, 22, 0.08);
+}
+
+.annotator-diagnostics {
+  margin: 10px 0;
+  padding: 10px 12px;
+  border: 1px solid #e5e7ef;
+  border-radius: 8px;
+  background: #fafbff;
+  font-size: 13px;
+}
+
+.diagnostics-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  color: #374151;
+}
+
+.diagnostics-raw {
+  max-height: 220px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-all;
+  font-size: 12px;
+  background: #fff;
+  border: 1px solid #e5e7ef;
+  border-radius: 6px;
+  padding: 8px;
+  margin: 8px 0 0;
+}
