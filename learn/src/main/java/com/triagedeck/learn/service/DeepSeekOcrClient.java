@@ -68,7 +68,7 @@ public class DeepSeekOcrClient {
         this.endpoint = endpointOf(baseUrl);
         this.apiKey = resolveKey(ocr.getApiKey(), aiBaseUrl, aiApiKey);
         this.purpose = ocr.getPurpose() == null || ocr.getPurpose().isBlank()
-                ? "text_recognition" : ocr.getPurpose().trim();
+                ? "rich_layout_recognition" : ocr.getPurpose().trim();
         this.timeout = ocr.getTimeout() == null ? Duration.ofSeconds(180) : ocr.getTimeout();
         this.httpClient = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(15)).build();
     }

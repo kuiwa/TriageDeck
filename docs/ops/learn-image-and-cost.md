@@ -89,7 +89,7 @@ GH_TOKEN=<你的 PAT> GITHUB_REPOSITORY_OWNER=kuiwa IMAGE_TAG=<sha> \
 | `LEARN_OCR_ENABLED` | `true` | OCR 总开关 |
 | `LEARN_OCR_BASE_URL` | `https://api.deepseek.com` | OCR 服务地址；脚本会补 `/v1/tools/ocr` |
 | `LEARN_OCR_API_KEY` | 空 | 留空且 `AI_BASE_URL` 为 `api.deepseek.com` 时自动复用 `AI_API_KEY` |
-| `LEARN_OCR_PURPOSE` | `text_recognition` | DeepSeek OCR 的 purpose |
+| `LEARN_OCR_PURPOSE` | `rich_layout_recognition` | DeepSeek OCR 的 purpose（返回带坐标标记的版面结构；ADR-0055） |
 | `LEARN_OCR_TIMEOUT` | `180s` | 单次 OCR 超时 |
 
 合并规则：页面检出红迹时丢弃无红迹覆盖的模型框、未覆盖红迹补候选（置信度 0.55，前端黄色「待确认」）；
