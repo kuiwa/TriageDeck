@@ -1256,3 +1256,144 @@
   padding: 6px 10px;
   font-size: 12px;
 }
+
+/* ADR-0061 #98 #101 #104 #105：历史作业过滤/废弃/错题集与阶段汇总 */
+.learn-task-filter {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 7px 10px;
+  margin-bottom: 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  font-size: 13px;
+}
+
+.learn-task-tags {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.learn-deprecated-tag {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #e5e7eb;
+  color: #6b7280;
+  font-size: 11px;
+}
+
+.learn-list li.deprecated {
+  opacity: 0.55;
+  filter: grayscale(1);
+}
+
+.wrong-book {
+  margin-top: 20px;
+  padding-top: 14px;
+  border-top: 1px dashed #e6e8f0;
+}
+
+.wrong-book-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.wrong-book-toolbar h3 {
+  margin: 0;
+}
+
+.wrong-book-header h2 {
+  margin: 0 0 4px;
+}
+
+.wrong-book-header p {
+  margin: 0 0 12px;
+  color: #6b7280;
+  font-size: 12px;
+}
+
+.wrong-book-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.wrong-book-list li {
+  border: 1px solid #e5e7ef;
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: #fff;
+  break-inside: avoid;
+}
+
+.wrong-book-question {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  color: #4b5563;
+  font-size: 12px;
+}
+
+.wrong-book-question strong {
+  color: #1f2937;
+  font-size: 13px;
+}
+
+.wrong-book-stem {
+  margin: 8px 0 0;
+  line-height: 1.6;
+  font-size: 14px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.wrong-book-space {
+  min-height: 110px;
+  margin-top: 8px;
+  border-bottom: 1px dashed #d1d5db;
+}
+
+.stage-report-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin-bottom: 12px;
+  padding: 8px 10px;
+  border: 1px solid #e5e7ef;
+  border-radius: 8px;
+  background: #fafbff;
+  font-size: 13px;
+  color: #374151;
+}
+
+@media print {
+  body * {
+    visibility: hidden;
+  }
+
+  .wrong-book,
+  .wrong-book * {
+    visibility: visible;
+  }
+
+  .wrong-book {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    border: none;
+  }
+
+  .wrong-book .no-print {
+    display: none;
+  }
+}

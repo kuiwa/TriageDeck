@@ -199,6 +199,15 @@ public class LearnTaskService {
         return detail(actor, taskId);
     }
 
+    /** 废弃/恢复任务（ADR-0061 #104）：只改标记，不删除图片与标注。 */
+    @Transactional
+    public LearnTaskView setDeprecated(CurrentActor actor, UUID taskId, boolean deprecated) {
+        LearnTaskRepository.TaskRow task = requireTask(actor, taskId);
+        taskRepository.setDeprecated(task.id(), actor.subject(), deprecated, Instant.now());
+        log.info("action=learn_task_deprecated taskId={} deprecated={}", taskId, deprecated);
+        return detail(actor, taskId);
+    }
+
     /** 按当前任务教材/单元重新关联未挂章节的错题（ADR-0058 #95）。 */
     @Transactional
     public LearnTaskView reassociate(CurrentActor actor, UUID taskId) {
@@ -334,7 +343,7 @@ public class LearnTaskService {
                 gradeInfo.map(LearnGradeView::edition).orElse(""),
                 task.title(), task.unitNo(),
                 task.unitLabel(), task.examDate(), task.status(), task.progress(), task.imageCount(),
-                task.analysisCount(), canAnalyze(task),
+                task.analysisCount(), canAnalyze(task), task.deprecated(),
                 task.errorMessage(),
                 task.createdAt(), task.updatedAt(),
                 taskRepository.findImages(taskId).stream()

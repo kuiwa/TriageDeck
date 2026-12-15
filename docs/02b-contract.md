@@ -1180,7 +1180,7 @@ V11 诊断列由识别流程每图必写，仅用于排查 OCR/解析/分组/红
 
 ### #37 `GET /api/learn/tasks?childId&page&size`
 
-权限 `learn:read`。只返回当前用户的任务，按 `created_at DESC, id DESC`。
+权限 `learn:read`。只返回当前用户的任务，按 `deprecated ASC, created_at DESC, id DESC`（废弃任务置底，ADR-0061 #104）。
 `items` 为 `LearnTaskSummaryView`（不含图片二进制），分页规则见 §0.2。错误：400、401、403。
 
 ### #38 `GET /api/learn/tasks/{taskId}`
@@ -1198,7 +1198,7 @@ V11 诊断列由识别流程每图必写，仅用于排查 OCR/解析/分组/红
                      "knowledgePointId": "uuid", "knowledgePointName": "积中小数点定位",
                      "confidence": 0.8, "source": "MODEL" } ],
   "hasSummary": false,
-  "analysisCount": 1, "canReanalyze": true,
+  "analysisCount": 1, "canReanalyze": true, "deprecated": false,
   "stats": { "tp": 1, "fn": 0, "fp": 0, "total": 1,
              "recall": 1.0, "precision": 1.0, "accuracy": 1.0 } }
 ```
@@ -1219,6 +1219,11 @@ AI 标注被删除时不物理删除，置 `status=DELETED`（灰色显示、计
 仅传 `title` 时只改名，其余字段为空保留任务原单元/日期/年级；同时传其他字段时按提交值更新（`unitNo` 为 null 即「未知」）。
 若 `gradeId/unitNo/unitLabel` 发生变化，后端自动对未挂章节的 WRONG 标注重新关联教材（ADR-0058 #95）。
 返回 Task 详情（含 `grade/subject/publisher/edition`）。错误：400、401、403、404。
+
+### #67 `POST /api/learn/tasks/{taskId}/deprecate?deprecated=true|false`
+
+权限 `learn:write`。废弃/恢复任务（ADR-0061 #104）：只改 `deprecated` 标记，不删除图片/标注/总结；返回最新 Task 详情。
+被废弃任务在列表置底灰显，不参与阶段汇总。错误：400、401、403、404。
 
 ### #65 `POST /api/learn/tasks/{taskId}/copy`
 
@@ -1317,9 +1322,10 @@ OCR 默认 `app.learn.ocr.purpose=rich_layout_recognition`（ADR-0055）：返�
 { "childId": "uuid", "from": "2026-12-01", "to": "2026-12-10", "taskIds": ["uuid"] }
 ```
 
-- `taskIds` 为空时取该孩子在该窗口内创建、状态为 `ANALYZED/SUMMARIZED` 的任务；显式传入时只接受属于该孩子且状态合法的任务。
+- `taskIds` 为空时取该孩子在该窗口内创建、状态为 `ANALYZED/SUMMARIZED` 且未废弃的任务；显式传入时只接受属于该孩子、状态合法且未废弃的任务。
+- `from/to` 可空：仅显式传 `taskIds` 时，缺失端按所选任务做题日期（`examDate`，缺失回退创建日期）推导（ADR-0061 #99）；`taskIds` 为空时两端必填。
 - 窗口 `from ≤ to` 且跨度 ≤366 天；没有可用任务返回 400。
-返回 `LearnStageReportView`（`content` 为 Markdown，`degraded` 语义同 `#47`）。错误：400、401、403、404。
+返回 `LearnStageReportView`（`content` 为 Markdown，`tasks` 为关联作业 `id/title/examDate`，`degraded` 语义同 `#47`；ADR-0061 #100）。错误：400、401、403、404。
 
 ### #50 `GET /api/learn/stage-reports?childId&page&size`
 

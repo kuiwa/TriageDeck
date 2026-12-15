@@ -22,6 +22,7 @@ public record LearnTaskView(
         int imageCount,
         int analysisCount,
         boolean canReanalyze,
+        boolean deprecated,
         String errorMessage,
         Instant createdAt,
         Instant updatedAt,

@@ -18,6 +18,7 @@ import com.triagedeck.learn.api.LearnGradeView;
 import com.triagedeck.learn.api.LearnRetrievalCandidate;
 import com.triagedeck.learn.api.LearnStageReportPage;
 import com.triagedeck.learn.api.LearnStageReportRequest;
+import com.triagedeck.learn.api.LearnStageReportTaskView;
 import com.triagedeck.learn.api.LearnStageReportView;
 import com.triagedeck.learn.domain.LearnTaskStatus;
 import com.triagedeck.learn.repo.LearnSummaryRepository;
@@ -104,14 +105,30 @@ public class LearnStageReportService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         }
         profileService.requireChild(actor, request.childId());
-        LocalDate from = parseDate(request.from());
-        LocalDate to = parseDate(request.to());
-        if (from.isAfter(to) || java.time.temporal.ChronoUnit.DAYS.between(from, to) > 366) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
-        }
-        List<LearnTaskRepository.TaskRow> tasks = selectTasks(actor, request, from, to);
-        if (tasks.isEmpty()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        boolean explicitTasks = request.taskIds() != null && !request.taskIds().isEmpty();
+        List<LearnTaskRepository.TaskRow> tasks;
+        LocalDate from;
+        LocalDate to;
+        if (explicitTasks) {
+            tasks = eligibleTasks(request.childId(),
+                    taskRepository.findTasks(new LinkedHashSet<>(request.taskIds()), actor.subject()));
+            if (tasks.isEmpty()) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+            }
+            LocalDate[] window = resolveWindow(request.from(), request.to(), tasks);
+            from = window[0];
+            to = window[1];
+        } else {
+            from = parseDate(request.from());
+            to = parseDate(request.to());
+            validateWindow(from, to);
+            Instant start = from.atStartOfDay(businessZone).toInstant();
+            Instant end = to.plusDays(1).atStartOfDay(businessZone).toInstant();
+            tasks = eligibleTasks(request.childId(),
+                    taskRepository.findTasksCreatedBetween(actor.subject(), request.childId(), start, end));
+            if (tasks.isEmpty()) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+            }
         }
         Grade grade = resolveGrade(actor, tasks.get(0));
         List<LearnAnnotationView> annotations = new ArrayList<>();
@@ -142,25 +159,54 @@ public class LearnStageReportService {
         summaryRepository.insertStageReport(id, actor.subject(), request.childId(), from, to,
                 tasks.size(), content, degraded, now);
         summaryRepository.linkTasks(id, tasks.stream().map(LearnTaskRepository.TaskRow::id).toList());
-        return new LearnStageReportView(id, request.childId(), from, to, tasks.size(), content, degraded, now);
+        List<LearnStageReportTaskView> taskViews = tasks.stream()
+                .map(t -> new LearnStageReportTaskView(t.id(), t.title(), t.examDate()))
+                .toList();
+        return new LearnStageReportView(id, request.childId(), from, to, tasks.size(), taskViews,
+                content, degraded, now);
     }
 
-    private List<LearnTaskRepository.TaskRow> selectTasks(CurrentActor actor,
-                                                          LearnStageReportRequest request,
-                                                          LocalDate from, LocalDate to) {
-        List<LearnTaskRepository.TaskRow> tasks;
-        if (request.taskIds() != null && !request.taskIds().isEmpty()) {
-            tasks = taskRepository.findTasks(new LinkedHashSet<>(request.taskIds()), actor.subject());
-        } else {
-            Instant start = from.atStartOfDay(businessZone).toInstant();
-            Instant end = to.plusDays(1).atStartOfDay(businessZone).toInstant();
-            tasks = taskRepository.findTasksCreatedBetween(actor.subject(), request.childId(), start, end);
-        }
+    /** 阶段汇总只接受该孩子名下、已分析且未废弃的任务（ADR-0061 #104）。 */
+    private static List<LearnTaskRepository.TaskRow> eligibleTasks(UUID childId,
+                                                                   List<LearnTaskRepository.TaskRow> tasks) {
         return tasks.stream()
-                .filter(t -> t.childId().equals(request.childId()))
+                .filter(t -> t.childId().equals(childId))
+                .filter(t -> !t.deprecated())
                 .filter(t -> LearnTaskStatus.ANALYZED.name().equals(t.status())
                         || LearnTaskStatus.SUMMARIZED.name().equals(t.status()))
                 .toList();
+    }
+
+    /** 未传时间窗口时按所选任务日期推导（ADR-0061 #99）：缺失端取任务最早/最晚做题日期。 */
+    LocalDate[] resolveWindow(String fromValue, String toValue,
+                              List<LearnTaskRepository.TaskRow> tasks) {
+        boolean fromBlank = fromValue == null || fromValue.isBlank();
+        boolean toBlank = toValue == null || toValue.isBlank();
+        LocalDate from = fromBlank ? null : parseDate(fromValue);
+        LocalDate to = toBlank ? null : parseDate(toValue);
+        if (fromBlank || toBlank) {
+            List<LocalDate> dates = tasks.stream()
+                    .map(t -> t.examDate() != null
+                            ? t.examDate()
+                            : t.createdAt().atZone(businessZone).toLocalDate())
+                    .sorted()
+                    .toList();
+            if (fromBlank) {
+                from = dates.get(0);
+            }
+            if (toBlank) {
+                to = dates.get(dates.size() - 1);
+            }
+        }
+        validateWindow(from, to);
+        return new LocalDate[] { from, to };
+    }
+
+    private static void validateWindow(LocalDate from, LocalDate to) {
+        if (from == null || to == null || from.isAfter(to)
+                || java.time.temporal.ChronoUnit.DAYS.between(from, to) > 366) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        }
     }
 
     private record Grade(String subject, String grade) {
@@ -329,8 +375,11 @@ public class LearnStageReportService {
     }
 
     private static LocalDate parseDate(String value) {
+        if (value == null || value.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        }
         try {
-            return LocalDate.parse(value);
+            return LocalDate.parse(value.strip());
         } catch (Exception e) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         }

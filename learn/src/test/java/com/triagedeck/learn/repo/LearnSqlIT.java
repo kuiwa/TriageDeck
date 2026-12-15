@@ -241,6 +241,46 @@ class LearnSqlIT {
         assertThat(taskRepository.findTask(taskId, owner).orElseThrow().analysisCount()).isZero();
     }
 
+    @Test
+    void should_mark_task_deprecated_and_order_it_last() {
+        String owner = "subject-deprecated";
+        UUID oldTask = UUID.randomUUID();
+        UUID newTask = UUID.randomUUID();
+        UUID deprecatedTask = UUID.randomUUID();
+        Instant base = Instant.parse("2026-12-01T00:00:00Z");
+        taskRepository.insertTask(oldTask, owner, childA, null, null, "", LocalDate.now(), "旧任务", base);
+        taskRepository.insertTask(newTask, owner, childA, null, null, "", LocalDate.now(), "新任务", base.plusSeconds(60));
+        taskRepository.insertTask(deprecatedTask, owner, childA, null, null, "", LocalDate.now(), "废弃任务", base.plusSeconds(120));
+
+        assertThat(taskRepository.setDeprecated(deprecatedTask, owner, true, Instant.now())).isTrue();
+        assertThat(taskRepository.findTask(deprecatedTask, owner).orElseThrow().deprecated()).isTrue();
+
+        var page = taskRepository.findPage(owner, childA, 20, 0);
+        assertThat(page).extracting(LearnTaskSummaryView::title)
+                .containsExactly("新任务", "旧任务", "废弃任务");
+
+        assertThat(taskRepository.setDeprecated(deprecatedTask, owner, false, Instant.now())).isTrue();
+        assertThat(taskRepository.findTask(deprecatedTask, owner).orElseThrow().deprecated()).isFalse();
+    }
+
+    @Test
+    void should_return_linked_tasks_for_stage_report() {
+        UUID taskId = UUID.randomUUID();
+        String owner = "subject-stage-tasks";
+        taskRepository.insertTask(taskId, owner, childA, null, null, "", LocalDate.of(2026, 12, 3),
+                "单元测验", Instant.now());
+        UUID reportId = UUID.randomUUID();
+        summaryRepository.insertStageReport(reportId, owner, childA, LocalDate.of(2026, 12, 1),
+                LocalDate.of(2026, 12, 7), 1, "## 汇总", false, Instant.now());
+        summaryRepository.linkTasks(reportId, List.of(taskId));
+
+        var report = summaryRepository.findStageReport(reportId, owner).orElseThrow();
+        assertThat(report.tasks()).hasSize(1);
+        assertThat(report.tasks().get(0).id()).isEqualTo(taskId);
+        assertThat(report.tasks().get(0).title()).isEqualTo("单元测验");
+        assertThat(report.tasks().get(0).examDate()).isEqualTo(LocalDate.of(2026, 12, 3));
+    }
+
     private static UUID insertChild(NamedParameterJdbcTemplate jdbc, String name) {
         UUID id = UUID.randomUUID();
         jdbc.update("insert into learn_child (id, owner_subject, name) values (:id, :owner, :name)",

@@ -255,6 +255,7 @@ export interface Task {
   imageCount: number;
   analysisCount: number;
   canReanalyze: boolean;
+  deprecated: boolean;
   errorMessage: string;
   createdAt: string;
   updatedAt: string;
@@ -342,12 +343,19 @@ export interface Summary {
   createdAt: string;
 }
 
+export interface StageReportTask {
+  id: string;
+  title: string;
+  examDate: string | null;
+}
+
 export interface StageReport {
   id: string;
   childId: string;
   from: string;
   to: string;
   taskCount: number;
+  tasks: StageReportTask[];
   content: string;
   degraded: boolean;
   createdAt: string;
@@ -484,6 +492,11 @@ export const learnApi = {
     learnFetch(`/api/learn/tasks/${taskId}/reassociate`, { method: "POST" }).then(r =>
       json<Task>(r, "TASK_FAILED"),
     ),
+  /** 废弃/恢复任务（ADR-0061 #104）。 */
+  deprecateTask: (taskId: string, deprecated = true) =>
+    learnFetch(`/api/learn/tasks/${taskId}/deprecate?deprecated=${deprecated}`, { method: "POST" }).then(r =>
+      json<Task>(r, "TASK_FAILED"),
+    ),
   deleteTask: (taskId: string) =>
     learnFetch(`/api/learn/tasks/${taskId}`, { method: "DELETE" }).then(r =>
       r.ok ? undefined : json<never>(r, "TASK_FAILED"),
@@ -592,7 +605,7 @@ export const learnApi = {
     );
   },
   createStageReport: (
-    body: { childId: string; from: string; to: string; taskIds: string[] },
+    body: { childId: string; from?: string; to?: string; taskIds: string[] },
     modelId?: string,
   ) => {
     const query = modelId ? `?modelId=${encodeURIComponent(modelId)}` : "";

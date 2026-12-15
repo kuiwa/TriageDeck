@@ -646,6 +646,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/learn/tasks/{taskId}/deprecate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 废弃/恢复任务（#67，权限 learn:write；只改标记不删数据） */
+        post: operations["deprecateLearnTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/learn/tasks/{taskId}/reassociate": {
         parameters: {
             query?: never;
@@ -1509,6 +1526,8 @@ export interface components {
             /** @description 整任务识别次数（ADR-0056） */
             analysisCount: number;
             canReanalyze: boolean;
+            /** @description 废弃标记（ADR-0061 #104） */
+            deprecated: boolean;
             errorMessage?: string;
             /** Format: date-time */
             createdAt: string;
@@ -1594,10 +1613,13 @@ export interface components {
         LearnStageReportRequest: {
             /** Format: uuid */
             childId: string;
+            /**
+             * Format: date
+             * @description taskIds 非空时可空，按所选任务日期推导（ADR-0061 #99）
+             */
+            from?: string | null;
             /** Format: date */
-            from: string;
-            /** Format: date */
-            to: string;
+            to?: string | null;
             taskIds?: string[];
         };
         LearnStageReportView: {
@@ -1610,10 +1632,18 @@ export interface components {
             /** Format: date */
             to: string;
             taskCount: number;
+            tasks: components["schemas"]["LearnStageReportTaskView"][];
             content: string;
             degraded: boolean;
             /** Format: date-time */
             createdAt: string;
+        };
+        LearnStageReportTaskView: {
+            /** Format: uuid */
+            id: string;
+            title: string;
+            /** Format: date */
+            examDate?: string | null;
         };
         LearnStageReportPage: {
             items: components["schemas"]["LearnStageReportView"][];
@@ -2949,6 +2979,34 @@ export interface operations {
         };
         responses: {
             /** @description 已创建（status=PENDING） */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearnTaskView"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    deprecateLearnTask: {
+        parameters: {
+            query?: {
+                deprecated?: boolean;
+            };
+            header?: never;
+            path: {
+                taskId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 最新任务详情 */
             200: {
                 headers: {
                     [name: string]: unknown;

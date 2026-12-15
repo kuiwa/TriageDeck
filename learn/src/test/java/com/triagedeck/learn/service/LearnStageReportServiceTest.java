@@ -43,9 +43,45 @@ class LearnStageReportServiceTest {
         assertThat(markdown).contains("暂未发现同一知识点反复出错");
     }
 
+    @Test
+    void should_derive_window_from_selected_task_dates_when_window_missing() {
+        LearnTaskRepository.TaskRow early = task(LocalDate.of(2026, 12, 1));
+        LearnTaskRepository.TaskRow late = task(LocalDate.of(2026, 12, 9));
+
+        LocalDate[] window = service.resolveWindow("", null, List.of(late, early));
+
+        assertThat(window[0]).isEqualTo(LocalDate.of(2026, 12, 1));
+        assertThat(window[1]).isEqualTo(LocalDate.of(2026, 12, 9));
+    }
+
+    @Test
+    void should_keep_explicit_window_side_when_other_missing() {
+        LearnTaskRepository.TaskRow early = task(LocalDate.of(2026, 12, 1));
+        LearnTaskRepository.TaskRow late = task(LocalDate.of(2026, 12, 9));
+
+        LocalDate[] window = service.resolveWindow("2026-12-05", "", List.of(early, late));
+
+        assertThat(window[0]).isEqualTo(LocalDate.of(2026, 12, 5));
+        assertThat(window[1]).isEqualTo(LocalDate.of(2026, 12, 9));
+    }
+
+    @Test
+    void should_reject_window_exceeding_one_year() {
+        LearnTaskRepository.TaskRow early = task(LocalDate.of(2025, 1, 1));
+        LearnTaskRepository.TaskRow late = task(LocalDate.of(2026, 12, 9));
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () -> service.resolveWindow(null, null, List.of(early, late)))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+    }
+
     private static LearnTaskRepository.TaskRow task() {
+        return task(LocalDate.now());
+    }
+
+    private static LearnTaskRepository.TaskRow task(LocalDate examDate) {
         return new LearnTaskRepository.TaskRow(UUID.randomUUID(), "user-1", UUID.randomUUID(),
-                UUID.randomUUID(), null, "", LocalDate.now(), "作业", "ANALYZED", 100, 1, 1, "", Instant.now(), Instant.now());
+                UUID.randomUUID(), null, "", examDate, "作业", "ANALYZED", 100, 1, 1, false, "", Instant.now(), Instant.now());
     }
 
     private static LearnAnnotationView annotation(String label, String errorType, String chapterPath) {
