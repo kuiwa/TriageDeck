@@ -334,8 +334,7 @@ public class LearnTaskService {
                 gradeInfo.map(LearnGradeView::edition).orElse(""),
                 task.title(), task.unitNo(),
                 task.unitLabel(), task.examDate(), task.status(), task.progress(), task.imageCount(),
-                task.analysisCount(), task.analysisCount() < 2
-                        && !LearnTaskStatus.ANALYZING.name().equals(task.status()),
+                task.analysisCount(), canAnalyze(task),
                 task.errorMessage(),
                 task.createdAt(), task.updatedAt(),
                 taskRepository.findImages(taskId).stream()
@@ -578,7 +577,8 @@ public class LearnTaskService {
         if (task.imageCount() == 0) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         }
-        if (task.analysisCount() >= 2) {
+        if (task.analysisCount() >= 2
+                && !LearnTaskStatus.FAILED.name().equals(task.status())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "re-analysis already used");
         }
         String effectiveModel = modelId == null ? "" : modelId.strip();
@@ -586,7 +586,6 @@ public class LearnTaskService {
         TaskScope scope = scopeFor(actor, task);
         Instant now = Instant.now();
         taskRepository.incrementAnalysisCount(taskId, now);
-        taskRepository.markAllImagesAnalyzed(taskId, now);
         taskRepository.updateState(taskId, LearnTaskStatus.ANALYZING.name(), 1, "", now);
         String subject = scope.subject();
         String gradeName = scope.grade();
@@ -615,7 +614,6 @@ public class LearnTaskService {
         validateModelForAnalysis(useModel, effectiveModel);
         TaskScope scope = scopeFor(actor, task);
         Instant now = Instant.now();
-        taskRepository.markImageAnalyzed(imageId, now);
         taskRepository.updateState(taskId, LearnTaskStatus.ANALYZING.name(), 1, "", now);
         String subject = scope.subject();
         String gradeName = scope.grade();
@@ -624,6 +622,13 @@ public class LearnTaskService {
         executor.submit(() -> analysisService.analyzeSingleImage(taskId, imageId, subject, gradeName,
                 effectiveModel, useModel, useRedInk, textbookId, unitPrefix));
         return detail(actor, taskId);
+    }
+
+    static boolean canAnalyze(LearnTaskRepository.TaskRow task) {
+        if (LearnTaskStatus.ANALYZING.name().equals(task.status())) {
+            return false;
+        }
+        return task.analysisCount() < 2 || LearnTaskStatus.FAILED.name().equals(task.status());
     }
 
     private void validateModelForAnalysis(boolean useModel, String effectiveModel) {
