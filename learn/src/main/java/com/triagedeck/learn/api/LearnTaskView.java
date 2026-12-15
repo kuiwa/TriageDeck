@@ -16,6 +16,8 @@ public record LearnTaskView(
         String status,
         int progress,
         int imageCount,
+        int analysisCount,
+        boolean canReanalyze,
         String errorMessage,
         Instant createdAt,
         Instant updatedAt,

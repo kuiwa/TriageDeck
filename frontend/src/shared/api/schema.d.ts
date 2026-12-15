@@ -646,6 +646,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/learn/tasks/{taskId}/copy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 复制任务（#65，权限 learn:write；不复制标注与总结） */
+        post: operations["copyLearnTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/learn/tasks/{taskId}/chapters": {
         parameters: {
             query?: never;
@@ -678,7 +695,8 @@ export interface paths {
         delete: operations["deleteLearnTask"];
         options?: never;
         head?: never;
-        patch?: never;
+        /** 修改任务名称（#64，权限 learn:write） */
+        patch: operations["renameLearnTask"];
         trace?: never;
     };
     "/api/learn/tasks/{taskId}/images": {
@@ -705,7 +723,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 读取图片二进制（#41，权限 learn:read；必须带 Bearer） */
+        /** 读取图片二进制（#41，权限 learn:read；必须带 Bearer；支持预览与 ETag 缓存） */
         get: operations["getLearnTaskImage"];
         put?: never;
         post?: never;
@@ -1359,6 +1377,8 @@ export interface components {
             contentType: "image/jpeg" | "image/png" | "image/webp";
             /** Format: int64 */
             byteSize: number;
+            /** @description 该页是否已识别（ADR-0056） */
+            analyzed: boolean;
         };
         LearnAnnotationView: {
             /** Format: uuid */
@@ -1389,6 +1409,11 @@ export interface components {
             confidence: number;
             /** @enum {string} */
             source: "MODEL" | "MANUAL";
+            /**
+             * @description 模型原始判定（ADR-0056）
+             * @enum {string|null}
+             */
+            autoStatus?: "WRONG" | "CORRECT" | null;
         };
         LearnAnnotationRequest: {
             /** Format: uuid */
@@ -1458,6 +1483,9 @@ export interface components {
             status: "PENDING" | "ANALYZING" | "ANALYZED" | "SUMMARIZED" | "FAILED";
             progress: number;
             imageCount: number;
+            /** @description 整任务识别次数（ADR-0056） */
+            analysisCount: number;
+            canReanalyze: boolean;
             errorMessage?: string;
             /** Format: date-time */
             createdAt: string;
@@ -1469,21 +1497,16 @@ export interface components {
             stats?: components["schemas"]["LearnTaskStatsView"];
         };
         LearnTaskStatsView: {
+            tp: number;
+            fn: number;
+            fp: number;
             total: number;
-            wrong: number;
-            correct: number;
-            autoWrong: number;
-            manualWrong: number;
-            falsePositive: number;
-            markRate: number;
-            falsePositiveRate: number;
-            avgConfidence: number;
-            ocrMarkerCount: number;
-            ocrBlockCount: number;
-            ocrGroupCount: number;
-            candidateCount: number;
-            droppedCount: number;
-            missedRate: number;
+            recall: number;
+            precision: number;
+            accuracy: number;
+        };
+        LearnTaskRenameRequest: {
+            title: string;
         };
         LearnImageDiagnosticsView: {
             /** Format: uuid */
@@ -2911,6 +2934,31 @@ export interface operations {
             404: components["responses"]["NotFound"];
         };
     };
+    copyLearnTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                taskId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 新任务（PENDING） */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearnTaskView"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
     listLearnTaskChapters: {
         parameters: {
             query?: never;
@@ -2984,6 +3032,36 @@ export interface operations {
             404: components["responses"]["NotFound"];
         };
     };
+    renameLearnTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                taskId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LearnTaskRenameRequest"];
+            };
+        };
+        responses: {
+            /** @description 改名后的任务详情 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearnTaskView"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
     uploadLearnTaskImage: {
         parameters: {
             query?: never;
@@ -3019,7 +3097,9 @@ export interface operations {
     };
     getLearnTaskImage: {
         parameters: {
-            query?: never;
+            query?: {
+                variant?: "original" | "preview";
+            };
             header?: never;
             path: {
                 taskId: string;
@@ -3029,7 +3109,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 图片二进制 */
+            /** @description 图片二进制（带 ETag、Cache-Control private） */
             200: {
                 headers: {
                     [name: string]: unknown;

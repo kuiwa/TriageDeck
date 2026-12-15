@@ -57,6 +57,85 @@ public class LearnRetrievalService {
                 .findFirst();
     }
 
+    /** 指定教材（可选单元前缀）召回，供任务总结/自动关联复用（ADR-0056 #82/#84）。 */
+    public List<LearnRetrievalCandidate> recallScoped(String query, UUID textbookId, String unitPrefix) {
+        if (query == null || query.isBlank() || textbookId == null) {
+            return List.of();
+        }
+        return repository.recallScoped(query, textbookId, unitPrefix == null ? "" : unitPrefix,
+                properties.getRecallLimit());
+    }
+
+    /**
+     * 自动关联章节/知识点（ADR-0056 #82）：用短查询（首行/label）而不是整段 OCR 文本，
+     * 依次尝试「任务教材+单元」→「任务教材」→「同学科/年级」，低于阈值不硬挂。
+     */
+    public Optional<LearnRetrievalCandidate> locate(String label, String stem, String subject, String grade,
+                                                    UUID textbookId, String unitPrefix) {
+        List<String> queries = locateQueries(label, stem);
+        if (queries.isEmpty()) {
+            return Optional.empty();
+        }
+        for (String query : queries) {
+            Optional<LearnRetrievalCandidate> hit = pick(query, subject, grade, textbookId, unitPrefix);
+            if (hit.isPresent()) {
+                return hit;
+            }
+            if (textbookId != null && unitPrefix != null && !unitPrefix.isBlank()) {
+                hit = pick(query, subject, grade, textbookId, "");
+                if (hit.isPresent()) {
+                    return hit;
+                }
+            }
+            hit = best(query, subject, grade);
+            if (hit.isPresent()) {
+                return hit;
+            }
+        }
+        return Optional.empty();
+    }
+
+    private Optional<LearnRetrievalCandidate> pick(String query, String subject, String grade,
+                                                   UUID textbookId, String unitPrefix) {
+        List<LearnRetrievalCandidate> candidates = textbookId != null
+                ? recallScoped(query, textbookId, unitPrefix)
+                : recall(query, subject, grade);
+        return candidates.stream()
+                .filter(candidate -> candidate.score() >= properties.getRecallMinScore())
+                .findFirst();
+    }
+
+    private static List<String> locateQueries(String label, String stem) {
+        List<String> queries = new java.util.ArrayList<>();
+        String cleanLabel = label == null ? "" : label.strip();
+        if (!cleanLabel.isEmpty() && !isGenericLabel(cleanLabel) && cleanLabel.length() <= 120) {
+            queries.add(cleanLabel);
+        }
+        if (stem != null && !stem.isBlank()) {
+            for (String line : stem.split("\\R")) {
+                String trimmed = line.strip();
+                if (trimmed.length() >= 4) {
+                    queries.add(trimmed.length() <= 80 ? trimmed : trimmed.substring(0, 80));
+                    break;
+                }
+            }
+            String flat = stem.replaceAll("\\s+", " ").strip();
+            if (flat.length() > 80) {
+                String shortStem = flat.substring(0, Math.min(120, flat.length()));
+                if (queries.stream().noneMatch(shortStem::equals)) {
+                    queries.add(shortStem);
+                }
+            } else if (!flat.isEmpty() && queries.stream().noneMatch(flat::equals)) {
+                queries.add(flat);
+            }
+        }
+        return queries.stream().distinct().toList();
+    }
+
+    private static boolean isGenericLabel(String label) {
+        return "题目".equals(label) || label.startsWith("错题") || label.startsWith("疑似错题");
+    }
+
     /** 把候选整理成提示词里的编号清单；模型只允许引用这些编号。 */
     public String renderCandidates(List<LearnRetrievalCandidate> candidates) {
         StringBuilder sb = new StringBuilder();

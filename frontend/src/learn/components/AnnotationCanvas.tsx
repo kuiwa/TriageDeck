@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { learnApi, type Annotation, type Chapter, type ImageDiagnostics, type Task } from "../api";
+import { imageObjectUrl, learnApi, type Annotation, type Chapter, type Task } from "../api";
 
 /**
  * 在原图上查看/标注错题（ADR-0051 / ADR-0052）。
@@ -13,7 +13,7 @@ const ERROR_TYPES = ["计算错误", "概念错误", "审题错误", "书写错�
 const QUESTION_TYPES = ["选择", "填空", "计算", "解答", "阅读", "写作", "听力", "实验", "其他", "未分类"];
 
 type Mode = "view" | "edit";
-type Filter = "all" | "wrong" | "correct" | "hidden";
+type Filter = "wrong" | "hidden";
 type Corner = "nw" | "ne" | "sw" | "se";
 
 interface Draft {
@@ -24,7 +24,7 @@ interface Draft {
 }
 
 const MIN_BOX = 0.01;
-const LOW_CONFIDENCE = 0.75;
+const LOW_CONFIDENCE = 0.85;
 const MIN_ZOOM = 1;
 const MAX_ZOOM = 3;
 const ZOOM_STEP = 0.25;
@@ -50,12 +50,7 @@ export function AnnotationCanvas(props: {
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const [mode, setMode] = useState<Mode>("view");
   const [zoom, setZoom] = useState(1);
-  const [filter, setFilter] = useState<Filter>("all");
-  const [showOcrBoxes, setShowOcrBoxes] = useState(false);
-  const [showRedClusters, setShowRedClusters] = useState(false);
-  const [showDiagnostics, setShowDiagnostics] = useState(false);
-  const [diagnostics, setDiagnostics] = useState<ImageDiagnostics | null>(null);
-  const [diagnosticsError, setDiagnosticsError] = useState("");
+  const [filter, setFilter] = useState<Filter>("wrong");
   const [singleBusy, setSingleBusy] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -103,21 +98,20 @@ export function AnnotationCanvas(props: {
       setImageUrl(null);
       return;
     }
-    let revoked: string | null = null;
     let active = true;
-    void learnApi
-      .imageBlob(task.id, image.id)
-      .then(blob => {
-        if (!active) return;
-        revoked = URL.createObjectURL(blob);
-        setImageUrl(revoked);
+    void imageObjectUrl(task.id, image.id)
+      .then(url => {
+        if (active) setImageUrl(url);
       })
       .catch(e => props.onError(e instanceof Error ? e.message : String(e)));
+    const next = task.images[imageIndex + 1];
+    if (next) {
+      void imageObjectUrl(task.id, next.id).catch(() => undefined);
+    }
     return () => {
       active = false;
-      if (revoked) URL.revokeObjectURL(revoked);
     };
-  }, [task.id, image?.id]);
+  }, [task.id, image?.id, task.images, imageIndex]);
 
   // 只列出当前任务绑定教材的章节（ADR-0052 #68b）
   useEffect(() => {
@@ -134,30 +128,6 @@ export function AnnotationCanvas(props: {
       active = false;
     };
   }, [task.id]);
-
-  // 诊断数据（ADR-0054 #80）：随图片与任务更新时间刷新
-  useEffect(() => {
-    if (!image) {
-      setDiagnostics(null);
-      return;
-    }
-    let active = true;
-    setDiagnosticsError("");
-    void learnApi
-      .imageDiagnostics(task.id, image.id)
-      .then(result => {
-        if (active) setDiagnostics(result);
-      })
-      .catch(() => {
-        if (active) {
-          setDiagnostics(null);
-          setDiagnosticsError("诊断数据不可用（重新识别后生成）");
-        }
-      });
-    return () => {
-      active = false;
-    };
-  }, [task.id, image?.id, task.updatedAt, task.annotations.length]);
 
   const ratio = (clientX: number, clientY: number) => {
     const rect = surfaceRef.current?.getBoundingClientRect();
@@ -393,13 +363,10 @@ export function AnnotationCanvas(props: {
     return <p className="empty">还没有图片，先上传已批改的试卷或作业照片。</p>;
   }
 
-  const activeImageAnnotations = task.annotations.filter(annotation => annotation.imageId === image?.id);
-  const visibleAnnotations = activeImageAnnotations.filter(annotation => {
-    if (filter === "hidden") return false;
-    if (filter === "all") return true;
-    if (filter === "wrong") return annotation.status !== "CORRECT";
-    return annotation.status === "CORRECT";
-  });
+  const activeImageAnnotations = task.annotations.filter(
+    annotation => annotation.imageId === image?.id && annotation.status === "WRONG",
+  );
+  const visibleAnnotations = filter === "hidden" ? [] : activeImageAnnotations;
   const zoomIn = () => setZoom(prev => Math.min(MAX_ZOOM, Number((prev + ZOOM_STEP).toFixed(2))));
   const zoomOut = () => setZoom(prev => Math.max(MIN_ZOOM, Number((prev - ZOOM_STEP).toFixed(2))));
 
@@ -439,7 +406,7 @@ export function AnnotationCanvas(props: {
               dragStart.current = null;
             }}
           >
-            第 {item.ordinal} 张
+            {item.ordinal}
             {(() => {
               const count = task.annotations.filter(
                 annotation => annotation.imageId === item.id && annotation.status === "WRONG",
@@ -466,11 +433,11 @@ export function AnnotationCanvas(props: {
         <div className="annotator-mode">
           <button
             className="learn-secondary"
-            disabled={singleBusy || task.status === "ANALYZING"}
+            disabled={singleBusy || task.status === "ANALYZING" || !image || image.analyzed}
             onClick={() => void analyzeCurrentImage()}
-            title="只重新识别当前这一张图片，不影响其他图片"
+            title={image?.analyzed ? "该页已识别过" : "只识别当前这一页，不影响其他图片"}
           >
-            {singleBusy ? "识别本张中…" : "识别本张"}
+            {singleBusy ? "识别本页中…" : "识别本页"}
           </button>
           {mode === "view" ? (
             <>
@@ -493,9 +460,7 @@ export function AnnotationCanvas(props: {
       <div className="annotator-filters">
         {(
           [
-            ["all", "全部"],
-            ["wrong", "只看错误"],
-            ["correct", "只看正确"],
+            ["wrong", "只看错题"],
             ["hidden", "隐藏标记"],
           ] as [Filter, string][]
         ).map(([value, text]) => (
@@ -510,38 +475,9 @@ export function AnnotationCanvas(props: {
       </div>
 
       <div className="annotator-legend">
-        <span className="legend-item legend-model">AI 标注</span>
-        <span className="legend-item legend-low">待确认</span>
+        <span className="legend-item legend-model">AI 高置信</span>
+        <span className="legend-item legend-low">AI 低置信</span>
         <span className="legend-item legend-manual">手工</span>
-        <span className="legend-item legend-correct">正确题</span>
-      </div>
-
-      <div className="annotator-debug">
-        <label>
-          <input
-            type="checkbox"
-            checked={showOcrBoxes}
-            onChange={e => setShowOcrBoxes(e.target.checked)}
-          />
-          <span>显示 OCR 框</span>
-        </label>
-        <label>
-          <input
-            type="checkbox"
-            checked={showRedClusters}
-            onChange={e => setShowRedClusters(e.target.checked)}
-          />
-          <span>显示红迹</span>
-        </label>
-        <label>
-          <input
-            type="checkbox"
-            checked={showDiagnostics}
-            onChange={e => setShowDiagnostics(e.target.checked)}
-          />
-          <span>显示识别诊断</span>
-        </label>
-        {diagnosticsError && <span className="learn-hint">{diagnosticsError}</span>}
       </div>
 
       <div className="annotator-viewport">
@@ -560,15 +496,11 @@ export function AnnotationCanvas(props: {
             const selectedBox = annotation.id === selectedId;
             const lowConfidence = annotation.source === "MODEL" && annotation.confidence < LOW_CONFIDENCE;
             const sourceClass = annotation.source === "MODEL" ? "model" : "manual";
-            const statusClass = annotation.status === "CORRECT" ? " correct"
-              : annotation.status === "UNSURE" ? " unsure" : "";
-            const badge = annotation.status === "CORRECT"
-              ? "正确"
-              : annotation.source === "MODEL" ? (lowConfidence ? "AI·待确认" : "AI") : "手工";
+            const badge = annotation.source === "MODEL" ? (lowConfidence ? "AI·待确认" : "AI") : "手工";
             return (
               <div
                 key={annotation.id}
-                className={`box ${sourceClass}${statusClass}${selectedBox ? " selected" : ""}${lowConfidence ? " low" : ""}`}
+                className={`box ${sourceClass}${selectedBox ? " selected" : ""}${lowConfidence ? " low" : ""}`}
                 style={{
                   left: `${box.x * 100}%`,
                   top: `${box.y * 100}%`,
@@ -604,56 +536,8 @@ export function AnnotationCanvas(props: {
               }}
             />
           )}
-          {showOcrBoxes &&
-            diagnostics?.ocrBlocks.map((box, index) => (
-              <div
-                key={`ocr-${index}`}
-                className="diag-box ocr"
-                style={{
-                  left: `${box.x * 100}%`,
-                  top: `${box.y * 100}%`,
-                  width: `${box.w * 100}%`,
-                  height: `${box.h * 100}%`,
-                }}
-              >
-                <span>{box.text}</span>
-              </div>
-            ))}
-          {showRedClusters &&
-            diagnostics?.redClusters.map((box, index) => (
-              <div
-                key={`red-${index}`}
-                className="diag-box red"
-                style={{
-                  left: `${box.x * 100}%`,
-                  top: `${box.y * 100}%`,
-                  width: `${box.w * 100}%`,
-                  height: `${box.h * 100}%`,
-                }}
-              />
-            ))}
         </div>
       </div>
-
-      {showDiagnostics && diagnostics && (
-        <div className="annotator-diagnostics">
-          <div className="diagnostics-grid">
-            <span>OCR 标记 {diagnostics.markerCount}</span>
-            <span>OCR 块 {diagnostics.ocrBlockCount}</span>
-            <span>解析/分组丢弃 {diagnostics.droppedCount}</span>
-            <span>题块 {diagnostics.ocrGroupCount}</span>
-            <span>候选 {diagnostics.candidateCount}</span>
-            <span>红迹簇 {diagnostics.redClusterCount}</span>
-          </div>
-          {diagnostics.pipelineNote && (
-            <p className="learn-hint">诊断备注：{diagnostics.pipelineNote}</p>
-          )}
-          <details>
-            <summary>OCR 原始文本（前 2000 字）</summary>
-            <pre className="diagnostics-raw">{diagnostics.rawText.slice(0, 2000) || "（空）"}</pre>
-          </details>
-        </div>
-      )}
 
       {mode === "edit" && (draft || selected) && (
         <div className="annotator-form">
@@ -715,9 +599,11 @@ export function AnnotationCanvas(props: {
               <button className="learn-primary" onClick={() => void saveSelected()}>
                 保存修改
               </button>
-              <button className="learn-secondary" onClick={() => void toggleWrong()}>
-                {selected.status === "WRONG" ? "标记为正确" : "标记为错题"}
-              </button>
+              {selected.status !== "WRONG" && (
+                <button className="learn-secondary" onClick={() => void toggleWrong()}>
+                  标记为错题
+                </button>
+              )}
               {pending && pending.id === selected.id && (
                 <button className="learn-secondary" onClick={undoPending}>
                   撤销框调整

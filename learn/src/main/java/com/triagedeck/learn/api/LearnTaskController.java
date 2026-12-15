@@ -13,9 +13,11 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
@@ -78,6 +80,23 @@ public class LearnTaskController {
         service.deleteTask(actor, taskId);
     }
 
+    /** 修改任务名称（ADR-0056 #83）。 */
+    @PatchMapping("/api/learn/tasks/{taskId}")
+    @RequirePermission(obj = "learn", act = "write")
+    public LearnTaskView rename(@AuthenticationPrincipal CurrentActor actor,
+                                @PathVariable UUID taskId,
+                                @Valid @RequestBody LearnTaskRenameRequest request) {
+        return service.rename(actor, taskId, request.title());
+    }
+
+    /** 复制任务（ADR-0056 #87）：只复制创建信息和图片。 */
+    @PostMapping("/api/learn/tasks/{taskId}/copy")
+    @RequirePermission(obj = "learn", act = "write")
+    public LearnTaskView copy(@AuthenticationPrincipal CurrentActor actor,
+                              @PathVariable UUID taskId) {
+        return service.copy(actor, taskId);
+    }
+
     @PostMapping(value = "/api/learn/tasks/{taskId}/images", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @RequirePermission(obj = "learn", act = "write")
     public LearnImageView upload(@AuthenticationPrincipal CurrentActor actor,
@@ -87,15 +106,25 @@ public class LearnTaskController {
     }
 
     /** 图片必须带 Bearer 才能读：不暴露可猜的静态 URL。 */
+    /** 读取图片：variant=preview 返回缩放预览；带 ETag 支持 304 缓存（ADR-0056 #88）。 */
     @GetMapping("/api/learn/tasks/{taskId}/images/{imageId}")
     @RequirePermission(obj = "learn", act = "read")
     public ResponseEntity<byte[]> image(@AuthenticationPrincipal CurrentActor actor,
                                         @PathVariable UUID taskId,
-                                        @PathVariable UUID imageId) {
-        LearnTaskService.ImageContent content = service.openImage(actor, taskId, imageId);
+                                        @PathVariable UUID imageId,
+                                        @RequestParam(required = false, defaultValue = "original") String variant,
+                                        @RequestHeader(value = "If-None-Match", required = false) String ifNoneMatch) {
+        LearnTaskService.ImageContent content = service.openImage(actor, taskId, imageId, variant);
+        if (content.etag() != null && content.etag().equals(ifNoneMatch)) {
+            return ResponseEntity.status(304)
+                    .header("ETag", content.etag())
+                    .cacheControl(CacheControl.maxAge(java.time.Duration.ofDays(1)).cachePrivate())
+                    .build();
+        }
         return ResponseEntity.ok()
                 .contentType(MediaType.parseMediaType(content.contentType()))
-                .cacheControl(CacheControl.noStore())
+                .cacheControl(CacheControl.maxAge(java.time.Duration.ofDays(1)).cachePrivate())
+                .header("ETag", content.etag() == null ? "" : content.etag())
                 .header(HttpHeaders.CONTENT_DISPOSITION,
                         "inline; filename=\"" + content.fileName().replace("\"", "") + "\"")
                 .body(content.bytes());

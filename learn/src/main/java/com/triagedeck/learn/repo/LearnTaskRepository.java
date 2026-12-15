@@ -35,6 +35,7 @@ public class LearnTaskRepository {
             String status,
             int progress,
             int imageCount,
+            int analysisCount,
             String errorMessage,
             Instant createdAt,
             Instant updatedAt) {
@@ -48,7 +49,8 @@ public class LearnTaskRepository {
             String fileName,
             String contentType,
             long byteSize,
-            String storagePath) {
+            String storagePath,
+            Instant analyzedAt) {
     }
 
     /** 单图诊断快照（V11，ADR-0054）。 */
@@ -151,6 +153,37 @@ public class LearnTaskRepository {
                         .addValue("now", Timestamp.from(now)));
     }
 
+    public boolean updateTitle(UUID id, String ownerSubject, String title, Instant now) {
+        return jdbc.update(
+                "update learn_upload_task set title = :title, updated_at = :now "
+                        + "where id = :id and owner_subject = :owner",
+                new MapSqlParameterSource()
+                        .addValue("id", id)
+                        .addValue("owner", ownerSubject)
+                        .addValue("title", title)
+                        .addValue("now", Timestamp.from(now))) > 0;
+    }
+
+    public void incrementAnalysisCount(UUID id, Instant now) {
+        jdbc.update(
+                "update learn_upload_task set analysis_count = analysis_count + 1, updated_at = :now "
+                        + "where id = :id",
+                new MapSqlParameterSource().addValue("id", id).addValue("now", Timestamp.from(now)));
+    }
+
+    public void markAllImagesAnalyzed(UUID taskId, Instant now) {
+        jdbc.update(
+                "update learn_task_image set analyzed_at = :now "
+                        + "where task_id = :taskId and analyzed_at is null",
+                new MapSqlParameterSource().addValue("taskId", taskId).addValue("now", Timestamp.from(now)));
+    }
+
+    public void markImageAnalyzed(UUID imageId, Instant now) {
+        jdbc.update(
+                "update learn_task_image set analyzed_at = :now where id = :imageId and analyzed_at is null",
+                new MapSqlParameterSource().addValue("imageId", imageId).addValue("now", Timestamp.from(now)));
+    }
+
     public void incrementImageCount(UUID id, int delta, Instant now) {
         jdbc.update(
                 "update learn_upload_task set image_count = greatest(0, image_count + :delta), "
@@ -232,7 +265,7 @@ public class LearnTaskRepository {
 
     public List<ImageRow> findImages(UUID taskId) {
         return jdbc.query(
-                "select id, task_id, ordinal, file_name, content_type, byte_size, storage_path "
+                "select id, task_id, ordinal, file_name, content_type, byte_size, storage_path, analyzed_at "
                         + "from learn_task_image where task_id = :taskId order by ordinal",
                 new MapSqlParameterSource("taskId", taskId),
                 (rs, rowNum) -> imageRow(rs));
@@ -240,7 +273,7 @@ public class LearnTaskRepository {
 
     public Optional<ImageRow> findImage(UUID taskId, UUID imageId) {
         return jdbc.query(
-                "select id, task_id, ordinal, file_name, content_type, byte_size, storage_path "
+                "select id, task_id, ordinal, file_name, content_type, byte_size, storage_path, analyzed_at "
                         + "from learn_task_image where task_id = :taskId and id = :imageId",
                 new MapSqlParameterSource().addValue("taskId", taskId).addValue("imageId", imageId),
                 (rs, rowNum) -> imageRow(rs)).stream().findFirst();
@@ -341,14 +374,14 @@ public class LearnTaskRepository {
                                  double w, double h, String label, String errorType,
                                  String questionType, String status, String stem,
                                  UUID chapterId, UUID knowledgePointId, double confidence,
-                                 String source, Instant now) {
+                                 String source, String autoStatus, Instant now) {
         jdbc.update(
                 "insert into learn_annotation "
                         + "(id, task_id, image_id, x, y, w, h, label, error_type, question_type, status, "
-                        + " stem, chapter_id, knowledge_point_id, confidence, source, created_at, updated_at) "
+                        + " stem, chapter_id, knowledge_point_id, confidence, source, auto_status, created_at, updated_at) "
                         + "values (:id, :taskId, :imageId, :x, :y, :w, :h, :label, :errorType, "
                         + " :questionType, :status, :stem, :chapterId, :knowledgePointId, :confidence, "
-                        + " :source, :now, :now)",
+                        + " :source, :autoStatus, :now, :now)",
                 new MapSqlParameterSource()
                         .addValue("id", id)
                         .addValue("taskId", taskId)
@@ -366,6 +399,7 @@ public class LearnTaskRepository {
                         .addValue("knowledgePointId", knowledgePointId)
                         .addValue("confidence", BigDecimal.valueOf(confidence))
                         .addValue("source", source)
+                        .addValue("autoStatus", autoStatus)
                         .addValue("now", Timestamp.from(now)));
     }
 
@@ -406,7 +440,7 @@ public class LearnTaskRepository {
         return jdbc.query(
                 "select a.id, a.image_id, a.x, a.y, a.w, a.h, a.label, a.error_type, "
                         + "  a.question_type, a.status, a.stem, a.chapter_id, c.path as chapter_path, "
-                        + "  a.knowledge_point_id, k.name as kp_name, a.confidence, a.source "
+                        + "  a.knowledge_point_id, k.name as kp_name, a.confidence, a.source, a.auto_status "
                         + "from learn_annotation a "
                         + "left join learn_textbook_chapter c on c.id = a.chapter_id "
                         + "left join learn_knowledge_point k on k.id = a.knowledge_point_id "
@@ -428,6 +462,7 @@ public class LearnTaskRepository {
                 rs.getString("status"),
                 rs.getInt("progress"),
                 rs.getInt("image_count"),
+                rs.getInt("analysis_count"),
                 rs.getString("error_message"),
                 rs.getTimestamp("created_at").toInstant(),
                 rs.getTimestamp("updated_at").toInstant());
@@ -441,7 +476,8 @@ public class LearnTaskRepository {
                 rs.getString("file_name"),
                 rs.getString("content_type"),
                 rs.getLong("byte_size"),
-                rs.getString("storage_path"));
+                rs.getString("storage_path"),
+                rs.getTimestamp("analyzed_at") == null ? null : rs.getTimestamp("analyzed_at").toInstant());
     }
 
     private static LearnAnnotationView annotationView(ResultSet rs) throws SQLException {
@@ -462,7 +498,8 @@ public class LearnTaskRepository {
                 rs.getObject("knowledge_point_id", UUID.class),
                 rs.getString("kp_name"),
                 rs.getBigDecimal("confidence").doubleValue(),
-                rs.getString("source"));
+                rs.getString("source"),
+                rs.getString("auto_status"));
     }
 
     static String truncate(String value, int max) {

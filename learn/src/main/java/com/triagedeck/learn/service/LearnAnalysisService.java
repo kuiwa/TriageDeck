@@ -444,9 +444,9 @@ public class LearnAnalysisService {
                 for (int i = 0; i < pending.size(); i++) {
                     PendingAnnotation annotation = pending.get(i);
                     Candidate item = annotation.item();
-                    String query = item.stem().isBlank() ? item.label() : item.stem();
                     Optional<LearnRetrievalCandidate> candidate = "WRONG".equals(item.status())
-                            ? retrievalService.bestScoped(query, subject, grade, textbookId, unitPrefix)
+                            ? retrievalService.locate(item.label(), item.stem(), subject, grade,
+                                    textbookId, unitPrefix)
                             : Optional.empty();
                     taskRepository.insertAnnotation(UUID.randomUUID(), taskId, annotation.imageId(),
                             item.x(), item.y(), item.w(), item.h(), truncate(item.label(), 200),
@@ -454,7 +454,8 @@ public class LearnAnalysisService {
                             truncate(item.stem(), 500),
                             candidate.map(LearnRetrievalCandidate::chapterId).orElse(null),
                             candidate.map(LearnRetrievalCandidate::knowledgePointId).orElse(null),
-                            item.confidence(), AnnotationSource.MODEL.name(), now.plusMillis(added++));
+                            item.confidence(), AnnotationSource.MODEL.name(), item.status(),
+                            now.plusMillis(added++));
                 }
             }
             log.info("action=learn_model_annotations_replaced taskId={} imageId={} removed={} added={}",

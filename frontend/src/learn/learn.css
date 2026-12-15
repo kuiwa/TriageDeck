@@ -562,22 +562,17 @@
 }
 
 .legend-model::before {
-  border-color: #3b5bdb;
+  border-color: #2563eb;
   border-style: dashed;
 }
 
 .legend-low::before {
-  border-color: #eab308;
+  border-color: #f97316;
   border-style: dashed;
 }
 
 .legend-manual::before {
-  border-color: #16a34a;
-}
-
-.legend-correct::before {
-  border-color: #94a3b8;
-  border-style: dotted;
+  border-color: #dc2626;
 }
 
 .annotator-surface {
@@ -611,8 +606,8 @@
 
 .annotator-surface .box {
   position: absolute;
-  border: 2px dashed #3b5bdb;
-  background: rgba(59, 91, 219, 0.12);
+  border: 2px dashed #2563eb;
+  background: rgba(37, 99, 235, 0.12);
   border-radius: 4px;
   cursor: pointer;
   touch-action: none;
@@ -620,24 +615,13 @@
 
 .annotator-surface .box.manual {
   border-style: solid;
-  border-color: #16a34a;
-  background: rgba(22, 163, 74, 0.12);
+  border-color: #dc2626;
+  background: rgba(220, 38, 38, 0.12);
 }
 
 .annotator-surface .box.low {
-  border-color: #eab308;
-  background: rgba(234, 179, 8, 0.14);
-}
-
-.annotator-surface .box.correct {
-  border-color: #94a3b8;
-  border-style: dotted;
-  background: rgba(148, 163, 184, 0.10);
-}
-
-.annotator-surface .box.unsure {
-  border-color: #eab308;
-  border-style: dotted;
+  border-color: #f97316;
+  background: rgba(249, 115, 22, 0.14);
 }
 
 .annotator-surface .box .box-badge {
@@ -655,11 +639,11 @@
 }
 
 .annotator-surface .box.manual .box-badge {
-  background: #16a34a;
+  background: #dc2626;
 }
 
 .annotator-surface .box.low .box-badge {
-  background: #b45309;
+  background: #c2410c;
 }
 
 .annotator-surface .box span {
@@ -679,9 +663,7 @@
 
 .annotator-surface .box.selected {
   border-style: solid;
-  border-color: #22c55e;
-  background: rgba(34, 197, 94, 0.15);
-  box-shadow: 0 0 0 2px rgba(34, 197, 94, 0.25);
+  box-shadow: 0 0 0 2px rgba(34, 197, 94, 0.4);
 }
 
 .annotator-surface .box .box-handle {
@@ -1156,4 +1138,22 @@
   border-radius: 6px;
   padding: 8px;
   margin: 8px 0 0;
+}
+
+
+/* ADR-0056 #83：任务改名 */
+.learn-rename {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 240px;
+}
+
+.learn-rename input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 6px 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  font-size: 16px;
 }

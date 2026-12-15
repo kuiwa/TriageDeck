@@ -13,55 +13,40 @@ import org.junit.jupiter.api.Test;
 class LearnTaskStatsTest {
 
     @Test
-    void should_compute_mark_rate_and_false_positive_rate() {
+    void should_compute_tp_fn_fp_and_rates() {
         List<LearnAnnotationView> annotations = List.of(
-                annotation("WRONG", "MODEL", 0.9),
-                annotation("WRONG", "MANUAL", 1.0),
-                annotation("CORRECT", "MODEL", 0.8),
-                annotation("CORRECT", "MANUAL", 1.0));
+                annotation("WRONG", "WRONG"),
+                annotation("WRONG", "CORRECT"),
+                annotation("WRONG", null),
+                annotation("CORRECT", "WRONG"));
 
         LearnTaskStatsView stats = LearnTaskService.statsOf(annotations);
 
-        assertThat(stats.total()).isEqualTo(4);
-        assertThat(stats.wrong()).isEqualTo(2);
-        assertThat(stats.correct()).isEqualTo(2);
-        assertThat(stats.autoWrong()).isEqualTo(1);
-        assertThat(stats.manualWrong()).isEqualTo(1);
-        assertThat(stats.falsePositive()).isEqualTo(1);
-        assertThat(stats.markRate()).isEqualTo(0.5);
-        assertThat(stats.falsePositiveRate()).isEqualTo(0.5);
-        assertThat(stats.avgConfidence()).isEqualTo(0.85);
+        assertThat(stats.tp()).isEqualTo(1);
+        assertThat(stats.fn()).isEqualTo(2);
+        assertThat(stats.fp()).isEqualTo(1);
+        assertThat(stats.total()).isEqualTo(3);
+        assertThat(stats.recall()).isEqualTo(0.333);
+        assertThat(stats.precision()).isEqualTo(0.5);
+        assertThat(stats.accuracy()).isEqualTo(0.333);
     }
 
     @Test
-    void should_include_diagnostics_and_missed_rate() {
-        var diagnostics = new com.triagedeck.learn.repo.LearnTaskRepository.DiagnosticsSummary(
-                10, 9, 2, 7, 7, 3);
-
-        LearnTaskStatsView stats = LearnTaskService.statsOf(
-                List.of(annotation("WRONG", "MODEL", 0.9)), diagnostics);
-
-        assertThat(stats.ocrMarkerCount()).isEqualTo(10);
-        assertThat(stats.ocrBlockCount()).isEqualTo(9);
-        assertThat(stats.ocrGroupCount()).isEqualTo(7);
-        assertThat(stats.candidateCount()).isEqualTo(7);
-        assertThat(stats.droppedCount()).isEqualTo(2);
-        assertThat(stats.missedRate()).isEqualTo(0.222);
-    }
-
-    @Test
-    void should_return_zero_rates_when_no_wrong() {
+    void should_return_zero_rates_when_empty() {
         LearnTaskStatsView stats = LearnTaskService.statsOf(List.of());
 
-        assertThat(stats.wrong()).isZero();
-        assertThat(stats.markRate()).isZero();
-        assertThat(stats.falsePositiveRate()).isZero();
-        assertThat(stats.avgConfidence()).isZero();
+        assertThat(stats.tp()).isZero();
+        assertThat(stats.fn()).isZero();
+        assertThat(stats.fp()).isZero();
+        assertThat(stats.total()).isZero();
+        assertThat(stats.recall()).isZero();
+        assertThat(stats.precision()).isZero();
+        assertThat(stats.accuracy()).isZero();
     }
 
-    private static LearnAnnotationView annotation(String status, String source, double confidence) {
+    private static LearnAnnotationView annotation(String status, String autoStatus) {
         return new LearnAnnotationView(UUID.randomUUID(), UUID.randomUUID(),
                 0.1, 0.1, 0.2, 0.2, "题", "计算错误", "计算", status, "",
-                null, null, null, null, confidence, source);
+                null, null, null, null, 0.9, "MODEL", autoStatus);
     }
 }

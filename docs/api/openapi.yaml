@@ -887,6 +887,23 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /api/learn/tasks/{taskId}/copy:
+    post:
+      tags: [learn]
+      operationId: copyLearnTask
+      summary: 复制任务（#65，权限 learn:write；不复制标注与总结）
+      parameters:
+        - { name: taskId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: 新任务（PENDING）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LearnTaskView' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   /api/learn/tasks/{taskId}/chapters:
     get:
       tags: [learn]
@@ -919,6 +936,27 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/LearnTaskView' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [learn]
+      operationId: renameLearnTask
+      summary: 修改任务名称（#64，权限 learn:write）
+      parameters:
+        - { name: taskId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LearnTaskRenameRequest' }
+      responses:
+        '200':
+          description: 改名后的任务详情
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LearnTaskView' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -965,13 +1003,14 @@ paths:
     get:
       tags: [learn]
       operationId: getLearnTaskImage
-      summary: 读取图片二进制（#41，权限 learn:read；必须带 Bearer）
+      summary: 读取图片二进制（#41，权限 learn:read；必须带 Bearer；支持预览与 ETag 缓存）
       parameters:
         - { name: taskId, in: path, required: true, schema: { type: string, format: uuid } }
         - { name: imageId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: variant, in: query, required: false, schema: { type: string, enum: [original, preview], default: original } }
       responses:
         '200':
-          description: 图片二进制
+          description: 图片二进制（带 ETag、Cache-Control private）
           content:
             image/jpeg: { schema: { type: string, format: binary } }
             image/png: { schema: { type: string, format: binary } }
@@ -1946,13 +1985,14 @@ components:
 
     LearnImageView:
       type: object
-      required: [id, ordinal, fileName, contentType, byteSize]
+      required: [id, ordinal, fileName, contentType, byteSize, analyzed]
       properties:
         id: { type: string, format: uuid }
         ordinal: { type: integer }
         fileName: { type: string }
         contentType: { type: string, enum: [image/jpeg, image/png, image/webp] }
         byteSize: { type: integer, format: int64 }
+        analyzed: { type: boolean, description: 该页是否已识别（ADR-0056） }
 
     LearnAnnotationView:
       type: object
@@ -1975,6 +2015,7 @@ components:
         knowledgePointName: { type: string, nullable: true }
         confidence: { type: number, minimum: 0, maximum: 1 }
         source: { type: string, enum: [MODEL, MANUAL] }
+        autoStatus: { type: string, enum: [WRONG, CORRECT], nullable: true, description: 模型原始判定（ADR-0056） }
 
     LearnAnnotationRequest:
       type: object
@@ -2031,7 +2072,7 @@ components:
 
     LearnTaskView:
       type: object
-      required: [id, childId, title, status, progress, imageCount, createdAt, updatedAt, images, annotations, hasSummary]
+      required: [id, childId, title, status, progress, imageCount, analysisCount, canReanalyze, createdAt, updatedAt, images, annotations, hasSummary]
       properties:
         id: { type: string, format: uuid }
         childId: { type: string, format: uuid }
@@ -2043,6 +2084,8 @@ components:
         status: { type: string, enum: [PENDING, ANALYZING, ANALYZED, SUMMARIZED, FAILED] }
         progress: { type: integer, minimum: 0, maximum: 100 }
         imageCount: { type: integer, minimum: 0 }
+        analysisCount: { type: integer, minimum: 0, description: 整任务识别次数（ADR-0056） }
+        canReanalyze: { type: boolean }
         errorMessage: { type: string }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
@@ -2057,23 +2100,21 @@ components:
 
     LearnTaskStatsView:
       type: object
-      required: [total, wrong, correct, autoWrong, manualWrong, falsePositive, markRate, falsePositiveRate, avgConfidence, ocrMarkerCount, ocrBlockCount, ocrGroupCount, candidateCount, droppedCount, missedRate]
+      required: [tp, fn, fp, total, recall, precision, accuracy]
       properties:
+        tp: { type: integer }
+        fn: { type: integer }
+        fp: { type: integer }
         total: { type: integer }
-        wrong: { type: integer }
-        correct: { type: integer }
-        autoWrong: { type: integer }
-        manualWrong: { type: integer }
-        falsePositive: { type: integer }
-        markRate: { type: number }
-        falsePositiveRate: { type: number }
-        avgConfidence: { type: number }
-        ocrMarkerCount: { type: integer }
-        ocrBlockCount: { type: integer }
-        ocrGroupCount: { type: integer }
-        candidateCount: { type: integer }
-        droppedCount: { type: integer }
-        missedRate: { type: number }
+        recall: { type: number }
+        precision: { type: number }
+        accuracy: { type: number }
+
+    LearnTaskRenameRequest:
+      type: object
+      required: [title]
+      properties:
+        title: { type: string, minLength: 1, maxLength: 200 }
 
     LearnImageDiagnosticsView:
       type: object

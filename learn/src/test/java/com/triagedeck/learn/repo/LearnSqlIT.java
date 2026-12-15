@@ -108,9 +108,9 @@ class LearnSqlIT {
         taskRepository.insertImage(imageId, taskId, 1, "page.jpg", "image/jpeg", 100,
                 "annotation/page.jpg", Instant.now());
         taskRepository.insertAnnotation(UUID.randomUUID(), taskId, imageId, 0.1, 0.1, 0.2, 0.2,
-                "旧模型", "计算错误", "计算", "WRONG", "", null, null, 0.8, "MODEL", Instant.now());
+                "旧模型", "计算错误", "计算", "WRONG", "", null, null, 0.8, "MODEL", "WRONG", Instant.now());
         taskRepository.insertAnnotation(UUID.randomUUID(), taskId, imageId, 0.1, 0.5, 0.2, 0.2,
-                "手工", "概念错误", "未分类", "WRONG", "", null, null, 1.0, "MANUAL", Instant.now());
+                "手工", "概念错误", "未分类", "WRONG", "", null, null, 1.0, "MANUAL", null, Instant.now());
 
         assertThat(taskRepository.deleteModelAnnotations(taskId)).isEqualTo(1);
         assertThat(taskRepository.findAnnotations(taskId))
@@ -127,11 +127,11 @@ class LearnSqlIT {
         taskRepository.insertImage(imageA, taskId, 1, "a.jpg", "image/jpeg", 100, "single/a.jpg", Instant.now());
         taskRepository.insertImage(imageB, taskId, 2, "b.jpg", "image/jpeg", 100, "single/b.jpg", Instant.now());
         taskRepository.insertAnnotation(UUID.randomUUID(), taskId, imageA, 0.1, 0.1, 0.2, 0.2,
-                "A模型", "计算错误", "计算", "CORRECT", "", null, null, 0.8, "MODEL", Instant.now());
+                "A模型", "计算错误", "计算", "CORRECT", "", null, null, 0.8, "MODEL", "WRONG", Instant.now());
         taskRepository.insertAnnotation(UUID.randomUUID(), taskId, imageB, 0.1, 0.1, 0.2, 0.2,
-                "B模型", "计算错误", "计算", "CORRECT", "", null, null, 0.8, "MODEL", Instant.now());
+                "B模型", "计算错误", "计算", "CORRECT", "", null, null, 0.8, "MODEL", "WRONG", Instant.now());
         taskRepository.insertAnnotation(UUID.randomUUID(), taskId, imageA, 0.1, 0.5, 0.2, 0.2,
-                "A手工", "概念错误", "未分类", "WRONG", "", null, null, 1.0, "MANUAL", Instant.now());
+                "A手工", "概念错误", "未分类", "WRONG", "", null, null, 1.0, "MANUAL", null, Instant.now());
 
         assertThat(taskRepository.deleteModelAnnotations(taskId, imageA)).isEqualTo(1);
         assertThat(taskRepository.findAnnotations(taskId))
