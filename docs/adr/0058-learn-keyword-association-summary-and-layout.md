@@ -21,7 +21,8 @@
 - `LearnTextbookRepository` 新增 `recallByKeywords`（限定教材+单元 / 跨教材 subject+grade 两个重载）：
   对章节路径/标题/知识点名/切片正文做 `ILIKE '%关键词%'` 命中加权（路径/知识点 1.5–2.0，正文按关键词长度 1.0–1.25），
   加 `similarity` 兜底，全部参数化。
-- `LearnRetrievalService.extractKeywords` 从 label/stem 提取中英文关键词（去题号与常见题干停用词，中文 2–4 字片段、英文≥3 单词，最多 12 个）。
+- `LearnRetrievalService.extractKeywords` 从 label/stem 提取中英文关键词（去题号与常见题干停用词，中文先保留整段（≤12 字）再生成 2–4 字片段、英文≥3 单词，label 最多 10 个、stem 最多 24 个、合计最多 24 个）。
+  - 补充（2026-12-15）：初版按长到短生成且被上限截断，`古诗文名句默写` 丢失了 `古诗` 等短词导致召回不足；改为整段优先 + 短片段优先，并补单测断言。
 - `locate` 顺序：任务教材+单元关键词 → 任务教材关键词 → 学科/年级关键词 → 任务教材+单元相似度 → 任务教材相似度 → 学科/年级相似度；关键词命中分数 ≥1.0 即采用。
 - 新增 `POST /api/learn/tasks/{taskId}/reassociate`：重新关联未挂章节的 WRONG 标注；修改任务 `gradeId/unitNo/unitLabel` 后自动执行一次；
   前端「重新关联教材」按钮。
@@ -61,5 +62,5 @@
 
 ## 提交记录
 
-- commit-id：待回填
+- commit-id：4c057a0cc75bd00a6a85f5edac73abfe4641d1fc（PR #100，合并提交）
 - 提交信息：`T94-96(learn): 错题关键词关联、总结编号与详情页布局`

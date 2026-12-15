@@ -48,5 +48,5 @@
 
 ## 提交记录
 
-- commit-id：待回填
+- commit-id：e04c59aa5b7e0f73a6bbdb45485e62149b1065ab（PR #99，合并提交）
 - 提交信息：`T92-93(learn): AI 标注删除转 DELETED 与任务学科信息编辑`

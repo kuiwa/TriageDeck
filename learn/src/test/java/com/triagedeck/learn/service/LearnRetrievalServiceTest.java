@@ -53,6 +53,8 @@ class LearnRetrievalServiceTest {
 
         assertThat(keywords).contains("病句", "语病");
         assertThat(keywords).doesNotContain("的一项是", "没有语病");
+        assertThat(LearnRetrievalService.extractKeywords("古诗文名句默写", ""))
+                .contains("古诗", "古诗文名句默写");
     }
 
     @Test

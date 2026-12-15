@@ -128,9 +128,9 @@ public class LearnRetrievalService {
      */
     static List<String> extractKeywords(String label, String stem) {
         java.util.LinkedHashSet<String> ordered = new java.util.LinkedHashSet<>();
-        addKeywords(ordered, label, 6);
-        addKeywords(ordered, stem, 16);
-        return ordered.stream().limit(16).toList();
+        addKeywords(ordered, label, 10);
+        addKeywords(ordered, stem, 24);
+        return ordered.stream().limit(24).toList();
     }
 
     private static void addKeywords(java.util.Set<String> out, String text, int max) {
@@ -157,10 +157,12 @@ public class LearnRetrievalService {
                 }
             }
             if (seg.matches(".*[\\u4e00-\\u9fa5].*")) {
-                if (seg.length() <= 12 && seg.length() >= 2 && !ZH_STOP.contains(seg) && out.add(seg)) {
+                if (seg.length() <= 12 && seg.length() >= 2 && !ZH_STOP.contains(seg)
+                        && out.add(seg)) {
                     added++;
                 }
-                for (int n = 4; n >= 2 && added < max; n--) {
+                // 先短后长：2/3 字片段更容易命中章节/知识点名（如「古诗文名句默写」→「古诗」）
+                for (int n = 2; n <= 4 && added < max; n++) {
                     for (int i = 0; i + n <= seg.length() && added < max; i++) {
                         String gram = seg.substring(i, i + n);
                         if (gram.matches("[\\u4e00-\\u9fa5]{" + n + "}")
