@@ -2,6 +2,7 @@ package com.triagedeck.learn.repo;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.UUID;
 
 import com.triagedeck.learn.api.LearnAnnotationView;
@@ -35,6 +36,7 @@ class LearnSqlIT {
     private static LearnTaskRepository taskRepository;
     private static LearnSummaryRepository summaryRepository;
     private static LearnTextbookJobRepository jobRepository;
+    private static NamedParameterJdbcTemplate jdbc;
 
     private static UUID childA;
     private static UUID childB;
@@ -50,7 +52,7 @@ class LearnSqlIT {
         // 迁移脚本以 test 资源根挂载（learn/build.gradle.kts），因此位置是 classpath 根
         Flyway.configure().dataSource(dataSource).locations("classpath:").load().migrate();
 
-        NamedParameterJdbcTemplate jdbc = new NamedParameterJdbcTemplate(dataSource);
+        jdbc = new NamedParameterJdbcTemplate(dataSource);
         taskRepository = new LearnTaskRepository(jdbc);
         summaryRepository = new LearnSummaryRepository(jdbc);
         jobRepository = new LearnTextbookJobRepository(jdbc);
@@ -188,6 +190,40 @@ class LearnSqlIT {
         assertThat(jobRepository.delete(jobId, "subject-other")).isFalse();
         assertThat(jobRepository.delete(jobId, OWNER)).isTrue();
         assertThat(jobRepository.find(jobId)).isEmpty();
+    }
+
+
+    @Test
+    void should_recall_by_keywords_without_sql_error() {
+        UUID textbookId = UUID.randomUUID();
+        UUID chapterId = UUID.randomUUID();
+        UUID kpId = UUID.randomUUID();
+        jdbc.update("insert into learn_textbook (id, subject, grade, publisher, edition, title, source) "
+                        + "values (:id, '语文', '七年级', '测试社', 'v1', '语文测试教材', 'BUILTIN')",
+                new MapSqlParameterSource().addValue("id", textbookId));
+        jdbc.update("insert into learn_textbook_chapter (id, textbook_id, ordinal, title, path) "
+                        + "values (:id, :textbookId, 1, '病句辨析', '第三单元 / 病句辨析')",
+                new MapSqlParameterSource().addValue("id", chapterId).addValue("textbookId", textbookId));
+        jdbc.update("insert into learn_knowledge_point (id, chapter_id, code, name, description) "
+                        + "values (:id, :chapterId, 'KP1', '病句辨析', '')",
+                new MapSqlParameterSource().addValue("id", kpId).addValue("chapterId", chapterId));
+        jdbc.update("insert into learn_textbook_chunk (id, textbook_id, chapter_id, knowledge_point_id, "
+                        + "ordinal, content, char_count) values (:id, :textbookId, :chapterId, :kpId, 1, "
+                        + "'病句辨析正文', 6)",
+                new MapSqlParameterSource()
+                        .addValue("id", UUID.randomUUID())
+                        .addValue("textbookId", textbookId)
+                        .addValue("chapterId", chapterId)
+                        .addValue("kpId", kpId));
+        LearnTextbookRepository textbookRepository = new LearnTextbookRepository(jdbc);
+
+        var scoped = textbookRepository.recallByKeywords(textbookId, "", "病句", List.of("病句", "语病"), 5);
+        var global = textbookRepository.recallByKeywords("语文", "七年级", "病句", List.of("病句", "语病"), 5);
+
+        assertThat(scoped).isNotEmpty();
+        assertThat(scoped.get(0).chapterId()).isEqualTo(chapterId);
+        assertThat(scoped.get(0).score()).isGreaterThanOrEqualTo(1.0);
+        assertThat(global).extracting(candidate -> candidate.chapterId()).contains(chapterId);
     }
 
     private static UUID insertChild(NamedParameterJdbcTemplate jdbc, String name) {

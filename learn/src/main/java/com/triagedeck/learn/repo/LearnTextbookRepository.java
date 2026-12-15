@@ -408,7 +408,7 @@ public class LearnTextbookRepository {
         }
         String prefix = unitPrefix == null ? "" : unitPrefix.strip();
         StringBuilder score = new StringBuilder("0");
-        StringBuilder where = new StringBuilder("0");
+        StringBuilder where = new StringBuilder();
         MapSqlParameterSource params = new MapSqlParameterSource();
         params.addValue("textbookId", textbookId);
         params.addValue("unitPrefix", prefix);
@@ -455,7 +455,7 @@ public class LearnTextbookRepository {
             return List.of();
         }
         StringBuilder score = new StringBuilder("0");
-        StringBuilder where = new StringBuilder("0");
+        StringBuilder where = new StringBuilder();
         MapSqlParameterSource params = new MapSqlParameterSource();
         params.addValue("subject", subject == null ? "" : subject);
         params.addValue("grade", grade == null ? "" : grade);
