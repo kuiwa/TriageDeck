@@ -19,6 +19,8 @@ import com.triagedeck.learn.repo.LearnTaskRepository;
 import com.triagedeck.platform.model.ModelGateway;
 import com.triagedeck.security.auth.CurrentActor;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -32,6 +34,8 @@ import org.springframework.web.server.ResponseStatusException;
  */
 @Service
 public class LearnSummaryService {
+
+    private static final Logger log = LoggerFactory.getLogger(LearnSummaryService.class);
 
     private static final String SYSTEM = """
             你是中小学老师，负责根据错题标注与教材候选给出总结。
@@ -86,16 +90,29 @@ public class LearnSummaryService {
                 && !LearnTaskStatus.SUMMARIZED.name().equals(task.status())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         }
+        if (summaryRepository.existsSummary(taskId)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "summary already generated");
+        }
         String effectiveModel = modelId == null ? "" : modelId.strip();
         if (!effectiveModel.isEmpty() && !modelGateway.isConfigured(effectiveModel)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         }
         Grade grade = resolveGrade(actor, task);
-        List<LearnAnnotationView> annotations = taskRepository.findAnnotations(taskId);
+        LearnTaskService.TaskScope scope = taskService.scopeFor(actor, task);
+        List<LearnAnnotationView> annotations = taskRepository.findAnnotations(taskId).stream()
+                .filter(annotation -> "WRONG".equals(annotation.status()))
+                .toList();
         String query = buildQuery(annotations);
-        List<LearnRetrievalCandidate> candidates = query.isBlank()
-                ? List.of()
-                : retrievalService.recall(query, grade.subject(), grade.grade());
+        List<LearnRetrievalCandidate> candidates;
+        if (query.isBlank()) {
+            candidates = List.of();
+        } else if (scope.textbookId() != null) {
+            candidates = retrievalService.recallScoped(query, scope.textbookId(), scope.unitPrefix());
+        } else {
+            candidates = retrievalService.recall(query, grade.subject(), grade.grade());
+        }
+        log.info("action=learn_summary_generated taskId={} gradeId={} subject={} grade={} textbookId={} candidates={}",
+                taskId, task.gradeId(), grade.subject(), grade.grade(), scope.textbookId(), candidates.size());
 
         String content;
         boolean degraded;

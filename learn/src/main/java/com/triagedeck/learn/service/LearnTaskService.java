@@ -2,10 +2,17 @@ package com.triagedeck.learn.service;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.awt.Graphics2D;
+import java.awt.RenderingHints;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+
+import javax.imageio.ImageIO;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
@@ -142,6 +149,52 @@ public class LearnTaskService {
         return detail(actor, id);
     }
 
+    /** 修改任务名称（ADR-0056 #83）。 */
+    @Transactional
+    public LearnTaskView rename(CurrentActor actor, UUID taskId, String title) {
+        requireTask(actor, taskId);
+        String value = title == null ? "" : title.strip();
+        if (value.isEmpty() || value.length() > 200) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        }
+        taskRepository.updateTitle(taskId, actor.subject(), value, Instant.now());
+        return detail(actor, taskId);
+    }
+
+    /** 复制任务（ADR-0056 #87）：只复制创建信息与图片，不复制标注和总结。 */
+    @Transactional
+    public LearnTaskView copy(CurrentActor actor, UUID taskId) {
+        LearnTaskRepository.TaskRow source = requireTask(actor, taskId);
+        String base = source.title() == null ? "" : source.title().strip();
+        if (base.length() > 196) {
+            base = base.substring(0, 196);
+        }
+        String title = base + "（副本）";
+        UUID newId = UUID.randomUUID();
+        Instant now = Instant.now();
+        taskRepository.insertTask(newId, actor.subject(), source.childId(), source.gradeId(),
+                source.unitNo(), source.unitLabel(), source.examDate(), title, now);
+        int copied = 0;
+        for (LearnTaskRepository.ImageRow image : taskRepository.findImages(taskId)) {
+            byte[] bytes;
+            try {
+                bytes = java.nio.file.Files.readAllBytes(uploadStore.resolve(image.storagePath()));
+            } catch (IOException | RuntimeException e) {
+                log.warn("action=learn_task_copy_image_skipped taskId={} imageId={}", taskId, image.id());
+                continue;
+            }
+            String relative = uploadStore.save(newId, image.ordinal(), image.contentType(), bytes);
+            taskRepository.insertImage(UUID.randomUUID(), newId, image.ordinal(), image.fileName(),
+                    image.contentType(), bytes.length, relative, now);
+            copied++;
+        }
+        if (copied > 0) {
+            taskRepository.incrementImageCount(newId, copied, now);
+        }
+        log.info("action=learn_task_copied sourceTaskId={} newTaskId={} images={}", taskId, newId, copied);
+        return detail(actor, newId);
+    }
+
     /** 教材根级单元选项（ADR-0050 §2）；教材未导入时返回空数组。 */
     @Transactional(readOnly = true)
     public List<LearnUnitView> units(CurrentActor actor, UUID gradeId) {
@@ -164,11 +217,11 @@ public class LearnTaskService {
         return textbookRepository.chapters(scope.textbookId());
     }
 
-    private record TaskScope(String subject, String grade, String publisher, String edition,
-                             UUID textbookId, String unitPrefix) {
+    record TaskScope(String subject, String grade, String publisher, String edition,
+                     UUID textbookId, String unitPrefix) {
     }
 
-    private TaskScope scopeFor(CurrentActor actor, LearnTaskRepository.TaskRow task) {
+    TaskScope scopeFor(CurrentActor actor, LearnTaskRepository.TaskRow task) {
         LearnGradeView grade = task.gradeId() == null
                 ? profileService.requireEffectiveGrade(actor, task.childId())
                 : profileService.findGrade(task.childId(), task.gradeId())
@@ -192,76 +245,52 @@ public class LearnTaskService {
     public LearnTaskView detail(CurrentActor actor, UUID taskId) {
         LearnTaskRepository.TaskRow task = requireTask(actor, taskId);
         List<LearnAnnotationView> annotations = taskRepository.findAnnotations(taskId);
+        boolean hasSummary = summaryRepository.existsSummary(taskId);
         return new LearnTaskView(
                 task.id(), task.childId(), task.gradeId(), task.title(), task.unitNo(),
                 task.unitLabel(), task.examDate(), task.status(), task.progress(), task.imageCount(),
+                task.analysisCount(), task.analysisCount() < 2
+                        && !LearnTaskStatus.ANALYZING.name().equals(task.status()),
                 task.errorMessage(),
                 task.createdAt(), task.updatedAt(),
                 taskRepository.findImages(taskId).stream()
                         .map(image -> new LearnImageView(image.id(), image.ordinal(), image.fileName(),
-                                image.contentType(), image.byteSize()))
+                                image.contentType(), image.byteSize(), image.analyzedAt() != null))
                         .toList(),
                 annotations,
-                summaryRepository.existsSummary(taskId),
-                statsOf(annotations, taskRepository.summarizeDiagnostics(taskId)));
-    }
-
-    /** 识别统计（ADR-0053 #78）：按当前标注计算，随人工修改动态变化。 */
-    static LearnTaskStatsView statsOf(List<LearnAnnotationView> annotations) {
-        return statsOf(annotations, LearnTaskRepository.DiagnosticsSummary.EMPTY);
+                hasSummary,
+                statsOf(annotations));
     }
 
     /**
-     * 识别统计（ADR-0054 #78）：在标注统计之上加入 OCR 各阶段数量，
-     * {@code missedRate} = 丢弃数 / (Ocr 题块数 + 丢弃数)，用于区分 OCR 丢块与后续环节丢弃。
+     * 识别统计（ADR-0056 #90）：按最终人工结果作为真值，autoStatus 记录模型原始判定。
+     * TP = 自动判错且最终仍 WRONG；FN = 最终 WRONG 但不是自动判错；FP = 自动判错但最终非 WRONG；
+     * Total = TP + FN；Recall = TP/(TP+FN)；Precision = TP/(TP+FP)；Accuracy = TP/Total。
      */
-    static LearnTaskStatsView statsOf(List<LearnAnnotationView> annotations,
-                                      LearnTaskRepository.DiagnosticsSummary diagnostics) {
-        int total = annotations.size();
-        int wrong = 0;
-        int correct = 0;
-        int autoWrong = 0;
-        int manualWrong = 0;
-        int falsePositive = 0;
-        int modelCount = 0;
-        double confidenceSum = 0;
+    static LearnTaskStatsView statsOf(List<LearnAnnotationView> annotations) {
+        int tp = 0;
+        int fn = 0;
+        int fp = 0;
         for (LearnAnnotationView annotation : annotations) {
-            boolean isWrong = "WRONG".equals(annotation.status());
-            boolean isCorrect = "CORRECT".equals(annotation.status());
-            if (isWrong) {
-                wrong++;
-                if ("MODEL".equals(annotation.source())) {
-                    autoWrong++;
-                } else {
-                    manualWrong++;
-                }
-            }
-            if (isCorrect) {
-                correct++;
-                if ("MANUAL".equals(annotation.source())) {
-                    falsePositive++;
-                }
-            }
-            if ("MODEL".equals(annotation.source())) {
-                modelCount++;
-                confidenceSum += annotation.confidence();
+            boolean finalWrong = "WRONG".equals(annotation.status());
+            boolean autoWrong = "WRONG".equals(annotation.autoStatus());
+            if (autoWrong && finalWrong) {
+                tp++;
+            } else if (!autoWrong && finalWrong) {
+                fn++;
+            } else if (autoWrong && !finalWrong) {
+                fp++;
             }
         }
-        double markRate = wrong == 0 ? 0.0 : Math.round((double) autoWrong / wrong * 1000.0) / 1000.0;
-        double falsePositiveRate = wrong == 0 ? 0.0
-                : Math.round((double) falsePositive / wrong * 1000.0) / 1000.0;
-        double avgConfidence = modelCount == 0 ? 0.0
-                : Math.round(confidenceSum / modelCount * 1000.0) / 1000.0;
-        LearnTaskRepository.DiagnosticsSummary diag = diagnostics == null
-                ? LearnTaskRepository.DiagnosticsSummary.EMPTY : diagnostics;
-        int dropped = diag.droppedCount();
-        int groupTotal = diag.ocrGroupCount() + dropped;
-        double missedRate = groupTotal == 0 ? 0.0
-                : Math.round((double) dropped / groupTotal * 1000.0) / 1000.0;
-        return new LearnTaskStatsView(total, wrong, correct, autoWrong, manualWrong,
-                falsePositive, markRate, falsePositiveRate, avgConfidence,
-                diag.markerCount(), diag.ocrBlockCount(), diag.ocrGroupCount(),
-                diag.candidateCount(), dropped, missedRate);
+        int total = tp + fn;
+        double recall = total == 0 ? 0.0 : round3((double) tp / total);
+        double precision = tp + fp == 0 ? 0.0 : round3((double) tp / (tp + fp));
+        double accuracy = total == 0 ? 0.0 : round3((double) tp / total);
+        return new LearnTaskStatsView(tp, fn, fp, total, recall, precision, accuracy);
+    }
+
+    private static double round3(double value) {
+        return Math.round(value * 1000.0) / 1000.0;
     }
 
     @Transactional(readOnly = true)
@@ -299,24 +328,42 @@ public class LearnTaskService {
         } catch (IOException e) {
             throw new UncheckedIOException("Cannot read upload", e);
         }
+        if (LearnTaskStatus.ANALYZING.name().equals(task.status())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "task is analyzing");
+        }
         int ordinal = taskRepository.findImages(taskId).size() + 1;
         UUID imageId = UUID.randomUUID();
         String relative = uploadStore.save(taskId, ordinal, contentType, bytes);
         taskRepository.insertImage(imageId, taskId, ordinal,
                 safeFileName(file.getOriginalFilename()), contentType, bytes.length, relative, Instant.now());
         taskRepository.incrementImageCount(taskId, 1, Instant.now());
-        // 图片变化后已有分析结果失效，需要重新分析
-        taskRepository.updateState(taskId, LearnTaskStatus.PENDING.name(), 0, "", Instant.now());
+        // 已有分析结果时追加图片保留旧标注与旧状态，新页单独识别（ADR-0056 #86）
+        boolean hasAnalysis = task.analysisCount() > 0
+                || LearnTaskStatus.ANALYZED.name().equals(task.status())
+                || LearnTaskStatus.SUMMARIZED.name().equals(task.status());
+        if (!hasAnalysis) {
+            taskRepository.updateState(taskId, LearnTaskStatus.PENDING.name(), 0, "", Instant.now());
+        }
         return new LearnImageView(imageId, ordinal, safeFileName(file.getOriginalFilename()),
-                contentType, bytes.length);
+                contentType, bytes.length, false);
     }
 
     /** 鉴权后返回图片文件：调用方负责把内容写回响应。 */
     @Transactional(readOnly = true)
     public ImageContent openImage(CurrentActor actor, UUID taskId, UUID imageId) {
+        return openImage(actor, taskId, imageId, "original");
+    }
+
+    /**
+     * 图片读取（ADR-0056 #88）：variant=preview 返回最大边 1600 的 JPEG 预览并磁盘缓存；
+     * original 仍返回原图。响应带 ETag 供浏览器缓存与 304 协商。
+     */
+    @Transactional(readOnly = true)
+    public ImageContent openImage(CurrentActor actor, UUID taskId, UUID imageId, String variant) {
         requireTask(actor, taskId);
         LearnTaskRepository.ImageRow image = taskRepository.findImage(taskId, imageId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        boolean preview = "preview".equalsIgnoreCase(variant);
         Path path;
         try {
             path = uploadStore.resolve(image.storagePath());
@@ -324,13 +371,78 @@ public class LearnTaskService {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
         try {
-            return new ImageContent(java.nio.file.Files.readAllBytes(path), image.contentType(), image.fileName());
+            if (preview) {
+                Path previewPath = uploadStore.previewPath(taskId, imageId);
+                if (java.nio.file.Files.isRegularFile(previewPath)) {
+                    byte[] cached = java.nio.file.Files.readAllBytes(previewPath);
+                    return new ImageContent(cached, "image/jpeg", image.fileName(),
+                            etagOf(image, "preview", cached.length));
+                }
+                byte[] original = java.nio.file.Files.readAllBytes(path);
+                byte[] resized = previewBytes(original, image.contentType());
+                uploadStore.savePreview(taskId, imageId, resized);
+                return new ImageContent(resized, "image/jpeg", image.fileName(),
+                        etagOf(image, "preview", resized.length));
+            }
+            byte[] bytes = java.nio.file.Files.readAllBytes(path);
+            return new ImageContent(bytes, image.contentType(), image.fileName(),
+                    etagOf(image, "original", bytes.length));
         } catch (IOException e) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
     }
 
-    public record ImageContent(byte[] bytes, String contentType, String fileName) {
+    private static String etagOf(LearnTaskRepository.ImageRow image, String variant, int length) {
+        return "\"" + image.id() + "-" + variant + "-" + image.byteSize() + "-" + length + "\"";
+    }
+
+    private static byte[] previewBytes(byte[] original, String contentType) {
+        try {
+            LearnImagePreprocessor preprocessor = new LearnImagePreprocessor(new LearnProperties());
+            byte[] prepared = preprocessor.prepare(original, contentType);
+            BufferedImage source = ImageIO.read(new ByteArrayInputStream(prepared));
+            if (source == null) {
+                return prepared;
+            }
+            int longest = Math.max(source.getWidth(), source.getHeight());
+            BufferedImage target = source;
+            if (longest > 1600) {
+                double ratio = 1600.0 / longest;
+                int width = Math.max(1, (int) Math.round(source.getWidth() * ratio));
+                int height = Math.max(1, (int) Math.round(source.getHeight() * ratio));
+                target = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
+                Graphics2D graphics = target.createGraphics();
+                try {
+                    graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION,
+                            RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+                    graphics.setRenderingHint(RenderingHints.KEY_RENDERING,
+                            RenderingHints.VALUE_RENDER_QUALITY);
+                    graphics.drawImage(source, 0, 0, width, height, null);
+                } finally {
+                    graphics.dispose();
+                }
+            } else if (target.getType() != BufferedImage.TYPE_INT_RGB) {
+                BufferedImage rgb = new BufferedImage(target.getWidth(), target.getHeight(),
+                        BufferedImage.TYPE_INT_RGB);
+                Graphics2D graphics = rgb.createGraphics();
+                try {
+                    graphics.drawImage(target, 0, 0, null);
+                } finally {
+                    graphics.dispose();
+                }
+                target = rgb;
+            }
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            if (!ImageIO.write(target, "jpg", out)) {
+                return prepared;
+            }
+            return out.toByteArray();
+        } catch (IOException | RuntimeException e) {
+            return original;
+        }
+    }
+
+    public record ImageContent(byte[] bytes, String contentType, String fileName, String etag) {
     }
 
     @Transactional
@@ -373,16 +485,24 @@ public class LearnTaskService {
         if (LearnTaskStatus.ANALYZING.name().equals(task.status())) {
             return detail(actor, taskId);
         }
-        if (!LearnTaskStatus.canAnalyze(LearnTaskStatus.valueOf(task.status()))) {
+        boolean analyzable = LearnTaskStatus.canAnalyze(LearnTaskStatus.valueOf(task.status()))
+                || LearnTaskStatus.SUMMARIZED.name().equals(task.status());
+        if (!analyzable) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         }
         if (task.imageCount() == 0) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         }
+        if (task.analysisCount() >= 2) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "re-analysis already used");
+        }
         String effectiveModel = modelId == null ? "" : modelId.strip();
         validateModelForAnalysis(useModel, effectiveModel);
         TaskScope scope = scopeFor(actor, task);
-        taskRepository.updateState(taskId, LearnTaskStatus.ANALYZING.name(), 1, "", Instant.now());
+        Instant now = Instant.now();
+        taskRepository.incrementAnalysisCount(taskId, now);
+        taskRepository.markAllImagesAnalyzed(taskId, now);
+        taskRepository.updateState(taskId, LearnTaskStatus.ANALYZING.name(), 1, "", now);
         String subject = scope.subject();
         String gradeName = scope.grade();
         UUID textbookId = scope.textbookId();
@@ -398,14 +518,20 @@ public class LearnTaskService {
     public LearnTaskView startImageAnalysis(CurrentActor actor, UUID taskId, UUID imageId,
                                             String modelId, boolean useModel, boolean useRedInk) {
         LearnTaskRepository.TaskRow task = requireTask(actor, taskId);
-        requireImage(taskId, imageId);
+        LearnTaskRepository.ImageRow image = taskRepository.findImage(taskId, imageId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST));
         if (LearnTaskStatus.ANALYZING.name().equals(task.status())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "task is analyzing");
+        }
+        if (image.analyzedAt() != null) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "image already analyzed");
         }
         String effectiveModel = modelId == null ? "" : modelId.strip();
         validateModelForAnalysis(useModel, effectiveModel);
         TaskScope scope = scopeFor(actor, task);
-        taskRepository.updateState(taskId, LearnTaskStatus.ANALYZING.name(), 1, "", Instant.now());
+        Instant now = Instant.now();
+        taskRepository.markImageAnalyzed(imageId, now);
+        taskRepository.updateState(taskId, LearnTaskStatus.ANALYZING.name(), 1, "", now);
         String subject = scope.subject();
         String gradeName = scope.grade();
         UUID textbookId = scope.textbookId();
@@ -465,9 +591,9 @@ public class LearnTaskService {
                 && AnnotationStatuses.WRONG.equals(status)) {
             TaskScope scope = scopeFor(actor, task);
             String stem = normalizeStem(request.stem());
-            String query = stem.isBlank() ? request.label().strip() : stem;
-            Optional<LearnRetrievalCandidate> candidate = retrievalService.bestScoped(
-                    query, scope.subject(), scope.grade(), scope.textbookId(), scope.unitPrefix());
+            Optional<LearnRetrievalCandidate> candidate = retrievalService.locate(
+                    request.label().strip(), stem, scope.subject(), scope.grade(),
+                    scope.textbookId(), scope.unitPrefix());
             assignment = new Assignment(
                     candidate.map(LearnRetrievalCandidate::chapterId).orElse(null),
                     candidate.map(LearnRetrievalCandidate::knowledgePointId).orElse(null));
@@ -478,7 +604,7 @@ public class LearnTaskService {
                 QuestionTypes.normalize(request.questionType()), status,
                 normalizeStem(request.stem()),
                 assignment.chapterId(), assignment.knowledgePointId(), 1.0,
-                AnnotationSource.MANUAL.name(), Instant.now());
+                AnnotationSource.MANUAL.name(), null, Instant.now());
         return taskRepository.findAnnotations(taskId).stream()
                 .filter(a -> a.id().equals(id)).findFirst()
                 .orElseThrow(() -> new IllegalStateException("annotation vanished"));
@@ -499,6 +625,16 @@ public class LearnTaskService {
         double[] box = validatedBox(request.x(), request.y(), request.w(), request.h());
         Assignment assignment = resolveAssignment(request.chapterId(), request.knowledgePointId());
         String status = AnnotationStatuses.normalize(request.status(), existing.status());
+        if (assignment.chapterId() == null && AnnotationStatuses.WRONG.equals(status)) {
+            TaskScope scope = scopeFor(actor, requireTask(actor, taskId));
+            String normalizedStem = normalizeStem(request.stem());
+            Optional<LearnRetrievalCandidate> candidate = retrievalService.locate(
+                    request.label().strip(), normalizedStem, scope.subject(), scope.grade(),
+                    scope.textbookId(), scope.unitPrefix());
+            assignment = new Assignment(
+                    candidate.map(LearnRetrievalCandidate::chapterId).orElse(null),
+                    candidate.map(LearnRetrievalCandidate::knowledgePointId).orElse(null));
+        }
         boolean updated = taskRepository.updateAnnotation(taskId, annotationId, box[0], box[1], box[2], box[3],
                 truncate(request.label().strip(), 200), AnnotationErrorTypes.normalize(request.errorType()),
                 QuestionTypes.normalize(request.questionType()), status,

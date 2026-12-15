@@ -33,6 +33,19 @@ class LearnRetrievalServiceTest {
     }
 
     @Test
+    void should_locate_with_short_stem_query_when_label_is_generic() {
+        LearnProperties properties = new LearnProperties();
+        properties.setRecallMinScore(0.15);
+        StubRepository repository = new StubRepository(0.4);
+        LearnRetrievalService service = new LearnRetrievalService(repository, properties);
+
+        var hit = service.locate("题目", "1. 下列加点字注音有误的一项是 ( )\nA. 着落 (zhuó)", "语文", "七年级", null, "");
+
+        assertThat(hit).isPresent();
+        assertThat(repository.lastQuery).startsWith("1. 下列加点字注音有误的一项是");
+    }
+
+    @Test
     void should_render_pages_in_candidates() {
         LearnRetrievalService service = service(0.15, 0.5);
 
@@ -51,6 +64,7 @@ class LearnRetrievalServiceTest {
     private static final class StubRepository extends LearnTextbookRepository {
 
         private final double score;
+        private String lastQuery = "";
 
         StubRepository(double score) {
             super(null);
@@ -59,6 +73,7 @@ class LearnRetrievalServiceTest {
 
         @Override
         public List<LearnRetrievalCandidate> recall(String query, String subject, String grade, int limit) {
+            this.lastQuery = query;
             return List.of(new LearnRetrievalCandidate(UUID.randomUUID(), "第一单元 / 1.1",
                     12, 13, null, "小数乘法", "正文", score));
         }

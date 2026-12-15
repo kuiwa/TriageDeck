@@ -83,6 +83,23 @@ public class LearnUploadStore {
 
     public void deleteTask(UUID taskId) {
         deleteDirectory(taskId.toString());
+        deleteDirectory("previews/" + taskId);
+    }
+
+    /** 预览图（ADR-0056 #88）：按需生成并缓存到预览目录，不改变原图存储路径。 */
+    public Path previewPath(UUID taskId, UUID imageId) {
+        return resolveInternal("previews/" + taskId + "/" + imageId + ".jpg");
+    }
+
+    public void savePreview(UUID taskId, UUID imageId, byte[] bytes) {
+        Path target = previewPath(taskId, imageId);
+        try {
+            Files.createDirectories(target.getParent());
+            Files.write(target, bytes, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
+        } catch (IOException e) {
+            log.warn("action=learn_preview_write_failed taskId={} imageId={} reason={}",
+                    taskId, imageId, e.getClass().getSimpleName());
+        }
     }
 
     /** 教材文档上传目录（不放进任务图片目录，便于整体清理，ADR-0041）。 */

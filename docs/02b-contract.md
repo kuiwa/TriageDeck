@@ -541,6 +541,7 @@
 | `status` | `varchar(16)` | 否 | — | 见 §1.7 |
 | `progress` | `int` | 否 | `0` | `ck_learn_upload_task_progress` 0..100 |
 | `image_count` | `int` | 否 | `0` | 冗余计数，便于限额判断 |
+| `analysis_count` | `int` | 否 | `0` | 整任务识别次数（初始+最多一次重识别，V12/ADR-0056） |
 | `error_message` | `varchar(500)` | 否 | `''` | 失败原因（不含图片内容） |
 | `created_at` / `updated_at` | `timestamptz` | 否 | `now()` | — |
 
@@ -557,6 +558,7 @@
 | `content_type` | `varchar(64)` | 否 | — | jpeg/png/webp |
 | `byte_size` | `bigint` | 否 | — | >0 |
 | `storage_path` | `varchar(500)` | 否 | — | 相对 `app.learn.upload-dir` 的路径，不对外 |
+| `analyzed_at` | `timestamptz` | 是 | — | 该页是否已识别（V12/ADR-0056） |
 | `ocr_raw_text` | `text` | 否 | `''` | 最近一次 OCR 原始文本（前 20000 字，V11 / ADR-0054） |
 | `ocr_marker_count` | `int` | 否 | `0` | OCR 坐标标记数（`<｜box｜>` 数量） |
 | `ocr_block_count` | `int` | 否 | `0` | 解析出的 OCR 文本块数 |
@@ -587,7 +589,8 @@ V11 诊断列由识别流程每图必写，仅用于排查 OCR/解析/分组/红
 | `chapter_id` | `uuid` | 是 | — | `on delete set null` |
 | `knowledge_point_id` | `uuid` | 是 | — | `on delete set null` |
 | `confidence` | `numeric(4,3)` | 否 | `0` | 0..1，手工标注为 1 |
-| `source` | `varchar(8)` | 否 | — | MODEL / MANUAL |
+| `source` | `varchar(8)` | 否 | — | MODEL / MANUAL（最近编辑来源） |
+| `auto_status` | `varchar(16)` | 是 | — | 模型原始判定 WRONG/CORRECT，手工新增 null（V12/ADR-0056） |
 | `created_at` / `updated_at` | `timestamptz` | 否 | `now()` | — |
 
 索引 `idx_learn_annotation_task (task_id)`、`idx_learn_annotation_image (image_id)`。
@@ -1195,17 +1198,27 @@ V11 诊断列由识别流程每图必写，仅用于排查 OCR/解析/分组/红
                      "knowledgePointId": "uuid", "knowledgePointName": "积中小数点定位",
                      "confidence": 0.8, "source": "MODEL" } ],
   "hasSummary": false,
-  "stats": { "total": 2, "wrong": 1, "correct": 1, "autoWrong": 1, "manualWrong": 0,
-             "falsePositive": 0, "markRate": 1.0, "falsePositiveRate": 0.0, "avgConfidence": 0.86,
-             "ocrMarkerCount": 8, "ocrBlockCount": 8, "ocrGroupCount": 5, "candidateCount": 5,
-             "droppedCount": 0, "missedRate": 0.0 } }
+  "analysisCount": 1, "canReanalyze": true,
+  "stats": { "tp": 1, "fn": 0, "fp": 0, "total": 1,
+             "recall": 1.0, "precision": 1.0, "accuracy": 1.0 } }
 ```
 
 错误：401、403、404（含「不是你的任务」）。
+`images[].analyzed` 表示该页是否已识别；`annotations[].autoStatus` 为模型原始判定（手工新增为 null，ADR-0056）。
+`stats` 只返回 `tp/fn/fp/total/recall/precision/accuracy`（ADR-0056 #90）。
 
 ### #39 `DELETE /api/learn/tasks/{taskId}`
 
 权限 `learn:write`。删除任务、图片文件与级联数据。错误：401、403、404。
+
+### #64 `PATCH /api/learn/tasks/{taskId}`
+
+权限 `learn:write`。请求 `{"title":"新名称"}`（strip 后 1..200），返回 Task 详情。错误：400、401、403、404。
+
+### #65 `POST /api/learn/tasks/{taskId}/copy`
+
+权限 `learn:write`。复制创建信息（孩子/年级/单元/做题日期）与图片文件，标题追加「（副本）」，不复制标注与总结；
+新任务 `status=PENDING`、`analysisCount=0`、各页 `analyzed=false`。返回新任务详情。错误：401、403、404。
 
 ### #40 `POST /api/learn/tasks/{taskId}/images`（multipart）
 
@@ -1218,6 +1231,12 @@ V11 诊断列由识别流程每图必写，仅用于排查 OCR/解析/分组/红
 权限 `learn:read`。返回图片二进制（`Content-Type` 为原类型，`Cache-Control: no-store`）。
 必须带 Bearer，不提供可猜的静态 URL。错误：401、403、404。
 
+### #41 补充（ADR-0056 #88）
+
+`GET /api/learn/tasks/{taskId}/images/{imageId}?variant=original|preview`：
+`preview` 返回最大边 1600 的 JPEG 预览（磁盘缓存），响应带 `ETag` 与 `Cache-Control: private, max-age=86400`，
+支持 `If-None-Match` 返回 304。仍要求 `learn:read`。错误：401、403、404。
+
 ### #42 `DELETE /api/learn/tasks/{taskId}/images/{imageId}`
 
 权限 `learn:write`。任务回到 `PENDING`。错误：401、403、404。
@@ -1228,6 +1247,7 @@ V11 诊断列由识别流程每图必写，仅用于排查 OCR/解析/分组/红
 `useRedInk` 可选，默认 `true`（传 `false` 关闭红迹兜底，用于只看纯 OCR 输出）。
 `useModel=true` 且无视觉模型返回 400。异步触发识别，立即返回 `status=ANALYZING`；前端轮询 `#38` 的 `progress`。
 每张图识别后写入 V11 诊断快照并输出 `action=learn_pipeline_counts` 日志；某图无候选时保留旧模型标注，不再整任务清空。
+`analysisCount >= 2`（初始识别 + 最多一次重新识别）返回 409；识别开始时该任务所有图片置 `analyzed_at`。
 流程：OCR 先生成全部题块（默认 CORRECT）→ 逐题块裁剪小图由模型判定是否错题/题型/错因 → 红迹兜底只改判已有题块。
 OCR 默认 `app.learn.ocr.purpose=rich_layout_recognition`（ADR-0055）：返回
 `<｜ref｜>类型<｜/ref｜><｜box｜>[[x1,y1,x2,y2]]<｜/box｜> 正文`，坐标 0–1000 归一化，
@@ -1271,6 +1291,8 @@ OCR 默认 `app.learn.ocr.purpose=rich_layout_recognition`（ADR-0055）：返�
 - 重复调用覆盖同一行（`learn_summary` 以 `task_id` 为主键）。
 错误：400、401、403、404。
 
+`POST` 每任务仅允许一次：已存在总结时返回 409（ADR-0056 #85）。
+
 ### #48 `GET /api/learn/tasks/{taskId}/summary`
 
 权限 `learn:read`。返回 `#47` 的结构；还没有总结返回 404。错误：401、403、404。
@@ -1312,8 +1334,9 @@ OCR 默认 `app.learn.ocr.purpose=rich_layout_recognition`（ADR-0055）：返�
 
 ### #62 `POST /api/learn/tasks/{taskId}/images/{imageId}/analyze?modelId&useModel&useRedInk`
 
-权限 `learn:write`。只重新识别指定图片，替换该图的 `source=MODEL` 标注，不影响其他图片与手工标注。
-任务处于 `ANALYZING` 时返回 409；其余参数与 `#43` 一致。错误：400、401、403、404、409。
+权限 `learn:write`。只识别指定图片，替换该图的 `source=MODEL` 标注，不影响其他图片与手工标注。
+任务处于 `ANALYZING` 或该图 `analyzed=true`（已识别页不可再次点击）时返回 409；其余参数与 `#43` 一致。
+识别后写该图 `analyzed_at`。错误：400、401、403、404、409。
 
 ### #63 `GET /api/learn/tasks/{taskId}/images/{imageId}/diagnostics`
 

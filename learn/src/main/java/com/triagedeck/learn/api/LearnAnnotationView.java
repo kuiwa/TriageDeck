@@ -27,5 +27,6 @@ public record LearnAnnotationView(
         UUID knowledgePointId,
         String knowledgePointName,
         double confidence,
-        String source) {
+        String source,
+        String autoStatus) {
 }

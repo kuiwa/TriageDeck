@@ -19,7 +19,6 @@ import {
   type TextbookDraftStats,
   type ModelOption,
   type LearnUnit,
-  type TaskStats,
 } from "./api";
 import { AnnotationCanvas } from "./components/AnnotationCanvas";
 import { MarkdownView } from "./components/MarkdownView";
@@ -46,52 +45,6 @@ const GRADE_ORDER = ["一年级", "二年级", "三年级", "四年级", "五年
 
 function distinctValues(values: string[]): string[] {
   return Array.from(new Set(values));
-}
-
-/** 前端按当前标注实时计算统计（ADR-0054 #77）：手动改状态后立即刷新，不依赖服务端缓存。 */
-function computeTaskStats(annotations: Annotation[], base?: TaskStats): TaskStats {
-  let wrong = 0;
-  let correct = 0;
-  let autoWrong = 0;
-  let manualWrong = 0;
-  let falsePositive = 0;
-  let modelCount = 0;
-  let confidenceSum = 0;
-  for (const annotation of annotations) {
-    const isWrong = annotation.status === "WRONG";
-    const isCorrect = annotation.status === "CORRECT";
-    if (isWrong) {
-      wrong++;
-      if (annotation.source === "MODEL") autoWrong++;
-      else manualWrong++;
-    }
-    if (isCorrect) {
-      correct++;
-      if (annotation.source === "MANUAL") falsePositive++;
-    }
-    if (annotation.source === "MODEL") {
-      modelCount++;
-      confidenceSum += annotation.confidence;
-    }
-  }
-  const round = (value: number) => Math.round(value * 1000) / 1000;
-  return {
-    total: annotations.length,
-    wrong,
-    correct,
-    autoWrong,
-    manualWrong,
-    falsePositive,
-    markRate: wrong === 0 ? 0 : round(autoWrong / wrong),
-    falsePositiveRate: wrong === 0 ? 0 : round(falsePositive / wrong),
-    avgConfidence: modelCount === 0 ? 0 : round(confidenceSum / modelCount),
-    ocrMarkerCount: base?.ocrMarkerCount,
-    ocrBlockCount: base?.ocrBlockCount,
-    ocrGroupCount: base?.ocrGroupCount,
-    candidateCount: base?.candidateCount,
-    droppedCount: base?.droppedCount,
-    missedRate: base?.missedRate,
-  };
 }
 
 function sortGrades(values: string[]): string[] {
@@ -350,11 +303,43 @@ export function LearnApp() {
           tasks={tasks}
           activeTask={activeTask}
           onSelectTask={setActiveTaskId}
-          onReload={async childId => {
-            await refreshTasks(childId);
-            if (activeTaskId) {
-              const fresh = await learnApi.task(activeTaskId).catch(() => null);
-              if (fresh) setTasks(prev => prev.map(t => (t.id === fresh.id ? fresh : t)));
+          onReload={async (childId, taskId) => {
+            const targetId = taskId ?? activeTaskId;
+            if (!targetId) {
+              await refreshTasks(childId);
+              return;
+            }
+            const fresh = await learnApi.task(targetId).catch(() => null);
+            if (fresh) {
+              setTasks(prev => {
+                if (prev.some(t => t.id === fresh.id)) {
+                  return prev.map(t => (t.id === fresh.id ? fresh : t));
+                }
+                return [fresh, ...prev];
+              });
+              if (taskId) {
+                const page = await learnApi.tasks(childId ?? undefined, 0, 50).catch(() => null);
+                if (page) {
+                  setTasks(prev => {
+                    const byId = new Map(prev.map(t => [t.id, t]));
+                    const merged: Task[] = [];
+                    for (const item of page.items) {
+                      const existing = byId.get(item.id);
+                      merged.push(existing ?? {
+                        id: item.id, childId: item.childId, gradeId: null, title: item.title,
+                        unitNo: null, unitLabel: "", examDate: null, status: item.status,
+                        progress: item.progress, imageCount: item.imageCount, analysisCount: 0,
+                        canReanalyze: false, errorMessage: "", createdAt: item.createdAt,
+                        updatedAt: item.createdAt, images: [], annotations: [],
+                        hasSummary: item.hasSummary,
+                      });
+                    }
+                    return merged;
+                  });
+                }
+              }
+            } else {
+              await refreshTasks(childId);
             }
           }}
           onError={setError}
@@ -617,12 +602,14 @@ function TasksPanel(props: {
   tasks: Task[];
   activeTask: Task | null;
   onSelectTask: (id: string | null) => void;
-  onReload: (childId: string | null) => Promise<void>;
+  onReload: (childId: string | null, taskId?: string) => Promise<void>;
   onError: (message: string) => void;
 }) {
   const [title, setTitle] = useState("");
   const [uploadPercent, setUploadPercent] = useState<number | null>(null);
-  const [summary, setSummary] = useState<string | null>(null);
+  const [summary, setSummary] = useState<{ taskId: string; content: string } | null>(null);
+  const [renaming, setRenaming] = useState(false);
+  const [titleDraft, setTitleDraft] = useState("");
   const [stageFrom, setStageFrom] = useState("");
   const [stageTo, setStageTo] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
@@ -697,11 +684,22 @@ function TasksPanel(props: {
   };
 
   useEffect(() => {
+    let active = true;
     setSummary(null);
     setStageContent(null);
-    if (props.activeTask?.hasSummary) {
-      void learnApi.summary(props.activeTask.id).then(s => setSummary(s.content)).catch(() => undefined);
+    setRenaming(false);
+    const task = props.activeTask;
+    if (task?.hasSummary) {
+      void learnApi
+        .summary(task.id)
+        .then(s => {
+          if (active) setSummary({ taskId: task.id, content: s.content });
+        })
+        .catch(() => undefined);
     }
+    return () => {
+      active = false;
+    };
   }, [props.activeTask?.id, props.activeTask?.hasSummary]);
 
   useEffect(() => {
@@ -733,9 +731,7 @@ function TasksPanel(props: {
     }
   };
 
-  const stats = props.activeTask?.stats
-    ? computeTaskStats(props.activeTask.annotations, props.activeTask.stats)
-    : null;
+  const stats = props.activeTask?.stats ?? null;
 
   return (
     <main className="learn-main">
@@ -912,6 +908,7 @@ function TasksPanel(props: {
                   unitNo = Number(unitChoice);
                 }
                 const task = await learnApi.createTask(child.id, chosenGrade.id, title.trim(), unitNo, unitLabel, examDate);
+                await props.onReload(child.id, task.id);
                 props.onSelectTask(task.id);
                 setTitle("");
                 setUnitChoice("");
@@ -963,11 +960,51 @@ function TasksPanel(props: {
           {props.activeTask && (
             <>
               <div className="learn-detail-head">
-                <h2>{props.activeTask.title}</h2>
+                {renaming ? (
+                  <div className="learn-rename">
+                    <input
+                      value={titleDraft}
+                      maxLength={200}
+                      onChange={e => setTitleDraft(e.target.value)}
+                    />
+                    <button
+                      className="learn-primary"
+                      disabled={!titleDraft.trim()}
+                      onClick={() =>
+                        void run(async () => {
+                          await learnApi.renameTask(props.activeTask!.id, titleDraft.trim());
+                          setRenaming(false);
+                        })
+                      }
+                    >
+                      保存
+                    </button>
+                    <button className="learn-secondary" onClick={() => setRenaming(false)}>
+                      取消
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    <h2>{props.activeTask.title}</h2>
+                    <button
+                      className="learn-link-button"
+                      onClick={() => {
+                        setTitleDraft(props.activeTask!.title);
+                        setRenaming(true);
+                      }}
+                    >
+                      改名
+                    </button>
+                  </>
+                )}
                 <div className="learn-actions">
                   <button
                     className="learn-primary"
-                    disabled={props.activeTask.imageCount === 0 || props.activeTask.status === "ANALYZING"}
+                    disabled={
+                      props.activeTask.imageCount === 0 ||
+                      props.activeTask.status === "ANALYZING" ||
+                      !props.activeTask.canReanalyze
+                    }
                     onClick={() =>
                       run(() =>
                         learnApi.analyze(
@@ -979,19 +1016,41 @@ function TasksPanel(props: {
                       )
                     }
                   >
-                    {props.activeTask.annotations.length > 0 ? "重新识别" : "识别错题"}
+                    {props.activeTask.analysisCount === 0 ? "识别错题" : "重新识别"}
                   </button>
                   <button
                     className="learn-primary"
-                    disabled={props.activeTask.status !== "ANALYZED" && props.activeTask.status !== "SUMMARIZED"}
+                    disabled={
+                      props.activeTask.hasSummary ||
+                      props.activeTask.status === "ANALYZING" ||
+                      (props.activeTask.status !== "ANALYZED" && props.activeTask.status !== "SUMMARIZED")
+                    }
                     onClick={() =>
                       run(async () => {
-                        const result = await learnApi.generateSummary(props.activeTask!.id, props.modelId);
-                        setSummary(result.content);
+                        const taskId = props.activeTask!.id;
+                        const result = await learnApi.generateSummary(taskId, props.modelId);
+                        setSummary({ taskId, content: result.content });
                       })
                     }
                   >
-                    生成总结
+                    {props.activeTask.hasSummary ? "已生成总结" : "生成总结"}
+                  </button>
+                  <button
+                    className="learn-secondary"
+                    disabled={props.activeTask.status === "ANALYZING"}
+                    onClick={() =>
+                      void (async () => {
+                        try {
+                          const copied = await learnApi.copyTask(props.activeTask!.id);
+                          await props.onReload(props.activeChildId, copied.id);
+                          props.onSelectTask(copied.id);
+                        } catch (e) {
+                          props.onError(e instanceof Error ? e.message : String(e));
+                        }
+                      })()
+                    }
+                  >
+                    复制任务
                   </button>
                   <label className="learn-upload">
                     上传图片
@@ -1010,7 +1069,7 @@ function TasksPanel(props: {
                 </div>
               )}
               {props.activeTask.errorMessage && <p className="learn-warn">{props.activeTask.errorMessage}</p>}
-              <p className="learn-hint">建议每页单独拍照，一页一张；长边至少 1200px，避免长截图与压缩转发图。</p>
+              <p className="learn-hint">建议每页单独拍照，一页一张；长边至少 1200px。一张图片包含多页可能导致识别率降低；识别后可继续追加图片。</p>
               {stats && (
                 <div className="learn-stats">
                   <label className="learn-stats-toggle">
@@ -1026,25 +1085,13 @@ function TasksPanel(props: {
                   </label>
                   {showStats && (
                     <div className="learn-stats-grid">
-                      <span>错题 {stats.wrong}</span>
-                      <span>正确 {stats.correct}</span>
-                      <span>自动标记 {stats.autoWrong}</span>
-                      <span>人工错题 {stats.manualWrong}</span>
-                      <span>误标改回 {stats.falsePositive}</span>
-                      <span>错题标记率 {Math.round(stats.markRate * 100)}%</span>
-                      <span>标记错误率 {Math.round(stats.falsePositiveRate * 100)}%</span>
-                      <span>平均置信度 {Math.round(stats.avgConfidence * 100)}%</span>
-                      <span>标记总数 {stats.total}</span>
-                      {stats.droppedCount !== undefined && (
-                        <span>遗漏比例 {Math.round((stats.missedRate ?? 0) * 100)}%</span>
-                      )}
-                      {stats.ocrMarkerCount !== undefined && (
-                        <span>
-                          OCR 标记 {stats.ocrMarkerCount} · 块 {stats.ocrBlockCount ?? 0} · 题块{" "}
-                          {stats.ocrGroupCount ?? 0} · 候选 {stats.candidateCount ?? 0} · 丢弃{" "}
-                          {stats.droppedCount ?? 0}
-                        </span>
-                      )}
+                      <span>TP {stats.tp}</span>
+                      <span>FN {stats.fn}</span>
+                      <span>FP {stats.fp}</span>
+                      <span>Total {stats.total}</span>
+                      <span>Recall {Math.round(stats.recall * 100)}%</span>
+                      <span>Precision {Math.round(stats.precision * 100)}%</span>
+                      <span>Accuracy {Math.round(stats.accuracy * 100)}%</span>
                     </div>
                   )}
                 </div>
@@ -1063,10 +1110,10 @@ function TasksPanel(props: {
                 onChanged={() => props.onReload(props.activeChildId)}
                 onError={props.onError}
               />
-              {summary && (
+              {summary && summary.taskId === props.activeTask.id && (
                 <div className="learn-summary">
                   <h3>总结</h3>
-                  <MarkdownView text={summary} />
+                  <MarkdownView text={summary.content} />
                 </div>
               )}
             </>

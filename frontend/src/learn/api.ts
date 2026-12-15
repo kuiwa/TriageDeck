@@ -212,6 +212,7 @@ export interface TaskImage {
   fileName: string;
   contentType: string;
   byteSize: number;
+  analyzed: boolean;
 }
 
 export type TaskStatus = "PENDING" | "ANALYZING" | "ANALYZED" | "SUMMARIZED" | "FAILED";
@@ -234,6 +235,7 @@ export interface Annotation {
   knowledgePointName: string | null;
   confidence: number;
   source: "MODEL" | "MANUAL";
+  autoStatus?: "WRONG" | "CORRECT" | null;
 }
 
 export interface Task {
@@ -247,6 +249,8 @@ export interface Task {
   status: TaskStatus;
   progress: number;
   imageCount: number;
+  analysisCount: number;
+  canReanalyze: boolean;
   errorMessage: string;
   createdAt: string;
   updatedAt: string;
@@ -257,21 +261,13 @@ export interface Task {
 }
 
 export interface TaskStats {
+  tp: number;
+  fn: number;
+  fp: number;
   total: number;
-  wrong: number;
-  correct: number;
-  autoWrong: number;
-  manualWrong: number;
-  falsePositive: number;
-  markRate: number;
-  falsePositiveRate: number;
-  avgConfidence: number;
-  ocrMarkerCount?: number;
-  ocrBlockCount?: number;
-  ocrGroupCount?: number;
-  candidateCount?: number;
-  droppedCount?: number;
-  missedRate?: number;
+  recall: number;
+  precision: number;
+  accuracy: number;
 }
 
 export interface DiagnosticsBox {
@@ -458,6 +454,14 @@ export const learnApi = {
   models: () => learnFetch("/api/learn/models").then(r => json<LearnModels>(r, "MODELS_FAILED")),
   task: (taskId: string) =>
     learnFetch(`/api/learn/tasks/${taskId}`).then(r => json<Task>(r, "TASK_FAILED")),
+  renameTask: (taskId: string, title: string) =>
+    learnFetch(`/api/learn/tasks/${taskId}`, jsonInit("PATCH", { title })).then(r =>
+      json<Task>(r, "TASK_FAILED"),
+    ),
+  copyTask: (taskId: string) =>
+    learnFetch(`/api/learn/tasks/${taskId}/copy`, { method: "POST" }).then(r =>
+      json<Task>(r, "TASK_FAILED"),
+    ),
   deleteTask: (taskId: string) =>
     learnFetch(`/api/learn/tasks/${taskId}`, { method: "DELETE" }).then(r =>
       r.ok ? undefined : json<never>(r, "TASK_FAILED"),
@@ -494,9 +498,11 @@ export const learnApi = {
       json<ImageDiagnostics>(r, "DIAGNOSTICS_FAILED"),
     ),
 
-  /** 图片必须带 Bearer，所以先取 blob 再转 objectURL。 */
-  imageBlob: async (taskId: string, imageId: string): Promise<Blob> => {
-    const response = await learnFetch(`/api/learn/tasks/${taskId}/images/${imageId}`);
+  /** 图片必须带 Bearer，所以先取 blob 再转 objectURL（ADR-0056 #88 预览 + 缓存）。 */
+  imageBlob: async (taskId: string, imageId: string, variant = "preview"): Promise<Blob> => {
+    const response = await learnFetch(
+      `/api/learn/tasks/${taskId}/images/${imageId}?variant=${encodeURIComponent(variant)}`,
+    );
     if (!response.ok) throw new ApiRequestError("IMAGE_FAILED", `HTTP ${response.status}`);
     return response.blob();
   },
@@ -603,6 +609,20 @@ export const learnApi = {
       xhr.send(form);
     }),
 };
+
+const imageUrlCache = new Map<string, Promise<string>>();
+
+/** 预览图 objectURL 缓存（ADR-0056 #88）：同一图片只拉一次，切换页/刷新不重复请求。 */
+export function imageObjectUrl(taskId: string, imageId: string, variant = "preview"): Promise<string> {
+  const key = `${taskId}:${imageId}:${variant}`;
+  let cached = imageUrlCache.get(key);
+  if (!cached) {
+    cached = learnApi.imageBlob(taskId, imageId, variant).then(blob => URL.createObjectURL(blob));
+    cached.catch(() => imageUrlCache.delete(key));
+    imageUrlCache.set(key, cached);
+  }
+  return cached;
+}
 
 export async function currentToken(): Promise<string> {
   return accessToken();

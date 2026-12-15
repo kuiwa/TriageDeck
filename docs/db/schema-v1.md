@@ -1,7 +1,7 @@
 # 数据库说明 v1（schema-v1）
 
 > 状态：v0.9 待评审。**逐列定义见 `02b-contract.md §2`**，本文件只做 ER、索引用途、造数与校验清单。
-> SQL 唯一副本：`app/src/main/resources/db/migration/V1__init.sql`（T01 落地，按契约 §2 逐列生成）；后续为 `V2__weather_observation.sql`、`V3__site_visit.sql`、`V4__guestbook_message.sql`、`V5__learn.sql`（学习中心，含唯一用到的扩展 `pg_trgm`）、`V6__learn_textbook_job.sql`（教材解析任务，ADR-0041）、`V7__learn_import_v2.sql`（教材导入 v2，ADR-0045）、`V8__learn_task_unit.sql`（任务单元 `unit_no` 与标注题型 `question_type`，ADR-0050）、`V9__learn_task_unit_label.sql`（任务单元标签 `unit_label`，ADR-0051）、`V10__learn_annotation_status_exam_date.sql`（标注题目状态 `status` 与做题日期 `exam_date`，ADR-0052）、`V11__learn_image_diagnostics.sql`（每图 OCR/管线诊断快照列，ADR-0054）。
+> SQL 唯一副本：`app/src/main/resources/db/migration/V1__init.sql`（T01 落地，按契约 §2 逐列生成）；后续为 `V2__weather_observation.sql`、`V3__site_visit.sql`、`V4__guestbook_message.sql`、`V5__learn.sql`（学习中心，含唯一用到的扩展 `pg_trgm`）、`V6__learn_textbook_job.sql`（教材解析任务，ADR-0041）、`V7__learn_import_v2.sql`（教材导入 v2，ADR-0045）、`V8__learn_task_unit.sql`（任务单元 `unit_no` 与标注题型 `question_type`，ADR-0050）、`V9__learn_task_unit_label.sql`（任务单元标签 `unit_label`，ADR-0051）、`V10__learn_annotation_status_exam_date.sql`（标注题目状态 `status` 与做题日期 `exam_date`，ADR-0052）、`V11__learn_image_diagnostics.sql`（每图 OCR/管线诊断快照列，ADR-0054）、`V12__learn_task_controls.sql`（任务识别次数 `analysis_count`、图片识别标记 `analyzed_at`、标注 `auto_status`，ADR-0056）。
 
 ## 1. ER 概览
 
