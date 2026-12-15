@@ -56,5 +56,6 @@
 
 ## 提交记录
 
-- commit-id：待回填
+- commit-id：`140a821`（功能）；squash 合并 `f14e07db`（PR #95）
 - 提交信息：`T81(learn): OCR purpose 改为 rich_layout_recognition 并修复解析器`
+- 验证：`./gradlew :learn:test` 通过；CI 首次因既有 `LearnTextbookJobServiceTest` 偶发失败，重跑通过；CD 98 成功；线上健康端点与学习中心 200。
