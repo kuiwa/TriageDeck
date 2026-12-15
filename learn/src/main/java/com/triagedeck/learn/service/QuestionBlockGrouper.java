@@ -28,19 +28,31 @@ final class QuestionBlockGrouper {
         }
     }
 
+    /** 分组诊断计数：输入块数、非法丢弃、分区标题跳过、超上限截断（ADR-0054）。 */
+    record GroupStats(int inputBlocks, int invalidDropped, int sectionHeaders, int truncated) {
+    }
+
+    record Grouped(List<Block> blocks, GroupStats stats) {
+    }
+
     private static final Pattern QUESTION_START = Pattern.compile(
             "^\\s*(\\d+\\s*[.、．)）]|[（(]\\s*\\d+\\s*[)）]|[一二三四五六七八九十]+\\s*[、.．])");
     private static final Pattern SECTION_HEADER = Pattern.compile(
             "^\\s*([一二三四五六七八九十]+\\s*[、.．]|第[一二三四五六七八九十]+[部分大题节])\\s*(.*)$");
     private static final Pattern OPTION_MARK = Pattern.compile("(?:^|\\s)([A-D])\\s*[.．、:：)）]");
-    private static final int MAX_BLOCKS = 40;
+    /** 单页最多保留题块数：40 过于保守会静默丢掉后面的正确题（ADR-0054 提升到 200 并记录截断）。 */
+    private static final int MAX_BLOCKS = 200;
 
     private QuestionBlockGrouper() {
     }
 
     static List<Block> group(List<OcrMarkupParser.Block> blocks) {
+        return groupWithStats(blocks).blocks();
+    }
+
+    static Grouped groupWithStats(List<OcrMarkupParser.Block> blocks) {
         if (blocks == null || blocks.isEmpty()) {
-            return List.of();
+            return new Grouped(List.of(), new GroupStats(0, 0, 0, 0));
         }
         List<OcrMarkupParser.Block> sorted = blocks.stream()
                 .filter(block -> block.w() > 0 && block.h() > 0 && block.text() != null
@@ -48,8 +60,9 @@ final class QuestionBlockGrouper {
                 .sorted(Comparator.comparingDouble(OcrMarkupParser.Block::y)
                         .thenComparingDouble(OcrMarkupParser.Block::x))
                 .toList();
+        int invalidDropped = blocks.size() - sorted.size();
         if (sorted.isEmpty()) {
-            return List.of();
+            return new Grouped(List.of(), new GroupStats(blocks.size(), invalidDropped, 0, 0));
         }
         double medianHeight = sorted.stream().mapToDouble(OcrMarkupParser.Block::h).sorted()
                 .toArray()[sorted.size() / 2];
@@ -63,15 +76,14 @@ final class QuestionBlockGrouper {
         double lastBottom = 0;
         boolean open = false;
         String currentSectionType = "";
+        int sectionHeaders = 0;
         for (OcrMarkupParser.Block block : sorted) {
             String line = block.text().strip();
             String sectionType = detectSectionHeader(line);
             if (!sectionType.isEmpty()) {
+                sectionHeaders++;
                 if (open) {
                     result.add(new Block(x0, y0, x1 - x0, y1 - y0, text.toString().strip(), resolveType(text.toString(), currentSectionType)));
-                    if (result.size() >= MAX_BLOCKS) {
-                        return result;
-                    }
                 }
                 open = false;
                 currentSectionType = sectionType;
@@ -82,9 +94,6 @@ final class QuestionBlockGrouper {
             if (!open || starts || gap) {
                 if (open) {
                     result.add(new Block(x0, y0, x1 - x0, y1 - y0, text.toString().strip(), resolveType(text.toString(), currentSectionType)));
-                    if (result.size() >= MAX_BLOCKS) {
-                        return result;
-                    }
                 }
                 open = true;
                 x0 = block.x();
@@ -107,7 +116,9 @@ final class QuestionBlockGrouper {
         if (open) {
             result.add(new Block(x0, y0, x1 - x0, y1 - y0, text.toString().strip(), resolveType(text.toString(), currentSectionType)));
         }
-        return result.size() <= MAX_BLOCKS ? result : result.subList(0, MAX_BLOCKS);
+        int truncated = Math.max(0, result.size() - MAX_BLOCKS);
+        List<Block> limited = truncated > 0 ? new ArrayList<>(result.subList(0, MAX_BLOCKS)) : result;
+        return new Grouped(limited, new GroupStats(blocks.size(), invalidDropped, sectionHeaders, truncated));
     }
 
     /** 识别分区标题文本（如「一、选择题」「二、填空题」）；不是分区标题返回空串。 */

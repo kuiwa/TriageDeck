@@ -118,6 +118,58 @@ class LearnSqlIT {
     }
 
     @Test
+    void should_delete_only_model_annotations_of_one_image() {
+        UUID taskId = UUID.randomUUID();
+        UUID imageA = UUID.randomUUID();
+        UUID imageB = UUID.randomUUID();
+        String owner = "subject-single-image";
+        taskRepository.insertTask(taskId, owner, childA, null, null, "", LocalDate.now(), "单图任务", Instant.now());
+        taskRepository.insertImage(imageA, taskId, 1, "a.jpg", "image/jpeg", 100, "single/a.jpg", Instant.now());
+        taskRepository.insertImage(imageB, taskId, 2, "b.jpg", "image/jpeg", 100, "single/b.jpg", Instant.now());
+        taskRepository.insertAnnotation(UUID.randomUUID(), taskId, imageA, 0.1, 0.1, 0.2, 0.2,
+                "A模型", "计算错误", "计算", "CORRECT", "", null, null, 0.8, "MODEL", Instant.now());
+        taskRepository.insertAnnotation(UUID.randomUUID(), taskId, imageB, 0.1, 0.1, 0.2, 0.2,
+                "B模型", "计算错误", "计算", "CORRECT", "", null, null, 0.8, "MODEL", Instant.now());
+        taskRepository.insertAnnotation(UUID.randomUUID(), taskId, imageA, 0.1, 0.5, 0.2, 0.2,
+                "A手工", "概念错误", "未分类", "WRONG", "", null, null, 1.0, "MANUAL", Instant.now());
+
+        assertThat(taskRepository.deleteModelAnnotations(taskId, imageA)).isEqualTo(1);
+        assertThat(taskRepository.findAnnotations(taskId))
+                .extracting(LearnAnnotationView::label)
+                .containsExactlyInAnyOrder("B模型", "A手工");
+    }
+
+    @Test
+    void should_save_and_read_image_diagnostics() {
+        UUID taskId = UUID.randomUUID();
+        UUID imageId = UUID.randomUUID();
+        String owner = "subject-diagnostics";
+        taskRepository.insertTask(taskId, owner, childA, null, null, "", LocalDate.now(), "诊断任务", Instant.now());
+        taskRepository.insertImage(imageId, taskId, 1, "p.jpg", "image/jpeg", 100, "diag/p.jpg", Instant.now());
+
+        taskRepository.saveImageDiagnostics(imageId, "<ref>raw</ref>", 5, 4, 1, 3, 3, 2,
+                "[{\"x\":0.1,\"y\":0.2,\"w\":0.3,\"h\":0.1,\"text\":\"题\"}]",
+                "[{\"x\":0.1,\"y\":0.2,\"w\":0.1,\"h\":0.1,\"text\":\"\"}]",
+                "truncated=1");
+
+        LearnTaskRepository.ImageDiagnosticsRow row = taskRepository
+                .findImageDiagnostics(taskId, imageId).orElseThrow();
+        assertThat(row.markerCount()).isEqualTo(5);
+        assertThat(row.ocrBlockCount()).isEqualTo(4);
+        assertThat(row.droppedCount()).isEqualTo(1);
+        assertThat(row.ocrGroupCount()).isEqualTo(3);
+        assertThat(row.candidateCount()).isEqualTo(3);
+        assertThat(row.redClusterCount()).isEqualTo(2);
+        assertThat(row.rawText()).isEqualTo("<ref>raw</ref>");
+        assertThat(row.pipelineNote()).isEqualTo("truncated=1");
+        assertThat(row.ocrBlocksJson()).contains("题");
+        var summary = taskRepository.summarizeDiagnostics(taskId);
+        assertThat(summary.markerCount()).isEqualTo(5);
+        assertThat(summary.ocrBlockCount()).isEqualTo(4);
+        assertThat(summary.droppedCount()).isEqualTo(1);
+    }
+
+    @Test
     void should_store_textbook_job_progress_and_draft() {
         UUID jobId = UUID.randomUUID();
         jobRepository.insert(jobId, OWNER, "三年级数学.docx", "application/pdf", 1024,

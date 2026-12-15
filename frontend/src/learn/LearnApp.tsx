@@ -19,6 +19,7 @@ import {
   type TextbookDraftStats,
   type ModelOption,
   type LearnUnit,
+  type TaskStats,
 } from "./api";
 import { AnnotationCanvas } from "./components/AnnotationCanvas";
 import { MarkdownView } from "./components/MarkdownView";
@@ -47,6 +48,52 @@ function distinctValues(values: string[]): string[] {
   return Array.from(new Set(values));
 }
 
+/** 前端按当前标注实时计算统计（ADR-0054 #77）：手动改状态后立即刷新，不依赖服务端缓存。 */
+function computeTaskStats(annotations: Annotation[], base?: TaskStats): TaskStats {
+  let wrong = 0;
+  let correct = 0;
+  let autoWrong = 0;
+  let manualWrong = 0;
+  let falsePositive = 0;
+  let modelCount = 0;
+  let confidenceSum = 0;
+  for (const annotation of annotations) {
+    const isWrong = annotation.status === "WRONG";
+    const isCorrect = annotation.status === "CORRECT";
+    if (isWrong) {
+      wrong++;
+      if (annotation.source === "MODEL") autoWrong++;
+      else manualWrong++;
+    }
+    if (isCorrect) {
+      correct++;
+      if (annotation.source === "MANUAL") falsePositive++;
+    }
+    if (annotation.source === "MODEL") {
+      modelCount++;
+      confidenceSum += annotation.confidence;
+    }
+  }
+  const round = (value: number) => Math.round(value * 1000) / 1000;
+  return {
+    total: annotations.length,
+    wrong,
+    correct,
+    autoWrong,
+    manualWrong,
+    falsePositive,
+    markRate: wrong === 0 ? 0 : round(autoWrong / wrong),
+    falsePositiveRate: wrong === 0 ? 0 : round(falsePositive / wrong),
+    avgConfidence: modelCount === 0 ? 0 : round(confidenceSum / modelCount),
+    ocrMarkerCount: base?.ocrMarkerCount,
+    ocrBlockCount: base?.ocrBlockCount,
+    ocrGroupCount: base?.ocrGroupCount,
+    candidateCount: base?.candidateCount,
+    droppedCount: base?.droppedCount,
+    missedRate: base?.missedRate,
+  };
+}
+
 function sortGrades(values: string[]): string[] {
   const rank = (value: string) => {
     const index = GRADE_ORDER.indexOf(value);
@@ -72,6 +119,9 @@ export function LearnApp() {
   const [modelId, setModelId] = useState("");
   const [useModel, setUseModel] = useState<boolean>(
     () => window.localStorage.getItem("triagedeck.learn.useModel") !== "false",
+  );
+  const [useRedInk, setUseRedInk] = useState<boolean>(
+    () => window.localStorage.getItem("triagedeck.learn.useRedInk") !== "false",
   );
 
   useEffect(() => {
@@ -226,6 +276,17 @@ export function LearnApp() {
           />
           <span>识别调用大模型</span>
         </label>
+        <label className="learn-model-toggle">
+          <input
+            type="checkbox"
+            checked={useRedInk}
+            onChange={e => {
+              setUseRedInk(e.target.checked);
+              window.localStorage.setItem("triagedeck.learn.useRedInk", String(e.target.checked));
+            }}
+          />
+          <span>红迹兜底</span>
+        </label>
         {models.length > 0 && (
           <label className="learn-model-select">
             <span>模型</span>
@@ -285,6 +346,7 @@ export function LearnApp() {
           onSelectChild={setActiveChildId}
           modelId={modelId}
           useModel={useModel}
+          useRedInk={useRedInk}
           tasks={tasks}
           activeTask={activeTask}
           onSelectTask={setActiveTaskId}
@@ -551,6 +613,7 @@ function TasksPanel(props: {
   onSelectChild: (id: string | null) => void;
   modelId: string;
   useModel: boolean;
+  useRedInk: boolean;
   tasks: Task[];
   activeTask: Task | null;
   onSelectTask: (id: string | null) => void;
@@ -669,6 +732,10 @@ function TasksPanel(props: {
       setUploadPercent(null);
     }
   };
+
+  const stats = props.activeTask?.stats
+    ? computeTaskStats(props.activeTask.annotations, props.activeTask.stats)
+    : null;
 
   return (
     <main className="learn-main">
@@ -901,7 +968,16 @@ function TasksPanel(props: {
                   <button
                     className="learn-primary"
                     disabled={props.activeTask.imageCount === 0 || props.activeTask.status === "ANALYZING"}
-                    onClick={() => run(() => learnApi.analyze(props.activeTask!.id, props.modelId, props.useModel))}
+                    onClick={() =>
+                      run(() =>
+                        learnApi.analyze(
+                          props.activeTask!.id,
+                          props.modelId,
+                          props.useModel,
+                          props.useRedInk,
+                        ),
+                      )
+                    }
                   >
                     {props.activeTask.annotations.length > 0 ? "重新识别" : "识别错题"}
                   </button>
@@ -935,7 +1011,7 @@ function TasksPanel(props: {
               )}
               {props.activeTask.errorMessage && <p className="learn-warn">{props.activeTask.errorMessage}</p>}
               <p className="learn-hint">建议每页单独拍照，一页一张；长边至少 1200px，避免长截图与压缩转发图。</p>
-              {props.activeTask.stats && (
+              {stats && (
                 <div className="learn-stats">
                   <label className="learn-stats-toggle">
                     <input
@@ -950,14 +1026,25 @@ function TasksPanel(props: {
                   </label>
                   {showStats && (
                     <div className="learn-stats-grid">
-                      <span>错题 {props.activeTask.stats.wrong}</span>
-                      <span>正确 {props.activeTask.stats.correct}</span>
-                      <span>自动标记 {props.activeTask.stats.autoWrong}</span>
-                      <span>人工错题 {props.activeTask.stats.manualWrong}</span>
-                      <span>误标改回 {props.activeTask.stats.falsePositive}</span>
-                      <span>错题标记率 {Math.round(props.activeTask.stats.markRate * 100)}%</span>
-                      <span>标记错误率 {Math.round(props.activeTask.stats.falsePositiveRate * 100)}%</span>
-                      <span>平均置信度 {Math.round(props.activeTask.stats.avgConfidence * 100)}%</span>
+                      <span>错题 {stats.wrong}</span>
+                      <span>正确 {stats.correct}</span>
+                      <span>自动标记 {stats.autoWrong}</span>
+                      <span>人工错题 {stats.manualWrong}</span>
+                      <span>误标改回 {stats.falsePositive}</span>
+                      <span>错题标记率 {Math.round(stats.markRate * 100)}%</span>
+                      <span>标记错误率 {Math.round(stats.falsePositiveRate * 100)}%</span>
+                      <span>平均置信度 {Math.round(stats.avgConfidence * 100)}%</span>
+                      <span>标记总数 {stats.total}</span>
+                      {stats.droppedCount !== undefined && (
+                        <span>遗漏比例 {Math.round((stats.missedRate ?? 0) * 100)}%</span>
+                      )}
+                      {stats.ocrMarkerCount !== undefined && (
+                        <span>
+                          OCR 标记 {stats.ocrMarkerCount} · 块 {stats.ocrBlockCount ?? 0} · 题块{" "}
+                          {stats.ocrGroupCount ?? 0} · 候选 {stats.candidateCount ?? 0} · 丢弃{" "}
+                          {stats.droppedCount ?? 0}
+                        </span>
+                      )}
                     </div>
                   )}
                 </div>
@@ -970,6 +1057,9 @@ function TasksPanel(props: {
               {uploadHint && <p className="learn-warn">{uploadHint}</p>}
               <AnnotationCanvas
                 task={props.activeTask}
+                modelId={props.modelId}
+                useModel={props.useModel}
+                useRedInk={props.useRedInk}
                 onChanged={() => props.onReload(props.activeChildId)}
                 onError={props.onError}
               />

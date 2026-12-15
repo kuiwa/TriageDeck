@@ -716,6 +716,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/learn/tasks/{taskId}/images/{imageId}/analyze": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 单张图片重新识别（#62，权限 learn:write） */
+        post: operations["analyzeLearnTaskImage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/learn/tasks/{taskId}/images/{imageId}/diagnostics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 单图识别诊断（#63，权限 learn:read；OCR 原始文本与各阶段计数） */
+        get: operations["getLearnTaskImageDiagnostics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/learn/tasks/{taskId}/analyze": {
         parameters: {
             query?: never;
@@ -1444,6 +1478,35 @@ export interface components {
             markRate: number;
             falsePositiveRate: number;
             avgConfidence: number;
+            ocrMarkerCount: number;
+            ocrBlockCount: number;
+            ocrGroupCount: number;
+            candidateCount: number;
+            droppedCount: number;
+            missedRate: number;
+        };
+        LearnImageDiagnosticsView: {
+            /** Format: uuid */
+            imageId: string;
+            ordinal: number;
+            fileName: string;
+            pipelineNote: string;
+            markerCount: number;
+            ocrBlockCount: number;
+            droppedCount: number;
+            ocrGroupCount: number;
+            candidateCount: number;
+            redClusterCount: number;
+            ocrBlocks: components["schemas"]["LearnDiagnosticsBox"][];
+            redClusters: components["schemas"]["LearnDiagnosticsBox"][];
+            rawText: string;
+        };
+        LearnDiagnosticsBox: {
+            x: number;
+            y: number;
+            w: number;
+            h: number;
+            text: string;
         };
         LearnTaskSummaryView: {
             /** Format: uuid */
@@ -3006,11 +3069,76 @@ export interface operations {
             404: components["responses"]["NotFound"];
         };
     };
+    analyzeLearnTaskImage: {
+        parameters: {
+            query?: {
+                modelId?: string;
+                useModel?: boolean;
+                useRedInk?: boolean;
+            };
+            header?: never;
+            path: {
+                taskId: string;
+                imageId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已进入 ANALYZING */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearnTaskView"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description 任务正在识别中 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getLearnTaskImageDiagnostics: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                taskId: string;
+                imageId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 诊断数据 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearnImageDiagnosticsView"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
     analyzeLearnTask: {
         parameters: {
             query?: {
                 modelId?: string;
                 useModel?: boolean;
+                useRedInk?: boolean;
             };
             header?: never;
             path: {

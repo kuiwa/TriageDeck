@@ -34,6 +34,22 @@ class LearnTaskStatsTest {
     }
 
     @Test
+    void should_include_diagnostics_and_missed_rate() {
+        var diagnostics = new com.triagedeck.learn.repo.LearnTaskRepository.DiagnosticsSummary(
+                10, 9, 2, 7, 7, 3);
+
+        LearnTaskStatsView stats = LearnTaskService.statsOf(
+                List.of(annotation("WRONG", "MODEL", 0.9)), diagnostics);
+
+        assertThat(stats.ocrMarkerCount()).isEqualTo(10);
+        assertThat(stats.ocrBlockCount()).isEqualTo(9);
+        assertThat(stats.ocrGroupCount()).isEqualTo(7);
+        assertThat(stats.candidateCount()).isEqualTo(7);
+        assertThat(stats.droppedCount()).isEqualTo(2);
+        assertThat(stats.missedRate()).isEqualTo(0.222);
+    }
+
+    @Test
     void should_return_zero_rates_when_no_wrong() {
         LearnTaskStatsView stats = LearnTaskService.statsOf(List.of());
 

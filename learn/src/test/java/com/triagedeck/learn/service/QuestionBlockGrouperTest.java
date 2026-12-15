@@ -51,6 +51,24 @@ class QuestionBlockGrouperTest {
     }
 
     @Test
+    void should_report_group_stats_and_not_truncate_at_forty() {
+        List<OcrMarkupParser.Block> blocks = new java.util.ArrayList<>();
+        blocks.add(block("一、选择题", 0.05, 0.01, 0.2, 0.02));
+        blocks.add(block("  ", 0.5, 0.5, 0.0, 0.0));
+        for (int i = 1; i <= 45; i++) {
+            blocks.add(block(i + ". 第 " + i + " 题", 0.1, 0.02 * i + 0.02, 0.5, 0.02));
+        }
+
+        var grouped = QuestionBlockGrouper.groupWithStats(blocks);
+
+        assertThat(grouped.blocks()).hasSize(45);
+        assertThat(grouped.stats().inputBlocks()).isEqualTo(47);
+        assertThat(grouped.stats().invalidDropped()).isEqualTo(1);
+        assertThat(grouped.stats().sectionHeaders()).isEqualTo(1);
+        assertThat(grouped.stats().truncated()).isZero();
+    }
+
+    @Test
     void should_return_empty_for_blank_blocks() {
         assertThat(QuestionBlockGrouper.group(List.of())).isEmpty();
         assertThat(QuestionBlockGrouper.group(List.of(block("  ", 0, 0, 0, 0)))).isEmpty();

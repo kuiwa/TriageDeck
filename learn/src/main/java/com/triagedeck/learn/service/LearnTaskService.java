@@ -13,8 +13,11 @@ import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.triagedeck.learn.api.LearnAnnotationRequest;
 import com.triagedeck.learn.api.LearnAnnotationView;
+import com.triagedeck.learn.api.LearnImageDiagnosticsView;
 import com.triagedeck.learn.api.LearnRetrievalCandidate;
 import com.triagedeck.learn.api.LearnChapterView;
 import com.triagedeck.learn.api.LearnGradeView;
@@ -69,6 +72,7 @@ public class LearnTaskService {
     private final LearnRetrievalService retrievalService;
     private final ModelGateway modelGateway;
     private final LearnProperties properties;
+    private final ObjectMapper objectMapper;
     private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
 
     public LearnTaskService(LearnTaskRepository taskRepository,
@@ -79,7 +83,8 @@ public class LearnTaskService {
                             LearnAnalysisService analysisService,
                             LearnRetrievalService retrievalService,
                             ModelGateway modelGateway,
-                            LearnProperties properties) {
+                            LearnProperties properties,
+                            ObjectMapper objectMapper) {
         this.taskRepository = taskRepository;
         this.summaryRepository = summaryRepository;
         this.textbookRepository = textbookRepository;
@@ -89,6 +94,7 @@ public class LearnTaskService {
         this.retrievalService = retrievalService;
         this.modelGateway = modelGateway;
         this.properties = properties;
+        this.objectMapper = objectMapper;
     }
 
     @PreDestroy
@@ -197,11 +203,20 @@ public class LearnTaskService {
                         .toList(),
                 annotations,
                 summaryRepository.existsSummary(taskId),
-                statsOf(annotations));
+                statsOf(annotations, taskRepository.summarizeDiagnostics(taskId)));
     }
 
     /** 识别统计（ADR-0053 #78）：按当前标注计算，随人工修改动态变化。 */
     static LearnTaskStatsView statsOf(List<LearnAnnotationView> annotations) {
+        return statsOf(annotations, LearnTaskRepository.DiagnosticsSummary.EMPTY);
+    }
+
+    /**
+     * 识别统计（ADR-0054 #78）：在标注统计之上加入 OCR 各阶段数量，
+     * {@code missedRate} = 丢弃数 / (Ocr 题块数 + 丢弃数)，用于区分 OCR 丢块与后续环节丢弃。
+     */
+    static LearnTaskStatsView statsOf(List<LearnAnnotationView> annotations,
+                                      LearnTaskRepository.DiagnosticsSummary diagnostics) {
         int total = annotations.size();
         int wrong = 0;
         int correct = 0;
@@ -237,8 +252,16 @@ public class LearnTaskService {
                 : Math.round((double) falsePositive / wrong * 1000.0) / 1000.0;
         double avgConfidence = modelCount == 0 ? 0.0
                 : Math.round(confidenceSum / modelCount * 1000.0) / 1000.0;
+        LearnTaskRepository.DiagnosticsSummary diag = diagnostics == null
+                ? LearnTaskRepository.DiagnosticsSummary.EMPTY : diagnostics;
+        int dropped = diag.droppedCount();
+        int groupTotal = diag.ocrGroupCount() + dropped;
+        double missedRate = groupTotal == 0 ? 0.0
+                : Math.round((double) dropped / groupTotal * 1000.0) / 1000.0;
         return new LearnTaskStatsView(total, wrong, correct, autoWrong, manualWrong,
-                falsePositive, markRate, falsePositiveRate, avgConfidence);
+                falsePositive, markRate, falsePositiveRate, avgConfidence,
+                diag.markerCount(), diag.ocrBlockCount(), diag.ocrGroupCount(),
+                diag.candidateCount(), dropped, missedRate);
     }
 
     @Transactional(readOnly = true)
@@ -330,16 +353,22 @@ public class LearnTaskService {
     /** 触发异步分析，立即返回 ANALYZING；重复触发按幂等处理（已在分析中则直接返回）。 */
     @Transactional
     public LearnTaskView startAnalysis(CurrentActor actor, UUID taskId) {
-        return startAnalysis(actor, taskId, "", false);
+        return startAnalysis(actor, taskId, "", false, true);
     }
 
     @Transactional
     public LearnTaskView startAnalysis(CurrentActor actor, UUID taskId, String modelId) {
-        return startAnalysis(actor, taskId, modelId, false);
+        return startAnalysis(actor, taskId, modelId, false, true);
     }
 
     @Transactional
     public LearnTaskView startAnalysis(CurrentActor actor, UUID taskId, String modelId, boolean useModel) {
+        return startAnalysis(actor, taskId, modelId, useModel, true);
+    }
+
+    @Transactional
+    public LearnTaskView startAnalysis(CurrentActor actor, UUID taskId, String modelId,
+                                       boolean useModel, boolean useRedInk) {
         LearnTaskRepository.TaskRow task = requireTask(actor, taskId);
         if (LearnTaskStatus.ANALYZING.name().equals(task.status())) {
             return detail(actor, taskId);
@@ -351,12 +380,7 @@ public class LearnTaskService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         }
         String effectiveModel = modelId == null ? "" : modelId.strip();
-        if (useModel && !effectiveModel.isEmpty()) {
-            if (!modelGateway.isConfigured(effectiveModel)
-                    || modelGateway.visionModelName(effectiveModel).isBlank()) {
-                throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
-            }
-        }
+        validateModelForAnalysis(useModel, effectiveModel);
         TaskScope scope = scopeFor(actor, task);
         taskRepository.updateState(taskId, LearnTaskStatus.ANALYZING.name(), 1, "", Instant.now());
         String subject = scope.subject();
@@ -365,8 +389,68 @@ public class LearnTaskService {
         String unitPrefix = scope.unitPrefix();
         boolean callModel = useModel;
         executor.submit(() -> analysisService.analyze(taskId, subject, gradeName, effectiveModel,
-                callModel, textbookId, unitPrefix));
+                callModel, useRedInk, textbookId, unitPrefix));
         return detail(actor, taskId);
+    }
+
+    /** 单张图片重新识别（ADR-0054 #76）：只清理/重建该图的 MODEL 标注，不影响其他图片与手工标注。 */
+    @Transactional
+    public LearnTaskView startImageAnalysis(CurrentActor actor, UUID taskId, UUID imageId,
+                                            String modelId, boolean useModel, boolean useRedInk) {
+        LearnTaskRepository.TaskRow task = requireTask(actor, taskId);
+        requireImage(taskId, imageId);
+        if (LearnTaskStatus.ANALYZING.name().equals(task.status())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "task is analyzing");
+        }
+        String effectiveModel = modelId == null ? "" : modelId.strip();
+        validateModelForAnalysis(useModel, effectiveModel);
+        TaskScope scope = scopeFor(actor, task);
+        taskRepository.updateState(taskId, LearnTaskStatus.ANALYZING.name(), 1, "", Instant.now());
+        String subject = scope.subject();
+        String gradeName = scope.grade();
+        UUID textbookId = scope.textbookId();
+        String unitPrefix = scope.unitPrefix();
+        executor.submit(() -> analysisService.analyzeSingleImage(taskId, imageId, subject, gradeName,
+                effectiveModel, useModel, useRedInk, textbookId, unitPrefix));
+        return detail(actor, taskId);
+    }
+
+    private void validateModelForAnalysis(boolean useModel, String effectiveModel) {
+        if (useModel && !effectiveModel.isEmpty()) {
+            if (!modelGateway.isConfigured(effectiveModel)
+                    || modelGateway.visionModelName(effectiveModel).isBlank()) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+            }
+        }
+    }
+
+    /** 单图识别管线诊断（ADR-0054 #80）：OCR 原始文本、各阶段数量与坐标框。 */
+    @Transactional(readOnly = true)
+    public LearnImageDiagnosticsView imageDiagnostics(CurrentActor actor, UUID taskId, UUID imageId) {
+        requireTask(actor, taskId);
+        LearnTaskRepository.ImageDiagnosticsRow row = taskRepository
+                .findImageDiagnostics(taskId, imageId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        return new LearnImageDiagnosticsView(
+                row.imageId(), row.ordinal(), row.fileName(), row.pipelineNote(),
+                row.markerCount(), row.ocrBlockCount(), row.droppedCount(), row.ocrGroupCount(),
+                row.candidateCount(), row.redClusterCount(),
+                parseDiagnosticsBoxes(row.ocrBlocksJson()),
+                parseDiagnosticsBoxes(row.redClustersJson()),
+                row.rawText());
+    }
+
+    private List<LearnImageDiagnosticsView.DiagnosticsBox> parseDiagnosticsBoxes(String json) {
+        if (json == null || json.isBlank()) {
+            return List.of();
+        }
+        try {
+            return objectMapper.readValue(json,
+                    new TypeReference<List<LearnImageDiagnosticsView.DiagnosticsBox>>() { });
+        } catch (Exception e) {
+            log.warn("action=learn_diagnostics_parse_failed reason={}", e.getClass().getSimpleName());
+            return List.of();
+        }
     }
 
     @Transactional

@@ -17,11 +17,15 @@ final class OcrMarkupParser {
     record Block(String text, double x, double y, double w, double h) {
     }
 
-    record Parsed(String plainText, List<Block> blocks) {
+    record Parsed(String plainText, List<Block> blocks, int markerCount, int droppedCount) {
+        Parsed(String plainText, List<Block> blocks) {
+            this(plainText, blocks, blocks.size(), 0);
+        }
     }
 
+    // 容错：ref 与 box 之间允许多余空白，坐标括号允许单/双中括号（DeepSeek 偶发格式差异）
     private static final Pattern BLOCK = Pattern.compile(
-            "<\\|ref\\|>(.*?)<\\|/ref\\|><\\|box\\|>\\[\\[(-?\\d+)\\s*,\\s*(-?\\d+)\\s*,\\s*(-?\\d+)\\s*,\\s*(-?\\d+)\\]\\]<\\|/box\\|>",
+            "<\\|ref\\|>(.*?)<\\|/ref\\|>\\s*<\\|box\\|>\\s*\\[\\[?\\s*(-?\\d+)\\s*,\\s*(-?\\d+)\\s*,\\s*(-?\\d+)\\s*,\\s*(-?\\d+)\\s*\\]\\]?\\s*<\\|/box\\|>",
             Pattern.DOTALL);
     private static final double SCALE = 1000.0;
 
@@ -30,7 +34,7 @@ final class OcrMarkupParser {
 
     static Parsed parse(String raw) {
         if (raw == null || raw.isBlank()) {
-            return new Parsed("", List.of());
+            return new Parsed("", List.of(), 0, 0);
         }
         String normalized = raw.replace('｜', '|');
         List<Block> blocks = new ArrayList<>();
@@ -43,14 +47,31 @@ final class OcrMarkupParser {
                 blocks.add(toBlock(text, matcher));
             }
         }
+        int markerCount = markerCount(normalized);
+        int droppedCount = Math.max(0, markerCount - blocks.size());
         if (blocks.isEmpty()) {
             String stripped = BLOCK.matcher(normalized).replaceAll(" ")
                     .replace("<|ref|>", " ").replace("<|/ref|>", " ")
                     .replace("<|box|>", " ").replace("<|/box|>", " ")
                     .strip();
-            return new Parsed(stripped, List.of());
+            return new Parsed(stripped, List.of(), markerCount, droppedCount);
         }
-        return new Parsed(plain.toString().strip(), blocks);
+        return new Parsed(plain.toString().strip(), blocks, markerCount, droppedCount);
+    }
+
+    private static int markerCount(String normalized) {
+        int boxes = count(normalized, "<|box|>");
+        return boxes > 0 ? boxes : count(normalized, "<|ref|>");
+    }
+
+    private static int count(String value, String needle) {
+        int count = 0;
+        int index = 0;
+        while ((index = value.indexOf(needle, index)) >= 0) {
+            count++;
+            index += needle.length();
+        }
+        return count;
     }
 
     private static Block toBlock(String text, Matcher matcher) {

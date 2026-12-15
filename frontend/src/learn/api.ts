@@ -266,6 +266,36 @@ export interface TaskStats {
   markRate: number;
   falsePositiveRate: number;
   avgConfidence: number;
+  ocrMarkerCount?: number;
+  ocrBlockCount?: number;
+  ocrGroupCount?: number;
+  candidateCount?: number;
+  droppedCount?: number;
+  missedRate?: number;
+}
+
+export interface DiagnosticsBox {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  text: string;
+}
+
+export interface ImageDiagnostics {
+  imageId: string;
+  ordinal: number;
+  fileName: string;
+  pipelineNote: string;
+  markerCount: number;
+  ocrBlockCount: number;
+  droppedCount: number;
+  ocrGroupCount: number;
+  candidateCount: number;
+  redClusterCount: number;
+  ocrBlocks: DiagnosticsBox[];
+  redClusters: DiagnosticsBox[];
+  rawText: string;
 }
 
 export interface LearnUnit {
@@ -432,14 +462,37 @@ export const learnApi = {
     learnFetch(`/api/learn/tasks/${taskId}`, { method: "DELETE" }).then(r =>
       r.ok ? undefined : json<never>(r, "TASK_FAILED"),
     ),
-  analyze: (taskId: string, modelId?: string, useModel = false) => {
+  analyze: (taskId: string, modelId?: string, useModel = false, useRedInk = true) => {
     const params = new URLSearchParams();
     if (modelId) params.set("modelId", modelId);
     params.set("useModel", String(useModel));
+    params.set("useRedInk", String(useRedInk));
     return learnFetch(`/api/learn/tasks/${taskId}/analyze?${params.toString()}`, { method: "POST" }).then(r =>
       json<Task>(r, "TASK_FAILED"),
     );
   },
+  /** 单张图片重新识别（ADR-0054 #76）。 */
+  analyzeImage: (
+    taskId: string,
+    imageId: string,
+    modelId?: string,
+    useModel = false,
+    useRedInk = true,
+  ) => {
+    const params = new URLSearchParams();
+    if (modelId) params.set("modelId", modelId);
+    params.set("useModel", String(useModel));
+    params.set("useRedInk", String(useRedInk));
+    return learnFetch(
+      `/api/learn/tasks/${taskId}/images/${imageId}/analyze?${params.toString()}`,
+      { method: "POST" },
+    ).then(r => json<Task>(r, "TASK_FAILED"));
+  },
+  /** 单图识别诊断（ADR-0054 #80）：OCR 原始文本、各阶段数量与坐标框。 */
+  imageDiagnostics: (taskId: string, imageId: string) =>
+    learnFetch(`/api/learn/tasks/${taskId}/images/${imageId}/diagnostics`).then(r =>
+      json<ImageDiagnostics>(r, "DIAGNOSTICS_FAILED"),
+    ),
 
   /** 图片必须带 Bearer，所以先取 blob 再转 objectURL。 */
   imageBlob: async (taskId: string, imageId: string): Promise<Blob> => {

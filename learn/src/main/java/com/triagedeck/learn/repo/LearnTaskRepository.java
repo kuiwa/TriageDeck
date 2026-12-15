@@ -51,6 +51,34 @@ public class LearnTaskRepository {
             String storagePath) {
     }
 
+    /** 单图诊断快照（V11，ADR-0054）。 */
+    public record ImageDiagnosticsRow(
+            UUID imageId,
+            int ordinal,
+            String fileName,
+            String rawText,
+            int markerCount,
+            int ocrBlockCount,
+            int droppedCount,
+            int ocrGroupCount,
+            int candidateCount,
+            int redClusterCount,
+            String ocrBlocksJson,
+            String redClustersJson,
+            String pipelineNote) {
+    }
+
+    /** 任务级诊断计数汇总，用于识别统计里的 OCR/候选/遗漏比例。 */
+    public record DiagnosticsSummary(
+            int markerCount,
+            int ocrBlockCount,
+            int droppedCount,
+            int ocrGroupCount,
+            int candidateCount,
+            int redClusterCount) {
+        public static final DiagnosticsSummary EMPTY = new DiagnosticsSummary(0, 0, 0, 0, 0, 0);
+    }
+
     private final NamedParameterJdbcTemplate jdbc;
 
     public LearnTaskRepository(NamedParameterJdbcTemplate jdbc) {
@@ -229,6 +257,84 @@ public class LearnTaskRepository {
         return jdbc.update(
                 "delete from learn_annotation where task_id = :taskId and source = 'MODEL'",
                 new MapSqlParameterSource("taskId", taskId));
+    }
+
+    /** 单图重新识别只清理该图的模型标注，避免影响同任务其他图片（ADR-0054 #76）。 */
+    public int deleteModelAnnotations(UUID taskId, UUID imageId) {
+        return jdbc.update(
+                "delete from learn_annotation where task_id = :taskId and image_id = :imageId "
+                        + "and source = 'MODEL'",
+                new MapSqlParameterSource()
+                        .addValue("taskId", taskId)
+                        .addValue("imageId", imageId));
+    }
+
+    public void saveImageDiagnostics(UUID imageId, String rawText, int markerCount, int ocrBlockCount,
+                                     int droppedCount, int ocrGroupCount, int candidateCount,
+                                     int redClusterCount, String ocrBlocksJson,
+                                     String redClustersJson, String pipelineNote) {
+        jdbc.update(
+                "update learn_task_image set ocr_raw_text = :rawText, ocr_marker_count = :markerCount, "
+                        + "  ocr_block_count = :blockCount, ocr_dropped_count = :droppedCount, "
+                        + "  ocr_group_count = :groupCount, candidate_count = :candidateCount, "
+                        + "  red_cluster_count = :redClusterCount, ocr_blocks_json = :blocksJson, "
+                        + "  red_clusters_json = :clustersJson, pipeline_note = :note "
+                        + "where id = :imageId",
+                new MapSqlParameterSource()
+                        .addValue("imageId", imageId)
+                        .addValue("rawText", rawText == null ? "" : rawText)
+                        .addValue("markerCount", markerCount)
+                        .addValue("blockCount", ocrBlockCount)
+                        .addValue("droppedCount", droppedCount)
+                        .addValue("groupCount", ocrGroupCount)
+                        .addValue("candidateCount", candidateCount)
+                        .addValue("redClusterCount", redClusterCount)
+                        .addValue("blocksJson", ocrBlocksJson == null ? "[]" : ocrBlocksJson)
+                        .addValue("clustersJson", redClustersJson == null ? "[]" : redClustersJson)
+                        .addValue("note", pipelineNote == null ? "" : truncate(pipelineNote, 500)));
+    }
+
+    public Optional<ImageDiagnosticsRow> findImageDiagnostics(UUID taskId, UUID imageId) {
+        return jdbc.query(
+                "select id, ordinal, file_name, ocr_raw_text, ocr_marker_count, ocr_block_count, "
+                        + "  ocr_dropped_count, ocr_group_count, candidate_count, red_cluster_count, "
+                        + "  ocr_blocks_json, red_clusters_json, pipeline_note "
+                        + "from learn_task_image where task_id = :taskId and id = :imageId",
+                new MapSqlParameterSource().addValue("taskId", taskId).addValue("imageId", imageId),
+                (rs, rowNum) -> new ImageDiagnosticsRow(
+                        rs.getObject("id", UUID.class),
+                        rs.getInt("ordinal"),
+                        rs.getString("file_name"),
+                        rs.getString("ocr_raw_text"),
+                        rs.getInt("ocr_marker_count"),
+                        rs.getInt("ocr_block_count"),
+                        rs.getInt("ocr_dropped_count"),
+                        rs.getInt("ocr_group_count"),
+                        rs.getInt("candidate_count"),
+                        rs.getInt("red_cluster_count"),
+                        rs.getString("ocr_blocks_json"),
+                        rs.getString("red_clusters_json"),
+                        rs.getString("pipeline_note"))).stream().findFirst();
+    }
+
+    public DiagnosticsSummary summarizeDiagnostics(UUID taskId) {
+        DiagnosticsSummary summary = jdbc.queryForObject(
+                "select coalesce(sum(ocr_marker_count), 0) as markers, "
+                        + "  coalesce(sum(ocr_block_count), 0) as blocks, "
+                        + "  coalesce(sum(ocr_dropped_count), 0) as dropped, "
+                        + "  coalesce(sum(ocr_group_count), 0) as groups, "
+                        + "  coalesce(sum(candidate_count), 0) as candidates, "
+                        + "  coalesce(sum(red_cluster_count), 0) as clusters "
+                        + "from learn_task_image where task_id = :taskId",
+                new MapSqlParameterSource("taskId", taskId),
+                (rs, rowNum) -> new DiagnosticsSummary(
+                        rs.getInt("markers"),
+                        rs.getInt("blocks"),
+                        rs.getInt("dropped"),
+                        rs.getInt("groups"),
+                        rs.getInt("candidates"),
+                        rs.getInt("clusters")));
+        return summary == null ? DiagnosticsSummary.EMPTY : summary;
     }
 
     public void insertAnnotation(UUID id, UUID taskId, UUID imageId, double x, double y,

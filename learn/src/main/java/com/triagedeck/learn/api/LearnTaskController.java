@@ -114,7 +114,29 @@ public class LearnTaskController {
     public LearnTaskView analyze(@AuthenticationPrincipal CurrentActor actor,
                                  @PathVariable UUID taskId,
                                  @RequestParam(required = false) String modelId,
-                                 @RequestParam(required = false, defaultValue = "true") boolean useModel) {
-        return service.startAnalysis(actor, taskId, modelId, useModel);
+                                 @RequestParam(required = false, defaultValue = "true") boolean useModel,
+                                 @RequestParam(required = false, defaultValue = "true") boolean useRedInk) {
+        return service.startAnalysis(actor, taskId, modelId, useModel, useRedInk);
+    }
+
+    /** 单张图片重新识别（ADR-0054 #76）。 */
+    @PostMapping("/api/learn/tasks/{taskId}/images/{imageId}/analyze")
+    @RequirePermission(obj = "learn", act = "write")
+    public LearnTaskView analyzeImage(@AuthenticationPrincipal CurrentActor actor,
+                                      @PathVariable UUID taskId,
+                                      @PathVariable UUID imageId,
+                                      @RequestParam(required = false) String modelId,
+                                      @RequestParam(required = false, defaultValue = "true") boolean useModel,
+                                      @RequestParam(required = false, defaultValue = "true") boolean useRedInk) {
+        return service.startImageAnalysis(actor, taskId, imageId, modelId, useModel, useRedInk);
+    }
+
+    /** 单图识别管线诊断（ADR-0054 #80）：OCR 原始输出与各阶段计数。 */
+    @GetMapping("/api/learn/tasks/{taskId}/images/{imageId}/diagnostics")
+    @RequirePermission(obj = "learn", act = "read")
+    public LearnImageDiagnosticsView diagnostics(@AuthenticationPrincipal CurrentActor actor,
+                                                 @PathVariable UUID taskId,
+                                                 @PathVariable UUID imageId) {
+        return service.imageDiagnostics(actor, taskId, imageId);
     }
 }
