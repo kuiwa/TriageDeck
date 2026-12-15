@@ -73,5 +73,6 @@
 
 ## 提交记录
 
-- commit-id：`c290ec6`
+- commit-id：`c290ec6`（功能）；squash 合并 `60c91143`（PR #91）
 - 提交信息：`T75-78(learn): OCR 题型启发式、管线重排、红迹兜底与统计`
+- 生产：CI 与 CD 成功；线上 `learn.kevivian.com` 资源 `learn-QVBP3ANn.js` / `learn-DBo6QlqI.css`，首页 200、健康端点 200
