@@ -454,7 +454,6 @@ export function AnnotationCanvas(props: {
           </button>
           {mode === "view" ? (
             <>
-              <span className="learn-hint">查看模式：可缩放查看题目，点「编辑标注」修改框与描述。</span>
               <button className="learn-primary" onClick={() => setMode("edit")}>
                 编辑标注
               </button>
@@ -494,69 +493,6 @@ export function AnnotationCanvas(props: {
         <span className="legend-item legend-manual">手工</span>
         <span className="legend-item legend-deleted">已删除</span>
       </div>
-
-      {!hideImage && (
-      <div className="annotator-viewport">
-        <div
-          ref={surfaceRef}
-          className={`annotator-surface ${mode === "edit" ? "editing" : "viewing"}`}
-          style={{ width: `${zoom * 100}%` }}
-          onPointerDown={onPointerDown}
-          onPointerMove={onPointerMove}
-          onPointerUp={onPointerUp}
-          onPointerCancel={onPointerUp}
-        >
-          {imageUrl && <img src={imageUrl} alt={`试卷第 ${image?.ordinal} 页`} draggable={false} />}
-          {visibleAnnotations.map(annotation => {
-            const box = pending?.id === annotation.id ? pending.box : annotation;
-            const selectedBox = annotation.id === selectedId;
-            const deleted = annotation.status === "DELETED";
-            const lowConfidence = annotation.source === "MODEL" && annotation.confidence < LOW_CONFIDENCE;
-            const sourceClass = deleted ? "deleted" : annotation.source === "MODEL" ? "model" : "manual";
-            const badge = deleted ? "已删除"
-              : annotation.source === "MODEL" ? (lowConfidence ? "AI·待确认" : "AI") : "手工";
-            return (
-              <div
-                key={annotation.id}
-                className={`box ${sourceClass}${selectedBox ? " selected" : ""}${lowConfidence && !deleted ? " low" : ""}`}
-                style={{
-                  left: `${box.x * 100}%`,
-                  top: `${box.y * 100}%`,
-                  width: `${box.w * 100}%`,
-                  height: `${box.h * 100}%`,
-                }}
-                onPointerDown={event => startBoxInteraction(event, annotation, "move")}
-              >
-                <span>{annotation.label}</span>
-                <em className="box-badge">{badge}</em>
-                {selectedBox && mode === "edit" && (
-                  <>
-                    {(["nw", "ne", "sw", "se"] as Corner[]).map(corner => (
-                      <i
-                        key={corner}
-                        className={`box-handle ${corner}`}
-                        onPointerDown={event => startBoxInteraction(event, annotation, "resize", corner)}
-                      />
-                    ))}
-                  </>
-                )}
-              </div>
-            );
-          })}
-          {draft && mode === "edit" && (
-            <div
-              className="box draft"
-              style={{
-                left: `${draft.x * 100}%`,
-                top: `${draft.y * 100}%`,
-                width: `${draft.w * 100}%`,
-                height: `${draft.h * 100}%`,
-              }}
-            />
-          )}
-        </div>
-      </div>
-      )}
 
       {mode === "edit" && (draft || selected) && (
         <div className="annotator-form">
@@ -665,6 +601,69 @@ export function AnnotationCanvas(props: {
             </li>
           ))}
         </ul>
+      )}
+
+      {!hideImage && (
+        <div className="annotator-viewport">
+          <div
+            ref={surfaceRef}
+            className={`annotator-surface ${mode === "edit" ? "editing" : "viewing"}`}
+            style={{ width: `${zoom * 100}%` }}
+            onPointerDown={onPointerDown}
+            onPointerMove={onPointerMove}
+            onPointerUp={onPointerUp}
+            onPointerCancel={onPointerUp}
+          >
+            {imageUrl && <img src={imageUrl} alt={`试卷第 ${image?.ordinal} 页`} draggable={false} />}
+            {visibleAnnotations.map(annotation => {
+              const box = pending?.id === annotation.id ? pending.box : annotation;
+              const selectedBox = annotation.id === selectedId;
+              const deleted = annotation.status === "DELETED";
+              const lowConfidence = annotation.source === "MODEL" && annotation.confidence < LOW_CONFIDENCE;
+              const sourceClass = deleted ? "deleted" : annotation.source === "MODEL" ? "model" : "manual";
+              const badge = deleted ? "已删除"
+                : annotation.source === "MODEL" ? (lowConfidence ? "AI·待确认" : "AI") : "手工";
+              return (
+                <div
+                  key={annotation.id}
+                  className={`box ${sourceClass}${selectedBox ? " selected" : ""}${lowConfidence && !deleted ? " low" : ""}`}
+                  style={{
+                    left: `${box.x * 100}%`,
+                    top: `${box.y * 100}%`,
+                    width: `${box.w * 100}%`,
+                    height: `${box.h * 100}%`,
+                  }}
+                  onPointerDown={event => startBoxInteraction(event, annotation, "move")}
+                >
+                  <span>{annotation.label}</span>
+                  <em className="box-badge">{badge}</em>
+                  {selectedBox && mode === "edit" && (
+                    <>
+                      {(["nw", "ne", "sw", "se"] as Corner[]).map(corner => (
+                        <i
+                          key={corner}
+                          className={`box-handle ${corner}`}
+                          onPointerDown={event => startBoxInteraction(event, annotation, "resize", corner)}
+                        />
+                      ))}
+                    </>
+                  )}
+                </div>
+              );
+            })}
+            {draft && mode === "edit" && (
+              <div
+                className="box draft"
+                style={{
+                  left: `${draft.x * 100}%`,
+                  top: `${draft.y * 100}%`,
+                  width: `${draft.w * 100}%`,
+                  height: `${draft.h * 100}%`,
+                }}
+              />
+            )}
+          </div>
+        </div>
       )}
     </div>
   );

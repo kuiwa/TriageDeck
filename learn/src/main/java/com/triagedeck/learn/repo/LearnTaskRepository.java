@@ -36,6 +36,7 @@ public class LearnTaskRepository {
             int progress,
             int imageCount,
             int analysisCount,
+            boolean deprecated,
             String errorMessage,
             Instant createdAt,
             Instant updatedAt) {
@@ -227,7 +228,7 @@ public class LearnTaskRepository {
                         + "where t.owner_subject = :owner "
                         // 必须 cast：JDBC 发送的是无类型参数，Postgres 无法推断 `? is null` 的类型
                         + "  and (cast(:childId as uuid) is null or t.child_id = cast(:childId as uuid)) "
-                        + "order by t.created_at desc, t.id desc limit :limit offset :offset",
+                        + "order by t.deprecated asc, t.created_at desc, t.id desc limit :limit offset :offset",
                 new MapSqlParameterSource()
                         .addValue("owner", ownerSubject)
                         .addValue("childId", childId)
@@ -487,6 +488,18 @@ public class LearnTaskRepository {
                         .addValue("now", Timestamp.from(now))) > 0;
     }
 
+    /** 废弃/恢复任务（ADR-0061 #104）：只改标记，不删除数据。 */
+    public boolean setDeprecated(UUID id, String ownerSubject, boolean deprecated, Instant now) {
+        return jdbc.update(
+                "update learn_upload_task set deprecated = :deprecated, updated_at = :now "
+                        + "where id = :id and owner_subject = :owner",
+                new MapSqlParameterSource()
+                        .addValue("id", id)
+                        .addValue("owner", ownerSubject)
+                        .addValue("deprecated", deprecated)
+                        .addValue("now", Timestamp.from(now))) > 0;
+    }
+
     public List<LearnAnnotationView> findAnnotations(UUID taskId) {
         return jdbc.query(
                 "select a.id, a.image_id, a.x, a.y, a.w, a.h, a.label, a.error_type, "
@@ -514,6 +527,7 @@ public class LearnTaskRepository {
                 rs.getInt("progress"),
                 rs.getInt("image_count"),
                 rs.getInt("analysis_count"),
+                rs.getBoolean("deprecated"),
                 rs.getString("error_message"),
                 rs.getTimestamp("created_at").toInstant(),
                 rs.getTimestamp("updated_at").toInstant());

@@ -23,6 +23,6 @@ class LearnTaskServiceTest {
     private static LearnTaskRepository.TaskRow task(String status, int analysisCount) {
         return new LearnTaskRepository.TaskRow(UUID.randomUUID(), "user-1", UUID.randomUUID(),
                 UUID.randomUUID(), null, "", LocalDate.now(), "作业", status, 100, 1, analysisCount,
-                "", Instant.now(), Instant.now());
+                false, "", Instant.now(), Instant.now());
     }
 }

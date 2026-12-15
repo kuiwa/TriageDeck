@@ -19,6 +19,7 @@ import {
   type TextbookDraftStats,
   type ModelOption,
   type LearnUnit,
+  type StageReport,
 } from "./api";
 import { AnnotationCanvas } from "./components/AnnotationCanvas";
 import { MarkdownView } from "./components/MarkdownView";
@@ -343,7 +344,7 @@ export function LearnApp() {
                         grade: "", subject: "", publisher: "", edition: "", title: item.title,
                         unitNo: null, unitLabel: "", examDate: null, status: item.status,
                         progress: item.progress, imageCount: item.imageCount, analysisCount: 0,
-                        canReanalyze: false, errorMessage: "", createdAt: item.createdAt,
+                        canReanalyze: false, deprecated: false, errorMessage: "", createdAt: item.createdAt,
                         updatedAt: item.createdAt, images: [], annotations: [],
                         hasSummary: item.hasSummary,
                       });
@@ -620,6 +621,8 @@ function TasksPanel(props: {
   onError: (message: string) => void;
 }) {
   const [title, setTitle] = useState("");
+  const [taskFilter, setTaskFilter] = useState("");
+  const [showWrongBook, setShowWrongBook] = useState(false);
   const [uploadPercent, setUploadPercent] = useState<number | null>(null);
   const [summary, setSummary] = useState<{ taskId: string; content: string } | null>(null);
   const [editingMeta, setEditingMeta] = useState(false);
@@ -690,10 +693,10 @@ function TasksPanel(props: {
     };
   }, [chosenGrade?.id]);
 
-  const run = async (action: () => Promise<unknown>) => {
+  const run = async (action: () => Promise<unknown>, taskId?: string) => {
     try {
       await action();
-      await props.onReload(props.activeChildId);
+      await props.onReload(props.activeChildId, taskId);
     } catch (e) {
       props.onError(e instanceof Error ? e.message : String(e));
     }
@@ -764,7 +767,7 @@ function TasksPanel(props: {
         examDate: metaExamDate || null,
       });
       setEditingMeta(false);
-    });
+    }, task.id);
   };
 
   const startTitleEdit = () => {
@@ -779,7 +782,7 @@ function TasksPanel(props: {
     const next = titleDraft.trim();
     setEditingTitle(false);
     if (!next || next === task.title) return;
-    await run(() => learnApi.updateTask(task.id, { title: next }));
+    await run(() => learnApi.updateTask(task.id, { title: next }), task.id);
   };
 
   useEffect(() => {
@@ -787,6 +790,7 @@ function TasksPanel(props: {
     setSummary(null);
     setEditingMeta(false);
     setEditingTitle(false);
+    setShowWrongBook(false);
     const task = props.activeTask;
     if (task?.hasSummary) {
       void learnApi
@@ -831,6 +835,27 @@ function TasksPanel(props: {
   };
 
   const stats = props.activeTask?.stats ?? null;
+  const keyword = taskFilter.trim().toLowerCase();
+  const filteredTasks = [...props.tasks]
+    .sort((a, b) => Number(a.deprecated) - Number(b.deprecated))
+    .filter(task => {
+      if (!keyword) return true;
+      const haystack = [
+        task.title,
+        task.examDate ?? "",
+        task.unitLabel,
+        task.unitNo !== null ? `单元 ${task.unitNo}` : "",
+        STATUS_LABEL[task.status] ?? task.status,
+        task.deprecated ? "已废弃" : "",
+      ].join(" ").toLowerCase();
+      return haystack.includes(keyword);
+    });
+  const imageOrdinal = (imageId: string) =>
+    props.activeTask?.images.find(item => item.id === imageId)?.ordinal ?? 0;
+  const wrongBook = (props.activeTask?.annotations ?? [])
+    .filter(annotation => annotation.status === "WRONG")
+    .sort((a, b) =>
+      imageOrdinal(a.imageId) - imageOrdinal(b.imageId) || a.y - b.y || a.x - b.x);
 
   return (
     <main className="learn-main">
@@ -1027,22 +1052,30 @@ function TasksPanel(props: {
       <div className="learn-split">
         <section className="learn-card learn-list">
           <h2>历史作业</h2>
+          <input
+            className="learn-task-filter"
+            value={taskFilter}
+            onChange={e => setTaskFilter(e.target.value)}
+            placeholder="按关键字过滤历史作业"
+          />
           <ul>
-            {props.tasks.map(task => (
+            {filteredTasks.map(task => (
               <li
                 key={task.id}
-                className={task.id === props.activeTask?.id ? "active" : ""}
+                className={`${task.id === props.activeTask?.id ? "active " : ""}${task.deprecated ? "deprecated" : ""}`}
                 onClick={() => props.onSelectTask(task.id)}
               >
                 <div className="learn-task-line">
                   <strong>{task.title}</strong>
-                  <span className={`learn-status status-${task.status.toLowerCase()}`}>
-                    {STATUS_LABEL[task.status] ?? task.status}
+                  <span className="learn-task-tags">
+                    {task.deprecated && <span className="learn-deprecated-tag">已废弃</span>}
+                    <span className={`learn-status status-${task.status.toLowerCase()}`}>
+                      {STATUS_LABEL[task.status] ?? task.status}
+                    </span>
                   </span>
                 </div>
                 <small>
-                  {task.subject ? `${task.subject} · ${task.grade} · ${task.publisher} ${task.edition} · ` : ""}
-                  {new Date(task.createdAt).toLocaleString()} · {task.imageCount} 张图 · {task.annotations.length} 处标注
+                  做题日期：{task.examDate ?? "未设置"} · {new Date(task.createdAt).toLocaleString()} · {task.imageCount} 张图 · {task.annotations.length} 处标注
                 </small>
                 {task.status === "ANALYZING" && (
                   <div className="learn-progress">
@@ -1052,6 +1085,7 @@ function TasksPanel(props: {
               </li>
             ))}
             {props.tasks.length === 0 && <li className="empty">还没有作业记录。</li>}
+            {props.tasks.length > 0 && filteredTasks.length === 0 && <li className="empty">没有匹配的作业。</li>}
           </ul>
         </section>
 
@@ -1092,10 +1126,27 @@ function TasksPanel(props: {
                   className="learn-link-button"
                   title="按当前教材与单元重新关联未挂章节的错题"
                   onClick={() =>
-                    void run(() => learnApi.reassociateTask(props.activeTask!.id))
+                    void run(() => learnApi.reassociateTask(props.activeTask!.id), props.activeTask!.id)
                   }
                 >
                   重新关联教材
+                </button>
+                <button
+                  className="learn-link-button"
+                  onClick={() =>
+                    void run(
+                      () => learnApi.deprecateTask(props.activeTask!.id, !props.activeTask!.deprecated),
+                      props.activeTask!.id,
+                    )
+                  }
+                >
+                  {props.activeTask.deprecated ? "恢复任务" : "废弃任务"}
+                </button>
+                <button
+                  className="learn-link-button"
+                  onClick={() => setShowWrongBook(prev => !prev)}
+                >
+                  {showWrongBook ? "收起错题集" : "错题集"}
                 </button>
                 <div className="learn-actions">
                   <button
@@ -1293,6 +1344,40 @@ function TasksPanel(props: {
                   <MarkdownView text={summary.content} />
                 </div>
               )}
+              {showWrongBook && (
+                <section className="wrong-book">
+                  <div className="wrong-book-toolbar no-print">
+                    <h3>错题集</h3>
+                    <button className="learn-primary" onClick={() => window.print()}>
+                      打印错题集
+                    </button>
+                  </div>
+                  <div className="wrong-book-header">
+                    <h2>{props.activeTask.title} · 错题集</h2>
+                    <p>
+                      学科：{props.activeTask.subject || "未设置"} · 年级：{props.activeTask.grade || "未设置"}
+                      {" · "}做题日期：{props.activeTask.examDate ?? "未设置"} · 共 {wrongBook.length} 题
+                    </p>
+                  </div>
+                  {wrongBook.length === 0 ? (
+                    <p className="empty">还没有标记为错题的题目。</p>
+                  ) : (
+                    <ol className="wrong-book-list">
+                      {wrongBook.map((annotation, index) => (
+                        <li key={annotation.id}>
+                          <div className="wrong-book-question">
+                            <strong>第 {index + 1} 题</strong>
+                            {annotation.questionType && <span>{annotation.questionType}</span>}
+                            {annotation.chapterPath && <span>{annotation.chapterPath}</span>}
+                          </div>
+                          <p className="wrong-book-stem">{annotation.stem || annotation.label}</p>
+                          <div className="wrong-book-space" aria-hidden="true" />
+                        </li>
+                      ))}
+                    </ol>
+                  )}
+                </section>
+              )}
             </>
           )}
         </section>
@@ -1302,7 +1387,7 @@ function TasksPanel(props: {
   );
 }
 
-/** 阶段汇总独立标签页（ADR-0058 #96）。 */
+/** 阶段汇总独立标签页（ADR-0058 #96 / ADR-0061 #99 #100）。 */
 function StageReportPanel(props: {
   children: Child[];
   activeChildId: string | null;
@@ -1313,19 +1398,55 @@ function StageReportPanel(props: {
   const [stageFrom, setStageFrom] = useState("");
   const [stageTo, setStageTo] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
-  const [stageContent, setStageContent] = useState<string | null>(null);
+  const [reports, setReports] = useState<StageReport[]>([]);
+  const [activeReport, setActiveReport] = useState<StageReport | null>(null);
+  const [generating, setGenerating] = useState(false);
   const child = props.children.find(c => c.id === props.activeChildId) ?? null;
 
+  useEffect(() => {
+    if (!child) {
+      setReports([]);
+      setActiveReport(null);
+      return;
+    }
+    let active = true;
+    void learnApi
+      .stageReports(child.id, 0, 50)
+      .then(page => {
+        if (!active) return;
+        setReports(page.items);
+        setActiveReport(prev => {
+          if (prev && page.items.some(item => item.id === prev.id)) return prev;
+          return page.items[0] ?? null;
+        });
+      })
+      .catch(e => props.onError(e instanceof Error ? e.message : String(e)));
+    return () => {
+      active = false;
+    };
+  }, [child?.id]);
+
+  const canGenerate = !!child && (selected.length > 0 || (!!stageFrom && !!stageTo));
+
   const generate = async () => {
-    if (!child || !stageFrom || !stageTo) return;
+    if (!child || !canGenerate || generating) return;
+    setGenerating(true);
     try {
       const report = await learnApi.createStageReport(
-        { childId: child.id, from: stageFrom, to: stageTo, taskIds: selected },
+        {
+          childId: child.id,
+          from: stageFrom || undefined,
+          to: stageTo || undefined,
+          taskIds: selected,
+        },
         props.modelId,
       );
-      setStageContent(report.content);
+      setActiveReport(report);
+      setReports(prev => [report, ...prev.filter(item => item.id !== report.id)]);
     } catch (e) {
       props.onError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setGenerating(false);
     }
   };
 
@@ -1345,15 +1466,15 @@ function StageReportPanel(props: {
           </label>
           <button
             className="learn-primary"
-            disabled={!child || !stageFrom || !stageTo}
+            disabled={!canGenerate || generating}
             onClick={() => void generate()}
           >
-            生成阶段汇总
+            {generating ? "生成中…" : "生成阶段汇总"}
           </button>
         </div>
         <ul className="learn-selectable">
           {props.tasks
-            .filter(t => t.status === "ANALYZED" || t.status === "SUMMARIZED")
+            .filter(t => !t.deprecated && (t.status === "ANALYZED" || t.status === "SUMMARIZED"))
             .map(t => (
               <li key={t.id}>
                 <label>
@@ -1364,13 +1485,60 @@ function StageReportPanel(props: {
                       setSelected(prev => (e.target.checked ? [...prev, t.id] : prev.filter(id => id !== t.id)))
                     }
                   />
-                  {t.title}（{new Date(t.createdAt).toLocaleDateString()}）
+                  {t.title}（{t.examDate ?? new Date(t.createdAt).toLocaleDateString()}）
                 </label>
               </li>
             ))}
         </ul>
-        {stageContent && <MarkdownView text={stageContent} />}
       </section>
+
+      <div className="learn-split">
+        <section className="learn-card learn-list">
+          <h2>历史阶段汇总</h2>
+          <ul>
+            {reports.map(report => (
+              <li
+                key={report.id}
+                className={activeReport?.id === report.id ? "active" : ""}
+                onClick={() => setActiveReport(report)}
+              >
+                <div className="learn-task-line">
+                  <strong>{report.from} ~ {report.to}</strong>
+                  <span className="learn-status">{report.taskCount} 次作业</span>
+                </div>
+                <small>
+                  {report.tasks?.length
+                    ? report.tasks.map(t => t.title).join("、")
+                    : `${report.taskCount} 个任务`}
+                </small>
+                <small>{new Date(report.createdAt).toLocaleString()}</small>
+              </li>
+            ))}
+            {reports.length === 0 && <li className="empty">还没有阶段汇总记录。</li>}
+          </ul>
+        </section>
+
+        <section className="learn-card learn-detail">
+          {!activeReport && <p className="empty">生成或选择一条阶段汇总查看结果。</p>}
+          {activeReport && (
+            <>
+              <div className="stage-report-meta">
+                <span>时间窗口：{activeReport.from} ~ {activeReport.to}</span>
+                <span>
+                  包含作业（{activeReport.taskCount}）：
+                  {activeReport.tasks?.length
+                    ? activeReport.tasks
+                        .map(t => `${t.title}${t.examDate ? `（${t.examDate}）` : ""}`)
+                        .join("、")
+                    : `${activeReport.taskCount} 个任务`}
+                </span>
+                <span>生成时间：{new Date(activeReport.createdAt).toLocaleString()}</span>
+              </div>
+              <MarkdownView text={activeReport.content} />
+            </>
+          )}
+        </section>
+      </div>
     </main>
   );
 }

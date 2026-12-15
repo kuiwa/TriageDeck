@@ -887,6 +887,25 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /api/learn/tasks/{taskId}/deprecate:
+    post:
+      tags: [learn]
+      operationId: deprecateLearnTask
+      summary: 废弃/恢复任务（#67，权限 learn:write；只改标记不删数据）
+      parameters:
+        - { name: taskId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: deprecated, in: query, required: false, schema: { type: boolean, default: true } }
+      responses:
+        '200':
+          description: 最新任务详情
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LearnTaskView' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   /api/learn/tasks/{taskId}/reassociate:
     post:
       tags: [learn]
@@ -2090,7 +2109,7 @@ components:
 
     LearnTaskView:
       type: object
-      required: [id, childId, title, status, progress, imageCount, analysisCount, canReanalyze, createdAt, updatedAt, images, annotations, hasSummary]
+      required: [id, childId, title, status, progress, imageCount, analysisCount, canReanalyze, deprecated, createdAt, updatedAt, images, annotations, hasSummary]
       properties:
         id: { type: string, format: uuid }
         childId: { type: string, format: uuid }
@@ -2108,6 +2127,7 @@ components:
         imageCount: { type: integer, minimum: 0 }
         analysisCount: { type: integer, minimum: 0, description: 整任务识别次数（ADR-0056） }
         canReanalyze: { type: boolean }
+        deprecated: { type: boolean, description: "废弃标记（ADR-0061 #104）" }
         errorMessage: { type: string }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
@@ -2211,27 +2231,38 @@ components:
 
     LearnStageReportRequest:
       type: object
-      required: [childId, from, to]
+      required: [childId]
       properties:
         childId: { type: string, format: uuid }
-        from: { type: string, format: date }
-        to: { type: string, format: date }
+        from: { type: string, format: date, nullable: true, description: "taskIds 非空时可空，按所选任务日期推导（ADR-0061 #99）" }
+        to: { type: string, format: date, nullable: true }
         taskIds:
           type: array
           items: { type: string, format: uuid }
 
     LearnStageReportView:
       type: object
-      required: [id, childId, from, to, taskCount, content, degraded, createdAt]
+      required: [id, childId, from, to, taskCount, tasks, content, degraded, createdAt]
       properties:
         id: { type: string, format: uuid }
         childId: { type: string, format: uuid }
         from: { type: string, format: date }
         to: { type: string, format: date }
         taskCount: { type: integer, minimum: 0 }
+        tasks:
+          type: array
+          items: { $ref: '#/components/schemas/LearnStageReportTaskView' }
         content: { type: string }
         degraded: { type: boolean }
         createdAt: { type: string, format: date-time }
+
+    LearnStageReportTaskView:
+      type: object
+      required: [id, title]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        examDate: { type: string, format: date, nullable: true }
 
     LearnStageReportPage:
       type: object

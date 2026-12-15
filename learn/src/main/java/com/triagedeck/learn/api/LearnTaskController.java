@@ -89,6 +89,15 @@ public class LearnTaskController {
         return service.update(actor, taskId, request);
     }
 
+    /** 废弃/恢复任务（ADR-0061 #104）。 */
+    @PostMapping("/api/learn/tasks/{taskId}/deprecate")
+    @RequirePermission(obj = "learn", act = "write")
+    public LearnTaskView deprecate(@AuthenticationPrincipal CurrentActor actor,
+                                   @PathVariable UUID taskId,
+                                   @RequestParam(required = false, defaultValue = "true") boolean deprecated) {
+        return service.setDeprecated(actor, taskId, deprecated);
+    }
+
     /** 按当前任务教材/单元重新关联未挂章节的错题（ADR-0058 #95）。 */
     @PostMapping("/api/learn/tasks/{taskId}/reassociate")
     @RequirePermission(obj = "learn", act = "write")

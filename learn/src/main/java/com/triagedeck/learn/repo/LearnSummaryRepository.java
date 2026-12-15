@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import com.triagedeck.learn.api.LearnStageReportTaskView;
 import com.triagedeck.learn.api.LearnStageReportView;
 import com.triagedeck.learn.api.LearnSummaryView;
 
@@ -122,15 +123,31 @@ public class LearnSummaryRepository {
         return total == null ? 0L : total;
     }
 
-    private static LearnStageReportView stageReportView(java.sql.ResultSet rs) throws java.sql.SQLException {
+    private LearnStageReportView stageReportView(java.sql.ResultSet rs) throws java.sql.SQLException {
+        UUID id = rs.getObject("id", UUID.class);
         return new LearnStageReportView(
-                rs.getObject("id", UUID.class),
+                id,
                 rs.getObject("child_id", UUID.class),
                 rs.getDate("from_date").toLocalDate(),
                 rs.getDate("to_date").toLocalDate(),
                 rs.getInt("task_count"),
+                findStageReportTasks(id),
                 rs.getString("content"),
                 rs.getBoolean("degraded"),
                 rs.getTimestamp("created_at").toInstant());
+    }
+
+    private List<LearnStageReportTaskView> findStageReportTasks(UUID reportId) {
+        return jdbc.query(
+                "select t.id, t.title, t.exam_date "
+                        + "from learn_stage_report_task rt "
+                        + "join learn_upload_task t on t.id = rt.task_id "
+                        + "where rt.report_id = :reportId "
+                        + "order by t.created_at, t.id",
+                new MapSqlParameterSource("reportId", reportId),
+                (rs, rowNum) -> new LearnStageReportTaskView(
+                        rs.getObject("id", UUID.class),
+                        rs.getString("title"),
+                        rs.getObject("exam_date", LocalDate.class)));
     }
 }
