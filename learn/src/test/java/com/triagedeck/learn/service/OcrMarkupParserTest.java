@@ -59,6 +59,38 @@ class OcrMarkupParserTest {
     }
 
     @Test
+    void should_parse_rich_layout_with_text_after_box_and_skip_layout_types() {
+        String raw = "<｜ref｜>title<｜/ref｜><｜box｜>[[171,176,327,197]]<｜/box｜> 第一部分 题册\n"
+                + "<｜ref｜>text<｜/ref｜><｜box｜>[[171,273,451,293]]<｜/box｜> 1. 下列加点字注音有误的一项是 ( )\n"
+                + "<｜ref｜>list<｜/ref｜><｜box｜>[[194,298,567,395]]<｜/box｜>\n"
+                + "<｜ref｜>text<｜/ref｜><｜box｜>[[194,298,567,321]]<｜/box｜> A. 着落 (zhuó)\n"
+                + "<｜ref｜>page_number<｜/ref｜><｜box｜>[[465,917,475,928]]<｜/box｜> 3";
+
+        OcrMarkupParser.Parsed parsed = OcrMarkupParser.parse(raw);
+
+        assertThat(parsed.markerCount()).isEqualTo(5);
+        assertThat(parsed.blocks()).hasSize(3);
+        assertThat(parsed.blocks().get(0).text()).isEqualTo("第一部分 题册");
+        assertThat(parsed.blocks().get(1).text()).isEqualTo("1. 下列加点字注音有误的一项是 ( )");
+        assertThat(parsed.blocks().get(1).x()).isEqualTo(0.171);
+        assertThat(parsed.blocks().get(2).text()).isEqualTo("A. 着落 (zhuó)");
+        assertThat(parsed.droppedCount()).isEqualTo(2);
+    }
+
+    @Test
+    void should_drop_zero_area_and_consecutive_duplicate_blocks_from_truncated_output() {
+        String raw = "<｜ref｜>text<｜/ref｜><｜box｜>[[48,160,345,194]]<｜/box｜> 第 1 题\n"
+                + "<｜ref｜>text<｜/ref｜><｜box｜>[[48,160,345,194]]<｜/box｜> 第 1 题\n"
+                + "<｜ref｜>text<｜/ref｜><｜box｜>[[368,998,662,998]]<｜/box｜> 七上(Unit 4)-第2页(共10页)";
+
+        OcrMarkupParser.Parsed parsed = OcrMarkupParser.parse(raw);
+
+        assertThat(parsed.blocks()).hasSize(1);
+        assertThat(parsed.blocks().get(0).text()).isEqualTo("第 1 题");
+        assertThat(parsed.markerCount()).isEqualTo(3);
+    }
+
+    @Test
     void should_clamp_out_of_range_coordinates() {
         OcrMarkupParser.Parsed parsed = OcrMarkupParser.parse(
                 "<｜ref｜>题<｜/ref｜><｜box｜>[[-10, 20, 1200, 300]]<｜/box｜>");

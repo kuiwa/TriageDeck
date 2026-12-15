@@ -1229,6 +1229,10 @@ V11 诊断列由识别流程每图必写，仅用于排查 OCR/解析/分组/红
 `useModel=true` 且无视觉模型返回 400。异步触发识别，立即返回 `status=ANALYZING`；前端轮询 `#38` 的 `progress`。
 每张图识别后写入 V11 诊断快照并输出 `action=learn_pipeline_counts` 日志；某图无候选时保留旧模型标注，不再整任务清空。
 流程：OCR 先生成全部题块（默认 CORRECT）→ 逐题块裁剪小图由模型判定是否错题/题型/错因 → 红迹兜底只改判已有题块。
+OCR 默认 `app.learn.ocr.purpose=rich_layout_recognition`（ADR-0055）：返回
+`<｜ref｜>类型<｜/ref｜><｜box｜>[[x1,y1,x2,y2]]<｜/box｜> 正文`，坐标 0–1000 归一化，
+解析时取 `</box>` 后正文、跳过 `image/list/page_number` 空块、过滤零面积与连续重复块；
+`text_recognition` 只返回纯文本无坐标，不再作为默认。
 已在 `ANALYZING` 时幂等返回当前状态。无图片、状态不允许（`SUMMARIZED`）返回 400。
 未配置 `app.ai.vision-model` 时不报错：任务仍进入 `ANALYZED`，但无模型标注，`errorMessage` 提示需人工标注。
 错误：400、401、403、404。

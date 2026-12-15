@@ -60,3 +60,4 @@
 | 识别管线（红迹+OCR+可选逐块判定）与题目状态/筛选 | `LearnAnalysisService`、`QuestionBlockGrouper`、`LearnImageCropper`、`AnnotationCanvas`（ADR-0052） | 新增 `#62–#73` | `learn_annotation.status` | `QuestionBlockGrouperTest` `LearnImageCropperTest` |
 | 模型选择 | `ModelGateway`、`ModelOption`、`AiProperties`、`AiGateway`、`LearnModelController`、学习中心顶栏下拉（ADR-0050） | 新增 `#59` | — | `AiGatewayTest`；手工切换模型 |
 | OCR 管线诊断、单图识别、红迹开关与统计修复 | `LearnAnalysisService`、`OcrMarkupParser`、`QuestionBlockGrouper`、`LearnTaskService`、`LearnTaskController`、`AnnotationCanvas`、`LearnApp`（ADR-0054） | 新增 `#62–#63`；增强 `#38/#43` | `learn_task_image`（V11 诊断列） | `OcrMarkupParserTest` `QuestionBlockGrouperTest` `LearnTaskStatsTest` `DeepSeekOcrClientTest` `LearnSqlIT` |
+| OCR purpose 改 rich_layout_recognition 与解析器修复 | `OcrMarkupParser`、`DeepSeekOcrClient`、`LearnProperties`、`application.yaml`（ADR-0055） | 增强 `#43` | — | `OcrMarkupParserTest` `DeepSeekOcrClientTest` |

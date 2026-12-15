@@ -137,7 +137,7 @@ app:
       enabled: ${LEARN_OCR_ENABLED:true}
       base-url: ${LEARN_OCR_BASE_URL:https://api.deepseek.com}
       api-key: ${LEARN_OCR_API_KEY:}
-      purpose: ${LEARN_OCR_PURPOSE:text_recognition}
+      purpose: ${LEARN_OCR_PURPOSE:rich_layout_recognition}
       timeout: ${LEARN_OCR_TIMEOUT:180s}
     max-textbook-bytes: ${LEARN_MAX_TEXTBOOK_BYTES:8388608}
     # 教材文档（docx/pdf）解析上限与页数上限（ADR-0039 / ADR-0041：100MB）

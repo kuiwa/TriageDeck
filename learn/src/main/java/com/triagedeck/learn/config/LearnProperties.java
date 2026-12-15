@@ -99,7 +99,7 @@ public class LearnProperties {
         private boolean enabled = true;
         private String baseUrl = "https://api.deepseek.com";
         private String apiKey = "";
-        private String purpose = "text_recognition";
+        private String purpose = "rich_layout_recognition";
         private Duration timeout = Duration.ofSeconds(180);
 
         public boolean isEnabled() {
