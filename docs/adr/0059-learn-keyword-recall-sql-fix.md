@@ -37,5 +37,5 @@
 
 ## 提交记录
 
-- commit-id：待回填
+- commit-id：a69644b3d652fb6d6f7e4c38a14765f482dfe8a0（PR #102，合并提交）
 - 提交信息：`T97(learn): 修复关键词召回 SQL 语法错误`
