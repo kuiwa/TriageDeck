@@ -37,12 +37,36 @@ class LearnRetrievalServiceTest {
         LearnProperties properties = new LearnProperties();
         properties.setRecallMinScore(0.15);
         StubRepository repository = new StubRepository(0.4);
+        repository.keywordHits = false;
         LearnRetrievalService service = new LearnRetrievalService(repository, properties);
 
         var hit = service.locate("题目", "1. 下列加点字注音有误的一项是 ( )\nA. 着落 (zhuó)", "语文", "七年级", null, "");
 
         assertThat(hit).isPresent();
         assertThat(repository.lastQuery).startsWith("1. 下列加点字注音有误的一项是");
+    }
+
+    @Test
+    void should_extract_short_keywords_from_label_and_stem() {
+        List<String> keywords = LearnRetrievalService.extractKeywords(
+                "病句辨析", "4.文段中画横线的句子没有语病的一项是");
+
+        assertThat(keywords).contains("病句", "语病");
+        assertThat(keywords).doesNotContain("的一项是", "没有语病");
+    }
+
+    @Test
+    void should_locate_with_keyword_recall_before_similarity() {
+        LearnProperties properties = new LearnProperties();
+        properties.setRecallMinScore(0.15);
+        StubRepository repository = new StubRepository(0.05);
+        LearnRetrievalService service = new LearnRetrievalService(repository, properties);
+
+        var hit = service.locate("病句辨析", "4.文段中画横线的句子没有语病的一项是", "语文", "七年级", null, "");
+
+        assertThat(hit).isPresent();
+        assertThat(hit.orElseThrow().score()).isGreaterThanOrEqualTo(1.0);
+        assertThat(repository.lastKeywordQuery).isTrue();
     }
 
     @Test
@@ -65,6 +89,8 @@ class LearnRetrievalServiceTest {
 
         private final double score;
         private String lastQuery = "";
+        private boolean lastKeywordQuery = false;
+        private boolean keywordHits = true;
 
         StubRepository(double score) {
             super(null);
@@ -76,6 +102,28 @@ class LearnRetrievalServiceTest {
             this.lastQuery = query;
             return List.of(new LearnRetrievalCandidate(UUID.randomUUID(), "第一单元 / 1.1",
                     12, 13, null, "小数乘法", "正文", score));
+        }
+
+        @Override
+        public List<LearnRetrievalCandidate> recallByKeywords(String subject, String grade,
+                                                              String query, List<String> keywords, int limit) {
+            this.lastKeywordQuery = true;
+            if (!keywordHits) {
+                return List.of();
+            }
+            return List.of(new LearnRetrievalCandidate(UUID.randomUUID(), "第三单元 / 病句辨析",
+                    20, 21, null, "病句辨析", "病句辨析正文", 2.5));
+        }
+
+        @Override
+        public List<LearnRetrievalCandidate> recallByKeywords(UUID textbookId, String unitPrefix,
+                                                              String query, List<String> keywords, int limit) {
+            this.lastKeywordQuery = true;
+            if (!keywordHits) {
+                return List.of();
+            }
+            return List.of(new LearnRetrievalCandidate(UUID.randomUUID(), "第三单元 / 病句辨析",
+                    20, 21, null, "病句辨析", "病句辨析正文", 2.5));
         }
     }
 }

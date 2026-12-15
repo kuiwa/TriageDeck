@@ -23,7 +23,7 @@ import {
 import { AnnotationCanvas } from "./components/AnnotationCanvas";
 import { MarkdownView } from "./components/MarkdownView";
 
-type View = "tasks" | "profile" | "textbooks";
+type View = "tasks" | "stages" | "profile" | "textbooks";
 
 const ROLES = [
   { value: "PARENT", label: "家长" },
@@ -214,6 +214,9 @@ export function LearnApp() {
           <button className={view === "textbooks" ? "active" : ""} onClick={() => setView("textbooks")}>
             教材知识库
           </button>
+          <button className={view === "stages" ? "active" : ""} onClick={() => setView("stages")}>
+            阶段汇总
+          </button>
           <button className={view === "profile" ? "active" : ""} onClick={() => setView("profile")}>
             我的档案
           </button>
@@ -290,6 +293,16 @@ export function LearnApp() {
       )}
 
       {view === "textbooks" && <TextbookPanel canCurate={canCurate} onError={setError} />}
+
+      {view === "stages" && (
+        <StageReportPanel
+          children={children}
+          activeChildId={activeChildId}
+          tasks={tasks}
+          modelId={modelId}
+          onError={setError}
+        />
+      )}
 
       {view === "tasks" && (
         <TasksPanel
@@ -610,16 +623,13 @@ function TasksPanel(props: {
   const [uploadPercent, setUploadPercent] = useState<number | null>(null);
   const [summary, setSummary] = useState<{ taskId: string; content: string } | null>(null);
   const [editingMeta, setEditingMeta] = useState(false);
-  const [metaTitle, setMetaTitle] = useState("");
   const [metaGradeId, setMetaGradeId] = useState("");
   const [metaUnitChoice, setMetaUnitChoice] = useState("");
   const [metaCustomUnit, setMetaCustomUnit] = useState("");
   const [metaExamDate, setMetaExamDate] = useState("");
   const [metaUnits, setMetaUnits] = useState<LearnUnit[]>([]);
-  const [stageFrom, setStageFrom] = useState("");
-  const [stageTo, setStageTo] = useState("");
-  const [selected, setSelected] = useState<string[]>([]);
-  const [stageContent, setStageContent] = useState<string | null>(null);
+  const [editingTitle, setEditingTitle] = useState(false);
+  const [titleDraft, setTitleDraft] = useState("");
   const [uploadHint, setUploadHint] = useState("");
   const [showStats, setShowStats] = useState<boolean>(
     () => window.localStorage.getItem("triagedeck.learn.showStats") !== "false",
@@ -711,7 +721,6 @@ function TasksPanel(props: {
   const openMetaEditor = () => {
     const task = props.activeTask;
     if (!task) return;
-    setMetaTitle(task.title);
     setMetaGradeId(task.gradeId ?? child?.grades.find(g => g.effective)?.id ?? "");
     if (task.unitNo !== null) {
       setMetaUnitChoice(String(task.unitNo));
@@ -735,7 +744,7 @@ function TasksPanel(props: {
 
   const saveMeta = async () => {
     const task = props.activeTask;
-    if (!task || !metaTitle.trim()) return;
+    if (!task) return;
     let unitNo: number | null = null;
     let unitLabel = "";
     if (metaUnitChoice === "midterm") {
@@ -749,7 +758,6 @@ function TasksPanel(props: {
     }
     await run(async () => {
       await learnApi.updateTask(task.id, {
-        title: metaTitle.trim(),
         gradeId: metaGradeId || null,
         unitNo,
         unitLabel,
@@ -759,11 +767,26 @@ function TasksPanel(props: {
     });
   };
 
+  const startTitleEdit = () => {
+    if (!props.activeTask) return;
+    setTitleDraft(props.activeTask.title);
+    setEditingTitle(true);
+  };
+
+  const saveTitle = async () => {
+    const task = props.activeTask;
+    if (!task) return;
+    const next = titleDraft.trim();
+    setEditingTitle(false);
+    if (!next || next === task.title) return;
+    await run(() => learnApi.updateTask(task.id, { title: next }));
+  };
+
   useEffect(() => {
     let active = true;
     setSummary(null);
-    setStageContent(null);
     setEditingMeta(false);
+    setEditingTitle(false);
     const task = props.activeTask;
     if (task?.hasSummary) {
       void learnApi
@@ -1037,9 +1060,42 @@ function TasksPanel(props: {
           {props.activeTask && (
             <>
               <div className="learn-detail-head">
-                <h2>{props.activeTask.title}</h2>
+                {editingTitle ? (
+                  <input
+                    className="learn-title-input"
+                    autoFocus
+                    value={titleDraft}
+                    maxLength={200}
+                    onChange={e => setTitleDraft(e.target.value)}
+                    onBlur={() => void saveTitle()}
+                    onKeyDown={e => {
+                      if (e.key === "Enter") {
+                        e.currentTarget.blur();
+                      } else if (e.key === "Escape") {
+                        setEditingTitle(false);
+                      }
+                    }}
+                  />
+                ) : (
+                  <h2
+                    className="learn-editable-title"
+                    title="双击编辑任务名"
+                    onDoubleClick={startTitleEdit}
+                  >
+                    {props.activeTask.title}
+                  </h2>
+                )}
                 <button className="learn-link-button" onClick={openMetaEditor}>
                   编辑信息
+                </button>
+                <button
+                  className="learn-link-button"
+                  title="按当前教材与单元重新关联未挂章节的错题"
+                  onClick={() =>
+                    void run(() => learnApi.reassociateTask(props.activeTask!.id))
+                  }
+                >
+                  重新关联教材
                 </button>
                 <div className="learn-actions">
                   <button
@@ -1119,14 +1175,6 @@ function TasksPanel(props: {
               {editingMeta && (
                 <div className="learn-meta-editor">
                   <label>
-                    任务名称
-                    <input
-                      value={metaTitle}
-                      maxLength={200}
-                      onChange={e => setMetaTitle(e.target.value)}
-                    />
-                  </label>
-                  <label>
                     教材/学科
                     <select value={metaGradeId} onChange={e => {
                       setMetaGradeId(e.target.value);
@@ -1175,7 +1223,7 @@ function TasksPanel(props: {
                   <div className="learn-meta-actions">
                     <button
                       className="learn-primary"
-                      disabled={!metaTitle.trim() || !metaGradeId
+                      disabled={!metaGradeId
                         || (metaUnitChoice === "custom" && !metaCustomUnit.trim())}
                       onClick={() => void saveMeta()}
                     >
@@ -1250,6 +1298,39 @@ function TasksPanel(props: {
         </section>
       </div>
 
+    </main>
+  );
+}
+
+/** 阶段汇总独立标签页（ADR-0058 #96）。 */
+function StageReportPanel(props: {
+  children: Child[];
+  activeChildId: string | null;
+  tasks: Task[];
+  modelId: string;
+  onError: (message: string) => void;
+}) {
+  const [stageFrom, setStageFrom] = useState("");
+  const [stageTo, setStageTo] = useState("");
+  const [selected, setSelected] = useState<string[]>([]);
+  const [stageContent, setStageContent] = useState<string | null>(null);
+  const child = props.children.find(c => c.id === props.activeChildId) ?? null;
+
+  const generate = async () => {
+    if (!child || !stageFrom || !stageTo) return;
+    try {
+      const report = await learnApi.createStageReport(
+        { childId: child.id, from: stageFrom, to: stageTo, taskIds: selected },
+        props.modelId,
+      );
+      setStageContent(report.content);
+    } catch (e) {
+      props.onError(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  return (
+    <main className="learn-main">
       <section className="learn-card">
         <h2>阶段汇总</h2>
         <p className="learn-hint">选择时间窗口（或勾选下面的作业），汇总这段时间的进步与重复错误。</p>
@@ -1265,21 +1346,7 @@ function TasksPanel(props: {
           <button
             className="learn-primary"
             disabled={!child || !stageFrom || !stageTo}
-            onClick={() =>
-              run(async () => {
-                if (!child) return;
-                const report = await learnApi.createStageReport(
-                  {
-                    childId: child.id,
-                    from: stageFrom,
-                    to: stageTo,
-                    taskIds: selected,
-                  },
-                  props.modelId,
-                );
-                setStageContent(report.content);
-              })
-            }
+            onClick={() => void generate()}
           >
             生成阶段汇总
           </button>

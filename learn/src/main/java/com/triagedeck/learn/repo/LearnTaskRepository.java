@@ -430,6 +430,21 @@ public class LearnTaskRepository {
                         .addValue("now", Timestamp.from(now))) > 0;
     }
 
+    /** 回写错题的章节/知识点关联（ADR-0058 #95）。 */
+    public boolean updateAnnotationAssociation(UUID taskId, UUID annotationId, UUID chapterId,
+                                               UUID knowledgePointId, Instant now) {
+        return jdbc.update(
+                "update learn_annotation set chapter_id = :chapterId, knowledge_point_id = :knowledgePointId, "
+                        + "  updated_at = :now "
+                        + "where task_id = :taskId and id = :id",
+                new MapSqlParameterSource()
+                        .addValue("taskId", taskId)
+                        .addValue("id", annotationId)
+                        .addValue("chapterId", chapterId)
+                        .addValue("knowledgePointId", knowledgePointId)
+                        .addValue("now", Timestamp.from(now))) > 0;
+    }
+
     public boolean deleteAnnotation(UUID taskId, UUID annotationId) {
         return jdbc.update(
                 "delete from learn_annotation where task_id = :taskId and id = :id",

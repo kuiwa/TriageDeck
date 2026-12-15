@@ -1227,3 +1227,32 @@
   gap: 8px;
   align-items: center;
 }
+
+/* ADR-0058 #96：任务名双击编辑与详情布局 */
+.learn-editable-title {
+  cursor: text;
+  user-select: none;
+}
+
+.learn-title-input {
+  flex: 1 1 240px;
+  min-width: 0;
+  padding: 4px 8px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  font-size: 1.17em;
+  font-weight: 600;
+  color: #1f2937;
+}
+
+.learn-detail-head {
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.learn-task-meta {
+  gap: 4px 12px;
+  padding: 6px 10px;
+  font-size: 12px;
+}

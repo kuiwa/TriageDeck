@@ -89,6 +89,14 @@ public class LearnTaskController {
         return service.update(actor, taskId, request);
     }
 
+    /** 按当前任务教材/单元重新关联未挂章节的错题（ADR-0058 #95）。 */
+    @PostMapping("/api/learn/tasks/{taskId}/reassociate")
+    @RequirePermission(obj = "learn", act = "write")
+    public LearnTaskView reassociate(@AuthenticationPrincipal CurrentActor actor,
+                                     @PathVariable UUID taskId) {
+        return service.reassociate(actor, taskId);
+    }
+
     /** 复制任务（ADR-0056 #87）：只复制创建信息和图片。 */
     @PostMapping("/api/learn/tasks/{taskId}/copy")
     @RequirePermission(obj = "learn", act = "write")
