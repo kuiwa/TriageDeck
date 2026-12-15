@@ -171,6 +171,14 @@ public class LearnTaskRepository {
                 new MapSqlParameterSource().addValue("id", id).addValue("now", Timestamp.from(now)));
     }
 
+    /** 识别失败时归还本次尝试占用的任务识别次数（ADR-0060），失败不应消耗配额。 */
+    public void decrementAnalysisCount(UUID id, Instant now) {
+        jdbc.update(
+                "update learn_upload_task set analysis_count = greatest(0, analysis_count - 1), "
+                        + "updated_at = :now where id = :id",
+                new MapSqlParameterSource().addValue("id", id).addValue("now", Timestamp.from(now)));
+    }
+
     public void markAllImagesAnalyzed(UUID taskId, Instant now) {
         jdbc.update(
                 "update learn_task_image set analyzed_at = :now "

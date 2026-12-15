@@ -226,6 +226,21 @@ class LearnSqlIT {
         assertThat(global).extracting(candidate -> candidate.chapterId()).contains(chapterId);
     }
 
+    @Test
+    void should_decrement_analysis_count_without_going_negative() {
+        UUID taskId = UUID.randomUUID();
+        String owner = "subject-analysis-count";
+        taskRepository.insertTask(taskId, owner, childA, null, null, "", LocalDate.now(), "重试任务", Instant.now());
+        assertThat(taskRepository.findTask(taskId, owner).orElseThrow().analysisCount()).isZero();
+
+        taskRepository.decrementAnalysisCount(taskId, Instant.now());
+        assertThat(taskRepository.findTask(taskId, owner).orElseThrow().analysisCount()).isZero();
+
+        taskRepository.incrementAnalysisCount(taskId, Instant.now());
+        taskRepository.decrementAnalysisCount(taskId, Instant.now());
+        assertThat(taskRepository.findTask(taskId, owner).orElseThrow().analysisCount()).isZero();
+    }
+
     private static UUID insertChild(NamedParameterJdbcTemplate jdbc, String name) {
         UUID id = UUID.randomUUID();
         jdbc.update("insert into learn_child (id, owner_subject, name) values (:id, :owner, :name)",

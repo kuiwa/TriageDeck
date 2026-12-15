@@ -109,6 +109,7 @@ public class LearnAnalysisService {
         try {
             List<LearnTaskRepository.ImageRow> images = taskRepository.findImages(taskId);
             if (images.isEmpty()) {
+                taskRepository.decrementAnalysisCount(taskId, Instant.now());
                 fail(taskId, "no images");
                 return;
             }
@@ -134,17 +135,19 @@ public class LearnAnalysisService {
                 taskRepository.updateState(taskId, LearnTaskStatus.ANALYZING.name(), progress, "",
                         Instant.now());
             }
+            Instant now = Instant.now();
+            taskRepository.markAllImagesAnalyzed(taskId, now);
             if (!anySignal) {
                 taskRepository.updateState(taskId, LearnTaskStatus.ANALYZED.name(), 100,
-                        "ocr/red ink returned no result", Instant.now());
+                        "ocr/red ink returned no result", now);
                 return;
             }
             replaceModelAnnotations(taskId, pendingByImage, null, subject, grade, textbookId, unitPrefix);
-            taskRepository.updateState(taskId, LearnTaskStatus.ANALYZED.name(), 100, modelNote,
-                    Instant.now());
+            taskRepository.updateState(taskId, LearnTaskStatus.ANALYZED.name(), 100, modelNote, now);
         } catch (Exception e) {
-            log.warn("action=learn_analysis_failed taskId={} reason={}", taskId,
-                    e.getClass().getSimpleName());
+            log.warn("action=learn_analysis_failed taskId={} reason={} detail={}", taskId,
+                    e.getClass().getSimpleName(), e.getMessage());
+            taskRepository.decrementAnalysisCount(taskId, Instant.now());
             fail(taskId, "analysis failed: " + e.getClass().getSimpleName());
         }
     }
@@ -170,8 +173,10 @@ public class LearnAnalysisService {
                 pendingByImage.put(image.id(), list);
             }
             replaceModelAnnotations(taskId, pendingByImage, image.id(), subject, grade, textbookId, unitPrefix);
+            Instant now = Instant.now();
+            taskRepository.markImageAnalyzed(imageId, now);
             taskRepository.updateState(taskId, LearnTaskStatus.ANALYZED.name(), 100,
-                    result.signal() ? modelNote : "ocr/red ink returned no result", Instant.now());
+                    result.signal() ? modelNote : "ocr/red ink returned no result", now);
         } catch (Exception e) {
             log.warn("action=learn_analysis_single_failed taskId={} imageId={} reason={}",
                     taskId, imageId, e.getClass().getSimpleName());
