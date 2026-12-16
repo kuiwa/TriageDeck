@@ -1,0 +1,99 @@
+version: '1.0'
+name: master-pipeline-v2
+displayName: TriageDeck master v2
+
+strategy:
+  blocking: true
+  stepTimeout: 60
+
+# 日常发布入口：只监听 main，避免 feature/doc 分支消耗免费额度。
+triggers:
+  push:
+    branches:
+      precise:
+        - main
+
+stages:
+  - name: test
+    displayName: 测试
+    strategy: naturally
+    trigger: auto
+    steps:
+      - step: build@gradle
+        name: test_gradle
+        displayName: Gradle 测试（JDK 21）
+        # 需要 Gitee Go 控制台提供 JDK 21；若当前账号选项不同，按 docs/ops/git-hosting-failover.md 调整。
+        jdkVersion: '21'
+        # 实际构建由仓库的 Gradle Wrapper 8.14.1 执行；此字段仅满足插件必填项。
+        gradleVersion: '4.4'
+        commands:
+          - chmod +x ./gradlew
+          - |
+            set -euo pipefail
+            # Gitee Go 节点访问 services.gradle.org 容易 10s 超时，改用腾讯云镜像并预校验分发包。
+            sed -i 's#services\.gradle\.org/distributions#mirrors.cloud.tencent.com/gradle#' gradle/wrapper/gradle-wrapper.properties
+            dist_dir=/root/.gradle/wrapper/dists/gradle-8.14.1-bin/ih6nzw0uk3r4ce66t4gdbi9a
+            mkdir -p "$dist_dir"
+            curl -fL --retry 3 --max-time 120 -o "$dist_dir/gradle-8.14.1-bin.zip" https://mirrors.cloud.tencent.com/gradle/gradle-8.14.1-bin.zip
+            ls -lh "$dist_dir/gradle-8.14.1-bin.zip"
+            unzip -tq "$dist_dir/gradle-8.14.1-bin.zip"
+            unzip -q "$dist_dir/gradle-8.14.1-bin.zip" -d "$dist_dir"
+            touch "$dist_dir/gradle-8.14.1-bin.zip.ok"
+            ./gradlew test --no-daemon
+
+  - name: build-image
+    displayName: 构建并推送 TCR 镜像
+    strategy: naturally
+    trigger: auto
+    steps:
+      - step: build@docker
+        name: build_docker
+        displayName: 构建并推送镜像
+        # 使用账号密码模式（默认 cert 模式要求 Gitee Go 凭据管理中的 Docker 凭据）。
+        type: account
+        repository: ccr.ccs.tencentyun.com
+        username: ${TCR_USERNAME}
+        password: ${TCR_PASSWORD}
+        tag: michael_wang_space/triagedeck:${GITEE_COMMIT}
+        dockerfile: ./Dockerfile
+        isCache: true
+        # Gitee Go 构建节点访问 docker.io 超时；基础镜像已镜像到 TCR，通过 build arg 指定来源。
+        parameter:
+          BASE_REGISTRY: ccr.ccs.tencentyun.com/michael_wang_space
+
+  - name: deploy
+    displayName: 部署到服务器
+    strategy: naturally
+    trigger: auto
+    steps:
+      - step: shell@agent
+        name: deploy_server
+        displayName: 服务器仲裁与部署
+        # 需在 Gitee Go「主机组管理」创建该主机组并添加服务器
+        #（agent 以部署用户身份运行，能执行 docker compose 且不是 root）。
+        hostGroupID: triagedeck-deploy
+        script: |
+          set -euo pipefail
+          tag="${GITEE_COMMIT}"
+          stage="/tmp/triagedeck-deploy-${tag}"
+          repo="${DEPLOY_REPO_URL:-https://gitee.com/altitude2021/TriageDeck.git}"
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          git -C "$work" init -q
+          git -C "$work" remote add origin "$repo"
+          GIT_TERMINAL_PROMPT=0 git -C "$work" fetch --depth=1 origin main
+          actual="$(git -C "$work" rev-parse FETCH_HEAD)"
+          if [[ "$actual" != "$tag" ]]; then
+            echo "Authoritative Gitee main is $actual; refusing to deploy $tag." >&2
+            exit 1
+          fi
+          rm -rf -- "$stage"
+          mkdir -m 700 -p "$stage/keycloak"
+          git -C "$work" show FETCH_HEAD:docker-compose.yml > "$stage/docker-compose.yml"
+          git -C "$work" show FETCH_HEAD:compose.server.yml > "$stage/compose.server.yml"
+          git -C "$work" show FETCH_HEAD:scripts/deploy-server.sh > "$stage/deploy-server.sh"
+          git -C "$work" show FETCH_HEAD:scripts/triagedeck-deploy > "$stage/triagedeck-deploy"
+          git -C "$work" show FETCH_HEAD:keycloak/triagedeck-spa-client.patch.json > "$stage/keycloak/triagedeck-spa-client.patch.json"
+          git -C "$work" show FETCH_HEAD:keycloak/triagedeck-guest-client.patch.json > "$stage/keycloak/triagedeck-guest-client.patch.json"
+          chmod 700 "$stage/triagedeck-deploy"
+          bash "$stage/triagedeck-deploy" "$tag" "$stage"
