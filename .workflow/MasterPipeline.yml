@@ -70,7 +70,11 @@ stages:
         displayName: 服务器仲裁与部署
         # 需在 Gitee Go「主机组管理」创建该主机组并添加服务器
         #（agent 以部署用户身份运行，能执行 docker compose 且不是 root）。
-        hostGroupID: triagedeck-deploy
+        # 新版 Gitee Go 的 shell@agent 以 agentGroup + agents（主机 UUID 列表）绑定主机组；
+        # 只写 hostGroupID 控制台不会展开，任务会报 agents not available。
+        agentGroup: triagedeck-deploy
+        agents:
+          - 2838c22d-bfbd-4b90-8ef2-b97fdf76104f
         script: |
           set -euo pipefail
           tag="${GITEE_COMMIT}"

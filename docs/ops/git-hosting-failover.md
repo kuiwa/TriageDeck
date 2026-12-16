@@ -55,7 +55,9 @@ GitHub Actions sync-from-gitee (cron/手动, GITHUB_TOKEN)
 5. 导入仓库根目录 `.workflow/MasterPipeline.yml` 为 `master-pipeline` 流水线（文件已随仓库提供）。首次保存前在控制台确认：
    - `build@gradle` 可选 JDK 是否包含 21（项目使用虚拟线程，必须 JDK 21）；
    - `build@docker` 的 `certificate` 是否为上述 Docker Registry 凭据的标识/UID，`tag` 是否为 `<TCR 命名空间>/triagedeck:${GITEE_COMMIT}`（registry 由凭据的 server 决定）；
-   - 若 `shell@agent` 主机组 ID 与控制台不同，改成实际 ID。
+   - `shell@agent` 使用 `agentGroup: triagedeck-deploy` + `agents: [<主机 UUID>]` 绑定主机组；
+     只写 `hostGroupID` 时控制台不会展开成主机列表，部署阶段会报 `agents not available`。
+     主机 UUID 可在 Gitee Go 主机管理查看，或从主机组接口 `agents[].uuid` 获取。
 6. 部署密钥：`cd.yml` 备用链路继续使用 GitHub 现有 `DEPLOY_SSH_PRIVATE_KEY`；Gitee Go 主机组 agent 不走 SSH 密钥（直接由 agent 在服务器执行脚本）。
 
 #### 3.1.1 Gitee Go 主机组与 agent（`triagedeck-deploy`）
@@ -116,7 +118,13 @@ GitHub Actions sync-from-gitee (cron/手动, GITHUB_TOKEN)
 5. 验证：`systemctl status gitee-go-runner.service` 为 active (running)，
    `tail ~deploy/.agent/<AGENT_UUID>.log` 能看到 `heartbeat sent successfully`；
    Gitee Go 主机管理里主机状态为「健康」。
-6. 回到流水线编辑器，确认「服务器仲裁与部署」步骤的「执行主机组」选中 `triagedeck-deploy` 并保存。
+6. 回到流水线编辑器，确认「服务器仲裁与部署」步骤的「执行主机组」选中 `triagedeck-deploy` 并保存；
+   或直接改 `.workflow/MasterPipeline.yml`：
+   ```yaml
+   agentGroup: triagedeck-deploy
+   agents:
+     - <AGENT_UUID>
+   ```
 
 ### 3.2 腾讯云 TCR 个人版
 
