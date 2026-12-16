@@ -28,10 +28,18 @@ stages:
         gradleVersion: '4.4'
         commands:
           - chmod +x ./gradlew
-          # Gitee Go 构建节点访问 services.gradle.org 容易 10s 超时，改用腾讯云镜像下载 Wrapper 分发包。
-          - sed -i 's#services\.gradle\.org/distributions#mirrors.cloud.tencent.com/gradle#' gradle/wrapper/gradle-wrapper.properties
-          - grep -q 'mirrors.cloud.tencent.com' gradle/wrapper/gradle-wrapper.properties
-          - ./gradlew test --no-daemon
+          - |
+            set -euo pipefail
+            # Gitee Go 节点访问 services.gradle.org 容易 10s 超时，改用腾讯云镜像并预校验分发包。
+            sed -i 's#services\.gradle\.org/distributions#mirrors.cloud.tencent.com/gradle#' gradle/wrapper/gradle-wrapper.properties
+            dist_dir=/root/.gradle/wrapper/dists/gradle-8.14.1-bin/ih6nzw0uk3r4ce66t4gdbi9a
+            mkdir -p "$dist_dir"
+            curl -fL --retry 3 --max-time 120 -o "$dist_dir/gradle-8.14.1-bin.zip" https://mirrors.cloud.tencent.com/gradle/gradle-8.14.1-bin.zip
+            ls -lh "$dist_dir/gradle-8.14.1-bin.zip"
+            unzip -tq "$dist_dir/gradle-8.14.1-bin.zip"
+            unzip -q "$dist_dir/gradle-8.14.1-bin.zip" -d "$dist_dir"
+            touch "$dist_dir/gradle-8.14.1-bin.zip.ok"
+            ./gradlew test --no-daemon
 
   - name: build-image
     displayName: 构建并推送 TCR 镜像
