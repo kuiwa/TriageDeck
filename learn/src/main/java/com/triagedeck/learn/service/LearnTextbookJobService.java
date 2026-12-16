@@ -229,6 +229,8 @@ public class LearnTextbookJobService {
                 throw new EmptyDocumentException();
             }
             draft = withReferenceWarnings(job, draft, parsed.rawTitles());
+            // 先删主文件再置 READY/FAILED：轮询方看到终态时目录必须已经清理（ADR-0069）
+            uploadStore.deleteJobSource(jobId);
             repository.updateReady(jobId, objectMapper.writeValueAsString(draft),
                     objectMapper.writeValueAsString(draft.warnings()), Instant.now());
             log.info("action=learn_textbook_job_ready jobId={} chapters={} chars={}", jobId,
@@ -237,6 +239,7 @@ public class LearnTextbookJobService {
             String message = failureMessage(e);
             log.warn("action=learn_textbook_job_failed jobId={} reason={}", jobId,
                     e.getClass().getSimpleName());
+            uploadStore.deleteJobSource(jobId);
             repository.updateState(jobId, LearnTextbookJobStatus.FAILED.name(), 0, message, Instant.now());
         } finally {
             // 参考 Markdown 要留到任务删除，供前端反复对照；这里只删主文件
