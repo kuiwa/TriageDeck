@@ -211,23 +211,30 @@ export KEYCLOAK_HOST_PORT=8081
 
 如果 `.env` 使用其他端口，这里也要改成同一个值。
 
-### 4.4 GHCR 认证和镜像拉取
+### 4.4 TCR 认证和镜像拉取（2026-12-16 起；GHCR 为历史）
 
-先确认镜像可拉取：
+> ADR-0072 后服务器镜像来源改为腾讯云 TCR 个人版，`compose.server.yml` 使用 `.env` 中必填的
+> `TRIAGEDECK_IMAGE_REPOSITORY=<TCR_REGISTRY>/<TCR_NAMESPACE>/triagedeck`。
+> 完整配置与 Gitee Go 步骤见 [`git-hosting-failover.md`](./git-hosting-failover.md)。
+
+先确认 TCR 镜像可拉取（私有仓库需登录；公开仓库可跳过登录）：
 
 ```bash
-docker login ghcr.io -u YOUR_GITHUB_USERNAME
+docker login <TCR_REGISTRY> --username=<TCR_USERNAME>
+# 交互输入 TCR 访问凭证密码；收紧权限：
+chmod 700 ~/.docker && chmod 600 ~/.docker/config.json
 ```
-
-在交互提示中输入只具备 `read:packages` 权限的 PAT。Docker 登录凭据保存在该用户的 Docker 配置目录中；若未配置 credential store，凭据可能以可还原编码保存。限制服务器账号访问，并可执行 `chmod 700 ~/.docker && chmod 600 ~/.docker/config.json` 收紧权限；不再需要时撤销/轮换 PAT。若镜像包为公开且策略允许，可跳过登录。
 
 ```bash
 cd /opt/triagedeck
-export TRIAGEDECK_IMAGE_TAG=latest
-docker pull "ghcr.dockerproxy.net/kuiwa/triagedeck:${TRIAGEDECK_IMAGE_TAG}"
+export TRIAGEDECK_IMAGE_TAG=COMMIT_SHA_HERE
+repo="$(sed -n 's/^TRIAGEDECK_IMAGE_REPOSITORY=//p' .env)"
+docker pull "$repo:$TRIAGEDECK_IMAGE_TAG"
 ```
 
-该代理地址仅用于手动拉取测试。自动部署的 Compose 与部署脚本目前使用 `ghcr.io`；代理拉取成功不代表自动部署的直连路径已通过。切换 CD 镜像源前，须验证 SHA tag 和 rollback tag 均可由代理取得。
+**历史（2026-12-03 GHCR 方案）**：旧链路使用 `ghcr.io` / `ghcr.dockerproxy.net`，因服务器到 GitHub 容器 CDN 反复 reset 才改用代理；
+该方案已由 TCR 取代。若临时需要回到 GHCR 代理，需在 `.env` 设置 `TRIAGEDECK_IMAGE_REPOSITORY` 与
+`TRIAGEDECK_CANONICAL_REGISTRY=ghcr.io`，并验证 SHA tag 可拉取。
 
 不要用 `cat .env` 或 `env` 输出环境变量来排障。
 
@@ -357,7 +364,7 @@ docker compose -f docker-compose.yml -f compose.debug.yml \
 
 ### 7.2 自动部署与手动恢复
 
-GitHub CD 在 `main` 上的 CI 成功后发布提交 SHA 标签并 SSH 部署。自动部署会等待 Compose 服务健康，并检查本机与公网 App health 及公网 OIDC discovery；失败时恢复部署前的 App 镜像。启用前的 GitHub secrets、SSH host key 和 GHCR 前置条件见 [deployment-runbook.md](./deployment-runbook.md) §4.2。
+2026-12-16 起（ADR-0072）日常由 Gitee Go 在 `main` push 后测试、构建并推送 TCR，再调用服务器 `triagedeck-deploy` / `deploy-server.sh` 部署；GitHub Actions `cd.yml` 仅在 `workflow_dispatch` 手动触发时作为备用发布。自动部署会等待 Compose 服务健康并校验本机 App health 与容器内 OIDC issuer；失败时恢复部署前的 App 镜像。前提配置见 [`git-hosting-failover.md`](./git-hosting-failover.md)；旧 GitHub CD 说明见 [cd-deployment.md](./cd-deployment.md)。
 
 自动部署不可用时，可在服务器手动更新。优先使用提交 SHA，不要只依赖可变的 `latest`：
 

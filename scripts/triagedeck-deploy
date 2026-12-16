@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# 服务器侧唯一部署入口：flock 串行 + Gitee 权威 main SHA + 运行中镜像 tag 仲裁。
+#
+# 用法（由 CI 通过 SSH 调用，stage_dir 与 deploy-server.sh 要求一致）：
+#   bash /tmp/triagedeck-deploy-<sha>/triagedeck-deploy <sha> /tmp/triagedeck-deploy-<sha>
+#
+# 环境变量（可选）：
+#   TRIAGEDECK_DEPLOY_DIR            默认 /opt/triagedeck
+#   TRIAGEDECK_AUTHORITATIVE_REMOTE  默认 https://gitee.com/altitude2021/TriageDeck.git
+#   TRIAGEDECK_REQUIRE_AUTHORITY     1 = 取不到权威 SHA 时失败；默认 0（告警并放行）
+set -Eeuo pipefail
+
+image_tag="${1:?image tag is required}"
+stage_dir="${2:?staging directory is required}"
+deploy_dir="${TRIAGEDECK_DEPLOY_DIR:-/opt/triagedeck}"
+env_file="$deploy_dir/.env"
+authoritative_remote="${TRIAGEDECK_AUTHORITATIVE_REMOTE:-https://gitee.com/altitude2021/TriageDeck.git}"
+require_authority="${TRIAGEDECK_REQUIRE_AUTHORITY:-0}"
+
+if [[ ! "$image_tag" =~ ^[0-9a-f]{40}$ ]]; then
+  echo "Image tag must be a full commit SHA." >&2
+  exit 1
+fi
+if [[ "$stage_dir" != "/tmp/triagedeck-deploy-$image_tag" ]]; then
+  echo "Unexpected deployment staging directory." >&2
+  exit 1
+fi
+if [[ ! -d "$deploy_dir" || ! -w "$deploy_dir" ]]; then
+  echo "Deployment directory $deploy_dir must exist and be writable." >&2
+  exit 1
+fi
+if ! command -v flock >/dev/null 2>&1; then
+  echo "The flock command is required for deployment arbitration." >&2
+  exit 1
+fi
+
+cleanup_stage_for_skip() {
+  rm -f -- \
+    "$stage_dir/docker-compose.yml" \
+    "$stage_dir/compose.server.yml" \
+    "$stage_dir/deploy-server.sh" \
+    "$stage_dir/triagedeck-deploy" \
+    "$stage_dir/keycloak/triagedeck-spa-client.patch.json" \
+    "$stage_dir/keycloak/triagedeck-guest-client.patch.json"
+  rmdir -- "$stage_dir/keycloak" 2>/dev/null || true
+  rmdir -- "$stage_dir" 2>/dev/null || true
+}
+
+exec 9>"$deploy_dir/.deploy.lock"
+flock 9
+
+# 1) 权威 main SHA：只读远端 refs，不写服务器工作树。Gitee 不可达时默认放行，
+#    避免仲裁本身成为单点；需要严格时可设 TRIAGEDECK_REQUIRE_AUTHORITY=1。
+authoritative="$(GIT_TERMINAL_PROMPT=0 timeout 20 git ls-remote "$authoritative_remote" refs/heads/main 2>/dev/null | awk 'NR==1 {print $1}' || true)"
+if [[ -z "$authoritative" ]]; then
+  if [[ "$require_authority" == "1" ]]; then
+    echo "Could not resolve authoritative main SHA from $authoritative_remote." >&2
+    exit 1
+  fi
+  echo "[deploy] WARN: could not resolve authoritative main SHA; continuing with $image_tag." >&2
+elif [[ "$image_tag" != "$authoritative" ]]; then
+  echo "[deploy] skipping stale commit $image_tag (authoritative main is $authoritative)."
+  cleanup_stage_for_skip
+  exit 0
+fi
+
+# 2) 已部署则 no-op；deploy-server.sh 会在每次成功部署后回写 TRIAGEDECK_IMAGE_TAG。
+running_tag="$(sed -n 's/^TRIAGEDECK_IMAGE_TAG=//p' "$env_file" 2>/dev/null | tail -n 1 || true)"
+if [[ "$running_tag" == "$image_tag" ]]; then
+  echo "[deploy] $image_tag is already running; skipping."
+  cleanup_stage_for_skip
+  exit 0
+fi
+
+# 3) 交给现有部署脚本；exec 让锁保持到部署结束（fd 9 会被继承）。
+exec bash "$stage_dir/deploy-server.sh" "$image_tag" "$stage_dir"

@@ -5,7 +5,8 @@ image_tag="${1:?image tag is required}"
 stage_dir="${2:?staging directory is required}"
 deploy_dir="/opt/triagedeck"
 env_file="$deploy_dir/.env"
-canonical_registry="ghcr.io"
+# 可选：第三方镜像代理的可信源（例如 ghcr.io）。TCR 直连时留空，跳过跨仓库 digest 比对与回退。
+canonical_registry="${TRIAGEDECK_CANONICAL_REGISTRY:-}"
 image_name=""
 rollback_tag="rollback"
 deployment_started=0
@@ -306,11 +307,12 @@ print(image.rsplit(":", 1)[0])
 }
 
 # A registry mirror is a third-party cache: compare the manifest digest it serves
-# with the digest published to ghcr.io before deploying anything from it.
+# with the digest published to the configured canonical registry before deploying
+# anything from it. Direct registries such as TCR do not set a canonical registry.
 verify_published_digest() {
   local mirror_registry="${image_name%%/*}"
   local repository="${image_name#*/}"
-  if [[ "$mirror_registry" == "$canonical_registry" ]]; then
+  if [[ -z "$canonical_registry" || "$mirror_registry" == "$canonical_registry" ]]; then
     return 0
   fi
   python3 - "$canonical_registry" "$mirror_registry" "$repository" "$image_tag" <<'PY'
@@ -390,14 +392,14 @@ ensure_app_image() {
   fi
   local mirror="${image_name%%/*}"
   local repository="${image_name#*/}"
-  local canonical_reference="$canonical_registry/$repository:$image_tag"
   if pull_image_with_retries "$image_name:$image_tag"; then
     return 0
   fi
-  if [[ "$mirror" == "$canonical_registry" ]]; then
+  if [[ -z "$canonical_registry" || "$mirror" == "$canonical_registry" ]]; then
     echo "Could not pull $image_name:$image_tag." >&2
     return 1
   fi
+  local canonical_reference="$canonical_registry/$repository:$image_tag"
   echo "Mirror $mirror kept stalling; trying $canonical_registry directly." >&2
   if pull_image_with_retries "$canonical_reference"; then
     # Compose still resolves the configured repository, so keep that name.
@@ -473,6 +475,7 @@ cleanup_stage() {
     "$stage_dir/docker-compose.yml" \
     "$stage_dir/compose.server.yml" \
     "$stage_dir/deploy-server.sh" \
+    "$stage_dir/triagedeck-deploy" \
     "$stage_dir/$keycloak_patch_rel" \
     "$stage_dir/$guest_patch_rel"
   rmdir -- "$stage_dir/keycloak" 2>/dev/null || true
