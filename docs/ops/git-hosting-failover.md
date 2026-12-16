@@ -116,6 +116,7 @@ git branch --set-upstream-to=origin/main main
 2. `.github/workflows/sync-from-gitee.yml` 使用 `actions/checkout` 持久化的 `GITHUB_TOKEN` 推送 `main`；GitHub 官方行为：由 `GITHUB_TOKEN` 触发的 push 不会创建新的 workflow run，因此不会触发 `ci.yml` 或 `cd.yml`。
 3. `.github/workflows/cd.yml` 只保留 `workflow_dispatch` 手动触发，避免同步或手工 push 造成自动重复部署。
 4. GitHub 仓库 Actions 权限：`sync-from-gitee.yml` 已在文件内声明 `permissions: contents: write`；若组织策略限制，需在仓库设置允许 workflow 写入。
+5. 首次启用：GitHub 定时/手动同步与手动 `cd.yml` 都要求对应 workflow 文件已经位于 GitHub 默认分支 `main`。因此首次需要先把本分支（含 `.github/workflows/sync-from-gitee.yml`、`cd.yml`）合并/推送到 GitHub `main`，或至少先推送一次包含这两个文件的 `main`；之后由定时任务接管。
 
 ## 4. 额度耗尽/故障切换
 
