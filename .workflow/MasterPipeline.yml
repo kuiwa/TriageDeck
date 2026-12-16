@@ -29,7 +29,8 @@ stages:
         commands:
           - chmod +x ./gradlew
           # Gitee Go 构建节点访问 services.gradle.org 容易 10s 超时，改用腾讯云镜像下载 Wrapper 分发包。
-          - sed -i 's#https://services.gradle.org/distributions/#https://mirrors.cloud.tencent.com/gradle/#' gradle/wrapper/gradle-wrapper.properties
+          - sed -i 's#services\.gradle\.org/distributions#mirrors.cloud.tencent.com/gradle#' gradle/wrapper/gradle-wrapper.properties
+          - grep -q 'mirrors.cloud.tencent.com' gradle/wrapper/gradle-wrapper.properties
           - ./gradlew test --no-daemon
 
   - name: build-image
