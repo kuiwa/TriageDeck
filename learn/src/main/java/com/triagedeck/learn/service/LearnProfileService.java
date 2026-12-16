@@ -89,7 +89,8 @@ public class LearnProfileService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         }
         UUID id = UUID.randomUUID();
-        boolean effective = request.effective() || childRepository.findEffectiveGrade(childId).isEmpty();
+        boolean effective = request.effective()
+                || childRepository.findEffectiveGrade(childId, subject).isEmpty();
         childRepository.insertGrade(id, childId, grade, subject,
                 trimTo(request.publisher(), 64), trimTo(request.edition(), 32), effective, Instant.now());
         if (effective) {

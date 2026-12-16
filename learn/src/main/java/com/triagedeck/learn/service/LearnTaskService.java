@@ -10,7 +10,10 @@ import java.io.ByteArrayOutputStream;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 import javax.imageio.ImageIO;
 import java.util.Locale;
@@ -25,10 +28,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.triagedeck.learn.api.LearnAnnotationRequest;
 import com.triagedeck.learn.api.LearnAnnotationView;
 import com.triagedeck.learn.api.LearnImageDiagnosticsView;
-import com.triagedeck.learn.api.LearnRetrievalCandidate;
 import com.triagedeck.learn.api.LearnChapterView;
 import com.triagedeck.learn.api.LearnGradeView;
 import com.triagedeck.learn.api.LearnImageView;
+import com.triagedeck.learn.api.LearnRetrievalCandidate;
 import com.triagedeck.learn.api.LearnTaskCreateRequest;
 import com.triagedeck.learn.api.LearnTaskPage;
 import com.triagedeck.learn.api.LearnTaskSummaryView;
@@ -332,7 +335,7 @@ public class LearnTaskService {
     @Transactional(readOnly = true)
     public LearnTaskView detail(CurrentActor actor, UUID taskId) {
         LearnTaskRepository.TaskRow task = requireTask(actor, taskId);
-        List<LearnAnnotationView> annotations = taskRepository.findAnnotations(taskId);
+        List<LearnAnnotationView> annotations = withQuestionText(taskId, taskRepository.findAnnotations(taskId));
         boolean hasSummary = summaryRepository.existsSummary(taskId);
         Optional<LearnGradeView> gradeInfo = resolveTaskGrade(task);
         return new LearnTaskView(
@@ -353,6 +356,88 @@ public class LearnTaskService {
                 annotations,
                 hasSummary,
                 statsOf(annotations));
+    }
+
+    /**
+     * 旧标注（V15 之前）的 question_text 为空：按该图已存 OCR 块重新分组，取与标注框重叠最多的
+     * 题块原文回推完整题目（ADR-0062 #106），失败回退 stem/label。
+     */
+    private List<LearnAnnotationView> withQuestionText(UUID taskId, List<LearnAnnotationView> annotations) {
+        boolean needsFallback = annotations.stream()
+                .anyMatch(a -> a.questionText() == null || a.questionText().isBlank());
+        if (!needsFallback) {
+            return annotations;
+        }
+        Map<UUID, List<QuestionBlockGrouper.Block>> blocksByImage = new HashMap<>();
+        List<LearnAnnotationView> result = new ArrayList<>(annotations.size());
+        for (LearnAnnotationView a : annotations) {
+            String text = a.questionText();
+            if (text == null || text.isBlank()) {
+                List<QuestionBlockGrouper.Block> blocks = blocksByImage.computeIfAbsent(
+                        a.imageId(), imageId -> loadOcrBlocks(taskId, imageId));
+                text = bestBlockText(blocks, a.x(), a.y(), a.w(), a.h());
+                if (text.isBlank()) {
+                    text = a.stem() == null ? "" : a.stem();
+                }
+                if (text.isBlank()) {
+                    text = a.label() == null ? "" : a.label();
+                }
+            }
+            if (text.equals(a.questionText())) {
+                result.add(a);
+                continue;
+            }
+            result.add(new LearnAnnotationView(a.id(), a.imageId(), a.x(), a.y(), a.w(), a.h(),
+                    a.label(), a.errorType(), a.questionType(), a.status(), a.stem(),
+                    a.chapterId(), a.chapterPath(), a.knowledgePointId(), a.knowledgePointName(),
+                    a.confidence(), a.source(), a.autoStatus(), text));
+        }
+        return result;
+    }
+
+    private List<QuestionBlockGrouper.Block> loadOcrBlocks(UUID taskId, UUID imageId) {
+        return taskRepository.findImageDiagnostics(taskId, imageId)
+                .map(row -> {
+                    String json = row.ocrBlocksJson();
+                    if (json == null || json.isBlank()) {
+                        return List.<QuestionBlockGrouper.Block>of();
+                    }
+                    try {
+                        List<LearnImageDiagnosticsView.DiagnosticsBox> boxes = objectMapper.readValue(
+                                json, new TypeReference<List<LearnImageDiagnosticsView.DiagnosticsBox>>() { });
+                        List<OcrMarkupParser.Block> raw = new ArrayList<>(boxes.size());
+                        for (LearnImageDiagnosticsView.DiagnosticsBox box : boxes) {
+                            raw.add(new OcrMarkupParser.Block(box.text(), box.x(), box.y(), box.w(), box.h()));
+                        }
+                        return QuestionBlockGrouper.group(raw);
+                    } catch (Exception e) {
+                        log.warn("action=learn_question_text_parse_failed imageId={} reason={}",
+                                imageId, e.getClass().getSimpleName());
+                        return List.<QuestionBlockGrouper.Block>of();
+                    }
+                })
+                .orElse(List.of());
+    }
+
+    private static String bestBlockText(List<QuestionBlockGrouper.Block> blocks,
+                                        double x, double y, double w, double h) {
+        if (blocks.isEmpty()) {
+            return "";
+        }
+        String best = "";
+        double bestOverlap = 0;
+        for (QuestionBlockGrouper.Block block : blocks) {
+            double left = Math.max(x, block.x());
+            double top = Math.max(y, block.y());
+            double right = Math.min(x + w, block.x() + block.w());
+            double bottom = Math.min(y + h, block.y() + block.h());
+            double overlap = Math.max(0, right - left) * Math.max(0, bottom - top);
+            if (overlap > bestOverlap && block.text() != null && !block.text().isBlank()) {
+                bestOverlap = overlap;
+                best = block.text();
+            }
+        }
+        return best;
     }
 
     /**
@@ -548,11 +633,20 @@ public class LearnTaskService {
         taskRepository.updateState(taskId, LearnTaskStatus.PENDING.name(), 0, "", Instant.now());
     }
 
+    /** 彻底删除前必须已废弃（ADR-0064 #108）；未废弃时前端不显示删除入口，后端同样拦截。 */
+    static boolean canPurge(LearnTaskRepository.TaskRow task) {
+        return task.deprecated();
+    }
+
     @Transactional
     public void deleteTask(CurrentActor actor, UUID taskId) {
-        requireTask(actor, taskId);
+        LearnTaskRepository.TaskRow task = requireTask(actor, taskId);
+        if (!canPurge(task)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "请先废弃任务，再彻底删除");
+        }
         taskRepository.deleteTask(taskId, actor.subject());
         uploadStore.deleteTask(taskId);
+        log.info("action=learn_task_purged taskId={}", taskId);
     }
 
     /** 触发异步分析，立即返回 ANALYZING；重复触发按幂等处理（已在分析中则直接返回）。 */
@@ -698,10 +792,13 @@ public class LearnTaskService {
                     candidate.map(LearnRetrievalCandidate::knowledgePointId).orElse(null));
         }
         UUID id = UUID.randomUUID();
+        String stem = normalizeStem(request.stem());
+        String questionText = stem.isBlank()
+                ? truncate(request.label().strip(), 4000) : stem;
         taskRepository.insertAnnotation(id, taskId, imageId, box[0], box[1], box[2], box[3],
                 truncate(request.label().strip(), 200), AnnotationErrorTypes.normalize(request.errorType()),
                 QuestionTypes.normalize(request.questionType()), status,
-                normalizeStem(request.stem()),
+                stem, questionText,
                 assignment.chapterId(), assignment.knowledgePointId(), 1.0,
                 AnnotationSource.MANUAL.name(), null, Instant.now());
         return taskRepository.findAnnotations(taskId).stream()

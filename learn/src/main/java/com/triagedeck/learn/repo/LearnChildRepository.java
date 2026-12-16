@@ -118,11 +118,12 @@ public class LearnChildRepository {
                         .addValue("now", Timestamp.from(now)));
     }
 
-    /** 生效年级唯一：先清空该孩子的其它 effective，再置本次目标（同一事务内）。 */
+    /** 生效年级按学科唯一：先清空该孩子同一学科的其它 effective，再置本次目标（ADR-0067 #111）。 */
     public boolean markEffective(UUID childId, UUID gradeId) {
         int cleared = jdbc.update(
                 "update learn_child_grade set effective = false "
-                        + "where child_id = :childId and effective and id <> :gradeId",
+                        + "where child_id = :childId and effective and id <> :gradeId "
+                        + "  and subject = (select subject from learn_child_grade where id = :gradeId)",
                 new MapSqlParameterSource().addValue("childId", childId).addValue("gradeId", gradeId));
         int updated = jdbc.update(
                 "update learn_child_grade set effective = true "
@@ -139,5 +140,12 @@ public class LearnChildRepository {
 
     public Optional<LearnGradeView> findEffectiveGrade(UUID childId) {
         return findGrades(childId).stream().filter(LearnGradeView::effective).findFirst();
+    }
+
+    public Optional<LearnGradeView> findEffectiveGrade(UUID childId, String subject) {
+        return findGrades(childId).stream()
+                .filter(LearnGradeView::effective)
+                .filter(grade -> grade.subject().equals(subject))
+                .findFirst();
     }
 }

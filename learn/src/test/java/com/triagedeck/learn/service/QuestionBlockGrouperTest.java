@@ -42,6 +42,21 @@ class QuestionBlockGrouperTest {
     }
 
     @Test
+    void should_merge_option_lines_into_previous_question_even_with_gap() {
+        List<OcrMarkupParser.Block> blocks = List.of(
+                block("1. 下列哪项正确 ( )", 0.1, 0.10, 0.5, 0.03),
+                block("A. 甲", 0.1, 0.30, 0.3, 0.03),
+                block("B. 乙", 0.1, 0.34, 0.3, 0.03),
+                block("2. 下一题", 0.1, 0.50, 0.5, 0.03));
+
+        var grouped = QuestionBlockGrouper.group(blocks);
+
+        assertThat(grouped).hasSize(2);
+        assertThat(grouped.get(0).text()).contains("A. 甲").contains("B. 乙");
+        assertThat(grouped.get(1).text()).isEqualTo("2. 下一题");
+    }
+
+    @Test
     void should_infer_type_from_structure_without_keywords() {
         assertThat(QuestionBlockGrouper.inferQuestionType("A. 苹果 B. 香蕉 C. 梨"))
                 .isEqualTo("选择");

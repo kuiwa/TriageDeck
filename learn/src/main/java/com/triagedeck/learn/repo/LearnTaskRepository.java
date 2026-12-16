@@ -382,14 +382,17 @@ public class LearnTaskRepository {
     public void insertAnnotation(UUID id, UUID taskId, UUID imageId, double x, double y,
                                  double w, double h, String label, String errorType,
                                  String questionType, String status, String stem,
+                                 String questionText,
                                  UUID chapterId, UUID knowledgePointId, double confidence,
                                  String source, String autoStatus, Instant now) {
+        String storedQuestion = questionText == null || questionText.isBlank()
+                ? (stem == null ? "" : truncate(stem, 4000)) : truncate(questionText, 4000);
         jdbc.update(
                 "insert into learn_annotation "
                         + "(id, task_id, image_id, x, y, w, h, label, error_type, question_type, status, "
-                        + " stem, chapter_id, knowledge_point_id, confidence, source, auto_status, created_at, updated_at) "
+                        + " stem, question_text, chapter_id, knowledge_point_id, confidence, source, auto_status, created_at, updated_at) "
                         + "values (:id, :taskId, :imageId, :x, :y, :w, :h, :label, :errorType, "
-                        + " :questionType, :status, :stem, :chapterId, :knowledgePointId, :confidence, "
+                        + " :questionType, :status, :stem, :questionText, :chapterId, :knowledgePointId, :confidence, "
                         + " :source, :autoStatus, :now, :now)",
                 new MapSqlParameterSource()
                         .addValue("id", id)
@@ -404,6 +407,7 @@ public class LearnTaskRepository {
                         .addValue("questionType", questionType == null ? "未分类" : questionType)
                         .addValue("status", status == null ? "WRONG" : status)
                         .addValue("stem", stem == null ? "" : stem)
+                        .addValue("questionText", storedQuestion)
                         .addValue("chapterId", chapterId)
                         .addValue("knowledgePointId", knowledgePointId)
                         .addValue("confidence", BigDecimal.valueOf(confidence))
@@ -503,7 +507,7 @@ public class LearnTaskRepository {
     public List<LearnAnnotationView> findAnnotations(UUID taskId) {
         return jdbc.query(
                 "select a.id, a.image_id, a.x, a.y, a.w, a.h, a.label, a.error_type, "
-                        + "  a.question_type, a.status, a.stem, a.chapter_id, c.path as chapter_path, "
+                        + "  a.question_type, a.status, a.stem, a.question_text, a.chapter_id, c.path as chapter_path, "
                         + "  a.knowledge_point_id, k.name as kp_name, a.confidence, a.source, a.auto_status "
                         + "from learn_annotation a "
                         + "left join learn_textbook_chapter c on c.id = a.chapter_id "
@@ -564,7 +568,8 @@ public class LearnTaskRepository {
                 rs.getString("kp_name"),
                 rs.getBigDecimal("confidence").doubleValue(),
                 rs.getString("source"),
-                rs.getString("auto_status"));
+                rs.getString("auto_status"),
+                rs.getString("question_text"));
     }
 
     static String truncate(String value, int max) {

@@ -28,5 +28,6 @@ public record LearnAnnotationView(
         String knowledgePointName,
         double confidence,
         String source,
-        String autoStatus) {
+        String autoStatus,
+        String questionText) {
 }

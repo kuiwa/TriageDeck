@@ -40,6 +40,9 @@ final class QuestionBlockGrouper {
     private static final Pattern SECTION_HEADER = Pattern.compile(
             "^\\s*([一二三四五六七八九十]+\\s*[、.．]|第[一二三四五六七八九十]+[部分大题节])\\s*(.*)$");
     private static final Pattern OPTION_MARK = Pattern.compile("(?:^|\\s)([A-D])\\s*[.．、:：)）]");
+    /** 选项行：A. xxx / （A）xxx；题块内即使行距较大也应并入上一题（ADR-0062 #106）。 */
+    private static final Pattern OPTION_START = Pattern.compile(
+            "^\\s*(?:[A-F]\\s*[.．、:：)）]|[（(]\\s*[A-F]\\s*[)）])");
     /** 单页最多保留题块数：40 过于保守会静默丢掉后面的正确题（ADR-0054 提升到 200 并记录截断）。 */
     private static final int MAX_BLOCKS = 200;
 
@@ -90,7 +93,8 @@ final class QuestionBlockGrouper {
                 continue;
             }
             boolean starts = QUESTION_START.matcher(line).find();
-            boolean gap = open && block.y() - lastBottom > gapLimit;
+            boolean optionContinuation = open && OPTION_START.matcher(line).find();
+            boolean gap = open && !optionContinuation && block.y() - lastBottom > gapLimit;
             if (!open || starts || gap) {
                 if (open) {
                     result.add(new Block(x0, y0, x1 - x0, y1 - y0, text.toString().strip(), resolveType(text.toString(), currentSectionType)));

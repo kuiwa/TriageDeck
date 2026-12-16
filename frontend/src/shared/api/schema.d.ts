@@ -725,7 +725,10 @@ export interface paths {
         get: operations["getLearnTask"];
         put?: never;
         post?: never;
-        /** 删除任务（#39，权限 learn:write） */
+        /**
+         * 彻底删除任务（#39/#108，权限 learn:write；必须先废弃）
+         * @description 未废弃任务返回 409；已废弃任务物理删除图片、标注与总结。
+         */
         delete: operations["deleteLearnTask"];
         options?: never;
         head?: never;
@@ -1259,10 +1262,12 @@ export interface components {
         LearnGradeView: {
             /** Format: uuid */
             id: string;
+            /** @description 年级（可带学期，如 七年级上/七年级下；ADR-0067） */
             grade: string;
             subject: string;
             publisher: string;
             edition: string;
+            /** @description 该学科当前生效年级（每个孩子每个学科唯一；ADR-0067） */
             effective: boolean;
         };
         LearnGradeRequest: {
@@ -1448,6 +1453,8 @@ export interface components {
              * @enum {string|null}
              */
             autoStatus?: "WRONG" | "CORRECT" | null;
+            /** @description 完整题目原文（OCR 题块，含选项；ADR-0062；旧数据服务端按 OCR 诊断回推） */
+            questionText: string;
         };
         LearnAnnotationRequest: {
             /** Format: uuid */
@@ -3143,6 +3150,13 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            /** @description 任务未废弃（需先调用 deprecate） */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     updateLearnTask: {
