@@ -51,12 +51,72 @@ GitHub Actions sync-from-gitee (cron/手动, GITHUB_TOKEN)
    - 保存后把凭据的**标识/UID**填入 `.workflow/MasterPipeline.yml` 的 `build@docker.certificate`。
    - `build@docker` 使用 `type: cert` + `certificate: <凭据标识>`，不要用 `type: account` 配 `${TCR_USERNAME}`/`${TCR_PASSWORD}`：Gitee Go 插件不会替换这些自定义变量，会以匿名身份推送并报 `insufficient_scope`。
    - 若使用 `shell@agent` 主机组部署，可选配置 `DEPLOY_REPO_URL`（默认公共 Gitee HTTPS 地址）。
-4. 在 Gitee Go「主机组管理」创建主机组 `triagedeck-deploy`，按控制台指引把服务器添加进来；agent 必须以 `deploy` 等非 root 部署用户运行，且该用户能执行 `docker compose`。
+4. 在 Gitee Go「主机组管理」创建主机组，配置见 §3.1.1；agent 必须以 `deploy` 等非 root 部署用户运行，且该用户能执行 `docker compose`。
 5. 导入仓库根目录 `.workflow/MasterPipeline.yml` 为 `master-pipeline` 流水线（文件已随仓库提供）。首次保存前在控制台确认：
    - `build@gradle` 可选 JDK 是否包含 21（项目使用虚拟线程，必须 JDK 21）；
    - `build@docker` 的 `certificate` 是否为上述 Docker Registry 凭据的标识/UID，`tag` 是否为 `<TCR 命名空间>/triagedeck:${GITEE_COMMIT}`（registry 由凭据的 server 决定）；
    - 若 `shell@agent` 主机组 ID 与控制台不同，改成实际 ID。
 6. 部署密钥：`cd.yml` 备用链路继续使用 GitHub 现有 `DEPLOY_SSH_PRIVATE_KEY`；Gitee Go 主机组 agent 不走 SSH 密钥（直接由 agent 在服务器执行脚本）。
+
+#### 3.1.1 Gitee Go 主机组与 agent（`triagedeck-deploy`）
+
+`.workflow/MasterPipeline.yml` 的 `deploy_server` 步骤通过 `shell@agent` 在主机组上执行脚本；
+若主机组没有在线 agent，任务会直接失败且没有日志，job message 为 `agents not available`。
+
+1. Gitee Go → 主机管理 → 新建主机组：类型「自主导入」、名称自取（如 `TriageDeck 部署`）、
+   **主机组标识填 `triagedeck-deploy`**、操作系统 Linux、授权仓库勾选 `altitude2021/TriageDeck`。
+2. 进入主机组 → 添加主机，复制页面生成的一次性安装命令（含有效期），在服务器上以 `deploy`
+   用户执行。命令形如（`<TOKEN>` 由控制台生成，不要写入仓库或聊天）：
+
+   ```bash
+   curl -k -L https://gitee-agent-shell.gz.bcebos.com/agent/gitee-go-runner-linux-amd64 -o gitee-go-runner \
+     && chmod +x gitee-go-runner \
+     && ./gitee-go-runner -u https://server-agent.gitee.com/gitee_sa_server \
+          -t "labelId=<ID>&token=<TOKEN>&sign=<SIGN>&timestamp=<TS>" manager -g --first-install -c "10"
+   ```
+
+   安装程序会先在前台监控 120 秒，随后 agent 以 `deploy` 用户在后台运行（PID 的父进程为 1，
+   日志在 `~deploy/.agent/<AGENT_UUID>.log`）；按 Ctrl+C 不会停止后台 agent。
+3. 记录输出中的 `apply agent uuid`（记为 `<AGENT_UUID>`），以后重连命令为：
+
+   ```bash
+   /home/deploy/gitee-go-runner start -t <AGENT_UUID> \
+     -u https://server-agent.gitee.com/gitee_sa_server -l info -g -c 10
+   ```
+
+4. 用 systemd 托管，实现开机自启与异常自动重启（由有 sudo 权限的账号执行，`<AGENT_UUID>` 只放服务器）：
+
+   ```bash
+   sudo tee /etc/systemd/system/gitee-go-runner.service >/dev/null <<'EOF'
+   [Unit]
+   Description=Gitee Go Runner Agent (deploy user, host group triagedeck-deploy)
+   After=network-online.target
+   Wants=network-online.target
+
+   [Service]
+   Type=simple
+   User=deploy
+   Group=deploy
+   WorkingDirectory=/home/deploy
+   Environment=HOME=/home/deploy
+   ExecStart=/home/deploy/gitee-go-runner start -t <AGENT_UUID> -u https://server-agent.gitee.com/gitee_sa_server -l info -g -c 10
+   Restart=always
+   RestartSec=5
+   LimitNOFILE=65536
+
+   [Install]
+   WantedBy=multi-user.target
+   EOF
+   sudo systemctl daemon-reload
+   sudo systemctl enable --now gitee-go-runner.service
+   ```
+
+   启用前先停掉手动启动的同 token 进程，避免重复注册：
+   `pgrep -af /home/deploy/gitee-go-runner` 找到后 `kill <PID>`。
+5. 验证：`systemctl status gitee-go-runner.service` 为 active (running)，
+   `tail ~deploy/.agent/<AGENT_UUID>.log` 能看到 `heartbeat sent successfully`；
+   Gitee Go 主机管理里主机状态为「健康」。
+6. 回到流水线编辑器，确认「服务器仲裁与部署」步骤的「执行主机组」选中 `triagedeck-deploy` 并保存。
 
 ### 3.2 腾讯云 TCR 个人版
 
