@@ -31,7 +31,8 @@ final class OcrMarkupParser {
     private static final Pattern MARKER = Pattern.compile(
             "<\\|ref\\|>(.*?)<\\|/ref\\|>\\s*<\\|box\\|>\\s*\\[\\[?\\s*(-?\\d+)\\s*,\\s*(-?\\d+)\\s*,\\s*(-?\\d+)\\s*,\\s*(-?\\d+)\\s*\\]\\]?\\s*<\\|/box\\|>",
             Pattern.DOTALL);
-    private static final Set<String> SKIP_TYPES = Set.of("image", "list", "page_number");
+    // list 块可能承载选项（A. B. C. D.），有正文时保留；空块仍会在下方跳过（ADR-0062）
+    private static final Set<String> SKIP_TYPES = Set.of("image", "page_number");
     private static final Set<String> KNOWN_TYPES = Set.of(
             "text", "title", "list", "table", "image", "header", "footer", "page_number",
             "aside_text", "caption", "equation", "footnote", "reference");

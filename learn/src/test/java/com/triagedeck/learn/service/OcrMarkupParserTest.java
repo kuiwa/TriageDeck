@@ -78,6 +78,17 @@ class OcrMarkupParserTest {
     }
 
     @Test
+    void should_keep_list_block_with_text_for_question_options() {
+        String raw = "<｜ref｜>text<｜/ref｜><｜box｜>[[100,100,900,140]]<｜/box｜> 1. 下列哪项正确 ( )\n"
+                + "<｜ref｜>list<｜/ref｜><｜box｜>[[120,160,880,240]]<｜/box｜> A. 甲  B. 乙  C. 丙  D. 丁";
+
+        OcrMarkupParser.Parsed parsed = OcrMarkupParser.parse(raw);
+
+        assertThat(parsed.blocks()).hasSize(2);
+        assertThat(parsed.blocks().get(1).text()).contains("A. 甲").contains("D. 丁");
+    }
+
+    @Test
     void should_drop_zero_area_and_consecutive_duplicate_blocks_from_truncated_output() {
         String raw = "<｜ref｜>text<｜/ref｜><｜box｜>[[48,160,345,194]]<｜/box｜> 第 1 题\n"
                 + "<｜ref｜>text<｜/ref｜><｜box｜>[[48,160,345,194]]<｜/box｜> 第 1 题\n"

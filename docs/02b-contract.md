@@ -460,14 +460,14 @@
 |---|---|---|---|---|
 | `id` | `uuid` | 否 | — | PK |
 | `child_id` | `uuid` | 否 | — | → `learn_child`，级联删除 |
-| `grade` | `varchar(16)` | 否 | — | 如 `三年级` |
+| `grade` | `varchar(16)` | 否 | — | 如 `三年级上` / `七年级下`（不带学期写法兼容旧数据；ADR-0067） |
 | `subject` | `varchar(32)` | 否 | — | 如 `数学` |
 | `publisher` | `varchar(64)` | 否 | `''` | 教材出版社 |
 | `edition` | `varchar(32)` | 否 | `''` | 教材版本 |
 | `effective` | `boolean` | 否 | `false` | 同一孩子同时只有一个 true |
 | `created_at` | `timestamptz` | 否 | `now()` | — |
 
-唯一索引：`uq_learn_child_grade_effective (child_id) WHERE effective`（部分唯一）、`uq_learn_child_grade_key (child_id, grade, subject, publisher, edition)`。
+唯一索引：`uq_learn_child_grade_effective_subject (child_id, subject) WHERE effective`（每个孩子每个学科唯一生效年级，V16/ADR-0067）、`uq_learn_child_grade_key (child_id, grade, subject, publisher, edition)`。
 
 ### 2.15 `learn_textbook`（教材元数据）
 
@@ -586,6 +586,7 @@ V11 诊断列由识别流程每图必写，仅用于排查 OCR/解析/分组/红
 | `question_type` | `varchar(32)` | 否 | `'未分类'` | 题型字典见 §1.7（V8，ADR-0050） |
 | `status` | `varchar(16)` | 否 | `'WRONG'` | 题目状态 `WRONG/CORRECT/UNSURE/DELETED`（V10/V13，ADR-0052/ADR-0057） |
 | `stem` | `varchar(500)` | 否 | `''` | 视觉模型抽出的题干；匹配教材时优先于 `label`（ADR-0045） |
+| `question_text` | `text` | 否 | `''` | OCR 完整题目原文（含选项），错题集展示/打印用；V15/ADR-0062，旧数据空时按 OCR 诊断回推 |
 | `chapter_id` | `uuid` | 是 | — | `on delete set null` |
 | `knowledge_point_id` | `uuid` | 是 | — | `on delete set null` |
 | `confidence` | `numeric(4,3)` | 否 | `0` | 0..1，手工标注为 1 |
@@ -1031,7 +1032,7 @@ V11 诊断列由识别流程每图必写，仅用于排查 OCR/解析/分组/红
 
 ```json
 [{ "id": "uuid", "name": "小明", "createdAt": "…",
-   "grades": [{ "id": "uuid", "grade": "三年级", "subject": "数学",
+   "grades": [{ "id": "uuid", "grade": "三年级上", "subject": "数学",
                 "publisher": "示例出版社", "edition": "示例版", "effective": true }] }]
 ```
 
@@ -1049,16 +1050,17 @@ V11 诊断列由识别流程每图必写，仅用于排查 OCR/解析/分组/红
 权限 `learn:write`。请求体：
 
 ```json
-{ "grade": "三年级", "subject": "数学", "publisher": "示例出版社", "edition": "示例版", "effective": true }
+{ "grade": "三年级上", "subject": "数学", "publisher": "示例出版社", "edition": "示例版", "effective": true }
 ```
 
-- 该孩子还没有生效年级时，本次自动生效。
-- `effective=true` 时同一孩子其它年级自动取消生效（部分唯一索引保证）。
+- 该孩子该学科还没有生效年级时，本次自动生效（ADR-0067 按学科唯一）。
+- `effective=true` 时同一孩子同一学科其它年级自动取消生效；不同学科可同时各有一个生效年级。
+- 年级可带学期（`七年级上`/`七年级下`），后端教材查找未命中时会回退基础年级（`七年级`）兼容旧教材。
 错误：400、401、403、404。
 
 ### #30 `POST /api/learn/children/{childId}/grades/{gradeId}/effective`
 
-权限 `learn:write`。把指定年级设为唯一生效年级，返回更新后的 `LearnGradeView`。错误：401、403、404。
+权限 `learn:write`。把指定年级设为其学科的唯一生效年级（不影响其它学科），返回更新后的 `LearnGradeView`。错误：401、403、404。
 
 ### #31 `DELETE /api/learn/children/{childId}/grades/{gradeId}`
 
@@ -1196,7 +1198,7 @@ V11 诊断列由识别流程每图必写，仅用于排查 OCR/解析/分组/红
                      "label": "积的小数点位置错误", "errorType": "计算错误", "questionType": "计算", "status": "WRONG",
                      "chapterId": "uuid", "chapterPath": "第一单元 小数乘法 / 1.1 小数乘整数",
                      "knowledgePointId": "uuid", "knowledgePointName": "积中小数点定位",
-                     "confidence": 0.8, "source": "MODEL" } ],
+                     "confidence": 0.8, "source": "MODEL", "questionText": "1. 3.5×4=?\nA. 10 B. 14" } ],
   "hasSummary": false,
   "analysisCount": 1, "canReanalyze": true, "deprecated": false,
   "stats": { "tp": 1, "fn": 0, "fp": 0, "total": 1,
@@ -1206,12 +1208,13 @@ V11 诊断列由识别流程每图必写，仅用于排查 OCR/解析/分组/红
 错误：401、403、404（含「不是你的任务」）。
 返回包含任务年级元信息 `grade/subject/publisher/edition`（ADR-0057 #93）。
 `images[].analyzed` 表示该页是否已识别；`annotations[].autoStatus` 为模型原始判定（手工新增为 null，ADR-0056）。
+`annotations[].questionText` 为完整题目原文（含选项；ADR-0062），旧数据为空时服务端按该图 OCR 诊断块回推，失败回退 `stem/label`。
 AI 标注被删除时不物理删除，置 `status=DELETED`（灰色显示、计入 FP，ADR-0057 #92）。
 `stats` 只返回 `tp/fn/fp/total/recall/precision/accuracy`（ADR-0056 #90）。
 
 ### #39 `DELETE /api/learn/tasks/{taskId}`
 
-权限 `learn:write`。删除任务、图片文件与级联数据。错误：401、403、404。
+权限 `learn:write`。**必须先废弃**（#67 `deprecated=true`）才能彻底删除；未废弃返回 `409`。删除任务、图片文件与级联数据。错误：401、403、404、409。
 
 ### #64 `PATCH /api/learn/tasks/{taskId}`
 

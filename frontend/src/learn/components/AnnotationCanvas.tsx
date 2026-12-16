@@ -55,7 +55,7 @@ export function AnnotationCanvas(props: {
   const [singleBusy, setSingleBusy] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
-  const [pending, setPending] = useState<{ id: string; box: Draft } | null>(null);
+  const [pendingById, setPendingById] = useState<Record<string, Draft>>({});
   const [label, setLabel] = useState("");
   const [stem, setStem] = useState("");
   const [errorType, setErrorType] = useState(ERROR_TYPES[0]);
@@ -65,7 +65,7 @@ export function AnnotationCanvas(props: {
   const surfaceRef = useRef<HTMLDivElement>(null);
   const dragStart = useRef<{ x: number; y: number } | null>(null);
   const interaction = useRef<BoxInteraction | null>(null);
-  const pendingRef = useRef<{ id: string; box: Draft } | null>(null);
+  const pendingRef = useRef<Record<string, Draft>>({});
 
   const image = task.images[imageIndex] ?? null;
   const selected = useMemo(
@@ -76,8 +76,8 @@ export function AnnotationCanvas(props: {
   const resetEditingState = () => {
     setSelectedId(null);
     setDraft(null);
-    setPending(null);
-    pendingRef.current = null;
+    setPendingById({});
+    pendingRef.current = {};
     interaction.current = null;
     dragStart.current = null;
     setLabel("");
@@ -139,9 +139,15 @@ export function AnnotationCanvas(props: {
     };
   };
 
-  const updatePending = (value: { id: string; box: Draft } | null) => {
-    pendingRef.current = value;
-    setPending(value);
+  const updatePending = (id: string, box: Draft | null) => {
+    const next = { ...pendingRef.current };
+    if (box) {
+      next[id] = box;
+    } else {
+      delete next[id];
+    }
+    pendingRef.current = next;
+    setPendingById(next);
   };
 
   const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
@@ -157,7 +163,6 @@ export function AnnotationCanvas(props: {
     dragStart.current = point;
     setDraft({ x: point.x, y: point.y, w: 0, h: 0 });
     setSelectedId(null);
-    updatePending(null);
     event.currentTarget.setPointerCapture(event.pointerId);
   };
 
@@ -193,7 +198,7 @@ export function AnnotationCanvas(props: {
       } else {
         box = resizeBox(active, point);
       }
-      updatePending({ id: active.id, box });
+      updatePending(active.id, box);
       return;
     }
     const start = dragStart.current;
@@ -211,12 +216,12 @@ export function AnnotationCanvas(props: {
     const active = interaction.current;
     interaction.current = null;
     if (active) {
-      const edited = pendingRef.current;
+      const edited = pendingRef.current[active.id];
       const annotation = task.annotations.find(item => item.id === active.id);
       if (!edited || !annotation
-        || (edited.box.x === annotation.x && edited.box.y === annotation.y
-          && edited.box.w === annotation.w && edited.box.h === annotation.h)) {
-        updatePending(null);
+        || (edited.x === annotation.x && edited.y === annotation.y
+          && edited.w === annotation.w && edited.h === annotation.h)) {
+        updatePending(active.id, null);
       }
       return;
     }
@@ -260,9 +265,8 @@ export function AnnotationCanvas(props: {
   const saveSelected = async () => {
     if (!selected || !label.trim()) return;
     try {
-      const box = pending && pending.id === selected.id
-        ? pending.box
-        : { x: selected.x, y: selected.y, w: selected.w, h: selected.h };
+      const box = pendingById[selected.id]
+        ?? { x: selected.x, y: selected.y, w: selected.w, h: selected.h };
       const keepKnowledgePoint = chapterId === (selected.chapterId ?? "");
       await learnApi.updateAnnotation(task.id, selected.id, {
         imageId: selected.imageId,
@@ -278,7 +282,7 @@ export function AnnotationCanvas(props: {
         chapterId: chapterId || null,
         knowledgePointId: keepKnowledgePoint ? selected.knowledgePointId : null,
       });
-      updatePending(null);
+      updatePending(selected.id, null);
       setSelectedId(null);
       await props.onChanged();
     } catch (e) {
@@ -311,15 +315,11 @@ export function AnnotationCanvas(props: {
     }
   };
 
-  const undoPending = () => {
-    updatePending(null);
-  };
-
   const removeSelected = async () => {
     if (!selected) return;
     try {
       await learnApi.deleteAnnotation(task.id, selected.id);
-      updatePending(null);
+      updatePending(selected.id, null);
       setSelectedId(null);
       await props.onChanged();
     } catch (e) {
@@ -331,7 +331,6 @@ export function AnnotationCanvas(props: {
     if (mode !== "edit") return;
     setSelectedId(annotation.id);
     setDraft(null);
-    updatePending(null);
     setLabel(annotation.label);
     setStem(annotation.stem ?? "");
     setErrorType(annotation.errorType || ERROR_TYPES[0]);
@@ -347,7 +346,8 @@ export function AnnotationCanvas(props: {
   ) => {
     if (mode !== "edit") return;
     event.stopPropagation();
-    const origin = { x: annotation.x, y: annotation.y, w: annotation.w, h: annotation.h };
+    const origin = pendingById[annotation.id]
+      ?? { x: annotation.x, y: annotation.y, w: annotation.w, h: annotation.h };
     interaction.current = {
       kind,
       id: annotation.id,
@@ -356,7 +356,7 @@ export function AnnotationCanvas(props: {
       origin,
     };
     pick(annotation);
-    updatePending({ id: annotation.id, box: origin });
+    updatePending(annotation.id, origin);
     event.currentTarget.setPointerCapture(event.pointerId);
   };
 
@@ -407,7 +407,8 @@ export function AnnotationCanvas(props: {
               setZoom(1);
               setSelectedId(null);
               setDraft(null);
-              updatePending(null);
+              setPendingById({});
+              pendingRef.current = {};
               interaction.current = null;
               dragStart.current = null;
             }}
@@ -559,11 +560,6 @@ export function AnnotationCanvas(props: {
                   {selected.status === "DELETED" ? "恢复为错题" : "标记为错题"}
                 </button>
               )}
-              {pending && pending.id === selected.id && (
-                <button className="learn-secondary" onClick={undoPending}>
-                  撤销框调整
-                </button>
-              )}
               <button className="learn-danger" onClick={() => void removeSelected()}>
                 删除标注
               </button>
@@ -616,7 +612,7 @@ export function AnnotationCanvas(props: {
           >
             {imageUrl && <img src={imageUrl} alt={`试卷第 ${image?.ordinal} 页`} draggable={false} />}
             {visibleAnnotations.map(annotation => {
-              const box = pending?.id === annotation.id ? pending.box : annotation;
+              const box = pendingById[annotation.id] ?? annotation;
               const selectedBox = annotation.id === selectedId;
               const deleted = annotation.status === "DELETED";
               const lowConfidence = annotation.source === "MODEL" && annotation.confidence < LOW_CONFIDENCE;

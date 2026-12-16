@@ -50,7 +50,33 @@ public class LearnTextbookRepository {
                         .addValue("now", Timestamp.from(now)));
     }
 
+    /**
+     * 按 (subject, grade, publisher, edition) 精确查找；未命中时兼容旧写法（ADR-0067 #111）：
+     * 年级带「上/下」→ 回退基础年级（如 七年级上 → 七年级），基础年级 → 尝试「上/下」。
+     */
     public Optional<UUID> findIdByKey(String subject, String grade, String publisher, String edition) {
+        Optional<UUID> exact = findIdExact(subject, grade, publisher, edition);
+        if (exact.isPresent() || grade == null || grade.isBlank()) {
+            return exact;
+        }
+        String value = grade.strip();
+        String base = baseGrade(value);
+        if (!base.equals(value)) {
+            return findIdExact(subject, base, publisher, edition);
+        }
+        Optional<UUID> plus = findIdExact(subject, value + "上", publisher, edition);
+        return plus.isPresent() ? plus : findIdExact(subject, value + "下", publisher, edition);
+    }
+
+    private static String baseGrade(String grade) {
+        if (grade.length() > 1
+                && (grade.endsWith("上") || grade.endsWith("下"))) {
+            return grade.substring(0, grade.length() - 1);
+        }
+        return grade;
+    }
+
+    private Optional<UUID> findIdExact(String subject, String grade, String publisher, String edition) {
         List<UUID> ids = jdbc.query(
                 "select id from learn_textbook "
                         + "where subject = :subject and grade = :grade "

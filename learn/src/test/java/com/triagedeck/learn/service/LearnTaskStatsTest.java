@@ -63,6 +63,6 @@ class LearnTaskStatsTest {
     private static LearnAnnotationView annotation(String status, String autoStatus) {
         return new LearnAnnotationView(UUID.randomUUID(), UUID.randomUUID(),
                 0.1, 0.1, 0.2, 0.2, "题", "计算错误", "计算", status, "",
-                null, null, null, null, 0.9, "MODEL", autoStatus);
+                null, null, null, null, 0.9, "MODEL", autoStatus, "");
     }
 }

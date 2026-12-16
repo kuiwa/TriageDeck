@@ -228,7 +228,7 @@ public class LearnAnalysisService {
             for (int i = 0; i < Math.min(clusters.size(), 40); i++) {
                 RedInkDetector.Box c = padded(clusters.get(i));
                 candidates.add(new Candidate(c.x(), c.y(), c.w(), c.h(), "错题（红迹标记）",
-                        AnnotationErrorTypes.OTHER, QuestionTypes.UNKNOWN, "WRONG", "", 0.55));
+                        AnnotationErrorTypes.OTHER, QuestionTypes.UNKNOWN, "WRONG", "", "", 0.55));
             }
             note = "ocr-empty;red-fallback";
         }
@@ -285,7 +285,7 @@ public class LearnAnalysisService {
         for (QuestionBlockGrouper.Block block : grouped.blocks()) {
             String stem = truncate(block.text(), 500);
             candidates.add(new Candidate(block.x(), block.y(), block.w(), block.h(), "题目", "",
-                    block.questionType(), "CORRECT", stem, 1.0));
+                    block.questionType(), "CORRECT", stem, truncate(block.text(), 4000), 1.0));
         }
         return new GroupBuild(candidates, grouped.stats(), grouped.blocks().size());
     }
@@ -343,7 +343,7 @@ public class LearnAnalysisService {
                 result.add(new Candidate(item.x(), item.y(), item.w(), item.h(),
                         item.label().equals("题目") ? "错题（红迹兜底）" : item.label(),
                         AnnotationErrorTypes.OTHER, item.questionType(), "WRONG",
-                        item.stem(), 0.55));
+                        item.stem(), item.questionText(), 0.55));
             } else {
                 result.add(item);
             }
@@ -395,10 +395,11 @@ public class LearnAnalysisService {
             if (wrong) {
                 return Optional.of(new Candidate(candidate.x(), candidate.y(), candidate.w(),
                         candidate.h(), finalLabel, errorType, finalType, "WRONG",
-                        finalStem, confidence));
+                        finalStem, candidate.questionText(), confidence));
             }
             return Optional.of(new Candidate(candidate.x(), candidate.y(), candidate.w(),
-                    candidate.h(), finalLabel, "", finalType, "CORRECT", finalStem, confidence));
+                    candidate.h(), finalLabel, "", finalType, "CORRECT", finalStem,
+                    candidate.questionText(), confidence));
         } catch (Exception e) {
             log.warn("action=learn_crop_unparseable imageId={}", image.id());
             return Optional.empty();
@@ -412,7 +413,7 @@ public class LearnAnalysisService {
             for (ModelAnnotationParser.Item item : parsed) {
                 result.add(new Candidate(item.x(), item.y(), item.w(), item.h(), item.label(),
                         item.errorType(), item.questionType(), "WRONG", item.stem(),
-                        item.confidence()));
+                        truncate(item.stem(), 4000), item.confidence()));
             }
             return result;
         } catch (Exception e) {
@@ -457,6 +458,7 @@ public class LearnAnalysisService {
                             item.x(), item.y(), item.w(), item.h(), truncate(item.label(), 200),
                             item.errorType(), item.questionType(), item.status(),
                             truncate(item.stem(), 500),
+                            truncate(item.questionText(), 4000),
                             candidate.map(LearnRetrievalCandidate::chapterId).orElse(null),
                             candidate.map(LearnRetrievalCandidate::knowledgePointId).orElse(null),
                             item.confidence(), AnnotationSource.MODEL.name(), item.status(),
@@ -500,7 +502,7 @@ public class LearnAnalysisService {
 
     private record Candidate(double x, double y, double w, double h, String label,
                              String errorType, String questionType, String status,
-                             String stem, double confidence) {
+                             String stem, String questionText, double confidence) {
     }
 
     private record ImageResult(boolean signal, List<Candidate> items) {

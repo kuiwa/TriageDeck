@@ -236,6 +236,8 @@ export interface Annotation {
   confidence: number;
   source: "MODEL" | "MANUAL";
   autoStatus?: "WRONG" | "CORRECT" | null;
+  /** 完整题目原文（OCR 题块，含选项；ADR-0062） */
+  questionText?: string;
 }
 
 export interface Task {

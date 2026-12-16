@@ -110,9 +110,9 @@ class LearnSqlIT {
         taskRepository.insertImage(imageId, taskId, 1, "page.jpg", "image/jpeg", 100,
                 "annotation/page.jpg", Instant.now());
         taskRepository.insertAnnotation(UUID.randomUUID(), taskId, imageId, 0.1, 0.1, 0.2, 0.2,
-                "旧模型", "计算错误", "计算", "WRONG", "", null, null, 0.8, "MODEL", "WRONG", Instant.now());
+                "旧模型", "计算错误", "计算", "WRONG", "", "题1. 3.5×4=? A. 1 B. 2", null, null, 0.8, "MODEL", "WRONG", Instant.now());
         taskRepository.insertAnnotation(UUID.randomUUID(), taskId, imageId, 0.1, 0.5, 0.2, 0.2,
-                "手工", "概念错误", "未分类", "WRONG", "", null, null, 1.0, "MANUAL", null, Instant.now());
+                "手工", "概念错误", "未分类", "WRONG", "", "", null, null, 1.0, "MANUAL", null, Instant.now());
 
         assertThat(taskRepository.deleteModelAnnotations(taskId)).isEqualTo(1);
         assertThat(taskRepository.findAnnotations(taskId))
@@ -129,16 +129,31 @@ class LearnSqlIT {
         taskRepository.insertImage(imageA, taskId, 1, "a.jpg", "image/jpeg", 100, "single/a.jpg", Instant.now());
         taskRepository.insertImage(imageB, taskId, 2, "b.jpg", "image/jpeg", 100, "single/b.jpg", Instant.now());
         taskRepository.insertAnnotation(UUID.randomUUID(), taskId, imageA, 0.1, 0.1, 0.2, 0.2,
-                "A模型", "计算错误", "计算", "CORRECT", "", null, null, 0.8, "MODEL", "WRONG", Instant.now());
+                "A模型", "计算错误", "计算", "CORRECT", "", "", null, null, 0.8, "MODEL", "WRONG", Instant.now());
         taskRepository.insertAnnotation(UUID.randomUUID(), taskId, imageB, 0.1, 0.1, 0.2, 0.2,
-                "B模型", "计算错误", "计算", "CORRECT", "", null, null, 0.8, "MODEL", "WRONG", Instant.now());
+                "B模型", "计算错误", "计算", "CORRECT", "", "", null, null, 0.8, "MODEL", "WRONG", Instant.now());
         taskRepository.insertAnnotation(UUID.randomUUID(), taskId, imageA, 0.1, 0.5, 0.2, 0.2,
-                "A手工", "概念错误", "未分类", "WRONG", "", null, null, 1.0, "MANUAL", null, Instant.now());
+                "A手工", "概念错误", "未分类", "WRONG", "", "", null, null, 1.0, "MANUAL", null, Instant.now());
 
         assertThat(taskRepository.deleteModelAnnotations(taskId, imageA)).isEqualTo(1);
         assertThat(taskRepository.findAnnotations(taskId))
                 .extracting(LearnAnnotationView::label)
                 .containsExactlyInAnyOrder("B模型", "A手工");
+    }
+
+    @Test
+    void should_store_and_read_question_text() {
+        UUID taskId = UUID.randomUUID();
+        UUID imageId = UUID.randomUUID();
+        String owner = "subject-question-text";
+        taskRepository.insertTask(taskId, owner, childA, null, null, "", LocalDate.now(), "完整题目", Instant.now());
+        taskRepository.insertImage(imageId, taskId, 1, "q.jpg", "image/jpeg", 100, "q/q.jpg", Instant.now());
+        taskRepository.insertAnnotation(UUID.randomUUID(), taskId, imageId, 0.1, 0.1, 0.5, 0.2,
+                "第1题", "计算错误", "选择", "WRONG", "3.5×4=?",
+                "1. 3.5×4=?\nA. 10  B. 14  C. 1.4", null, null, 0.8, "MODEL", "WRONG", Instant.now());
+
+        LearnAnnotationView saved = taskRepository.findAnnotations(taskId).get(0);
+        assertThat(saved.questionText()).contains("A. 10").contains("B. 14");
     }
 
     @Test
@@ -279,6 +294,40 @@ class LearnSqlIT {
         assertThat(report.tasks().get(0).id()).isEqualTo(taskId);
         assertThat(report.tasks().get(0).title()).isEqualTo("单元测验");
         assertThat(report.tasks().get(0).examDate()).isEqualTo(LocalDate.of(2026, 12, 3));
+    }
+
+    @Test
+    void should_keep_one_effective_grade_per_subject() {
+        LearnChildRepository childRepository = new LearnChildRepository(jdbc);
+        UUID child = insertChild(jdbc, "多学科孩子");
+        Instant now = Instant.now();
+        UUID mathUp = UUID.randomUUID();
+        UUID mathDown = UUID.randomUUID();
+        UUID englishUp = UUID.randomUUID();
+        childRepository.insertGrade(mathUp, child, "七年级上", "数学", "人教版", "2024", true, now);
+        childRepository.markEffective(child, mathUp);
+        childRepository.insertGrade(mathDown, child, "七年级下", "数学", "人教版", "2024", false, now);
+        childRepository.insertGrade(englishUp, child, "七年级上", "英语", "人教版", "2024", true, now);
+        childRepository.markEffective(child, englishUp);
+
+        assertThat(childRepository.markEffective(child, mathDown)).isTrue();
+
+        assertThat(childRepository.findEffectiveGrade(child, "数学")).get()
+                .extracting(g -> g.id()).isEqualTo(mathDown);
+        assertThat(childRepository.findEffectiveGrade(child, "英语")).get()
+                .extracting(g -> g.id()).isEqualTo(englishUp);
+        assertThat(childRepository.findGrades(child).stream().filter(g -> g.effective()).count()).isEqualTo(2);
+    }
+
+    @Test
+    void should_find_textbook_by_base_grade_when_student_has_semester() {
+        LearnTextbookRepository textbookRepository = new LearnTextbookRepository(jdbc);
+        UUID textbookId = UUID.randomUUID();
+        textbookRepository.insertTextbook(textbookId, "数学", "七年级", "测试社", "v1",
+                "七年级数学", "UPLOADED", OWNER, Instant.now());
+
+        assertThat(textbookRepository.findIdByKey("数学", "七年级上", "测试社", "v1")).contains(textbookId);
+        assertThat(textbookRepository.findIdByKey("数学", "七年级下", "测试社", "v1")).contains(textbookId);
     }
 
     private static UUID insertChild(NamedParameterJdbcTemplate jdbc, String name) {

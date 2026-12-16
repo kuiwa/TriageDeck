@@ -20,6 +20,18 @@ class LearnTaskServiceTest {
         assertThat(LearnTaskService.canAnalyze(task("ANALYZED", 1))).isTrue();
     }
 
+    @Test
+    void should_only_purge_deprecated_task() {
+        LearnTaskRepository.TaskRow active = task("ANALYZED", 1);
+        LearnTaskRepository.TaskRow deprecated = new LearnTaskRepository.TaskRow(
+                UUID.randomUUID(), "user-1", UUID.randomUUID(), UUID.randomUUID(),
+                null, "", LocalDate.now(), "作业", "ANALYZED", 100, 1, 1,
+                true, "", Instant.now(), Instant.now());
+
+        assertThat(LearnTaskService.canPurge(active)).isFalse();
+        assertThat(LearnTaskService.canPurge(deprecated)).isTrue();
+    }
+
     private static LearnTaskRepository.TaskRow task(String status, int analysisCount) {
         return new LearnTaskRepository.TaskRow(UUID.randomUUID(), "user-1", UUID.randomUUID(),
                 UUID.randomUUID(), null, "", LocalDate.now(), "作业", status, 100, 1, analysisCount,
