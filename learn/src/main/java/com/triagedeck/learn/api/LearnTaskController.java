@@ -155,26 +155,25 @@ public class LearnTaskController {
         service.deleteImage(actor, taskId, imageId);
     }
 
+    /** 整任务识别（只能一次；purpose 可切换用于对比，ADR-0069 #122/#123）。 */
     @PostMapping("/api/learn/tasks/{taskId}/analyze")
     @RequirePermission(obj = "learn", act = "write")
     public LearnTaskView analyze(@AuthenticationPrincipal CurrentActor actor,
                                  @PathVariable UUID taskId,
                                  @RequestParam(required = false) String modelId,
-                                 @RequestParam(required = false, defaultValue = "true") boolean useModel,
-                                 @RequestParam(required = false, defaultValue = "true") boolean useRedInk) {
-        return service.startAnalysis(actor, taskId, modelId, useModel, useRedInk);
+                                 @RequestParam(required = false) String purpose) {
+        return service.startAnalysis(actor, taskId, modelId, purpose);
     }
 
-    /** 单张图片重新识别（ADR-0054 #76）。 */
+    /** 单张图片识别（每页只能一次，ADR-0054 #76 / ADR-0069 #122）。 */
     @PostMapping("/api/learn/tasks/{taskId}/images/{imageId}/analyze")
     @RequirePermission(obj = "learn", act = "write")
     public LearnTaskView analyzeImage(@AuthenticationPrincipal CurrentActor actor,
                                       @PathVariable UUID taskId,
                                       @PathVariable UUID imageId,
                                       @RequestParam(required = false) String modelId,
-                                      @RequestParam(required = false, defaultValue = "true") boolean useModel,
-                                      @RequestParam(required = false, defaultValue = "true") boolean useRedInk) {
-        return service.startImageAnalysis(actor, taskId, imageId, modelId, useModel, useRedInk);
+                                      @RequestParam(required = false) String purpose) {
+        return service.startImageAnalysis(actor, taskId, imageId, modelId, purpose);
     }
 
     /** 单图识别管线诊断（ADR-0054 #80）：OCR 原始输出与各阶段计数。 */

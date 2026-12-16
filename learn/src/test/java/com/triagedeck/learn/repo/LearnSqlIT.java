@@ -320,6 +320,24 @@ class LearnSqlIT {
     }
 
     @Test
+    void should_find_linked_children_by_textbook_key_with_semester_fallback() {
+        LearnTextbookRepository textbookRepository = new LearnTextbookRepository(jdbc);
+        UUID textbookId = UUID.randomUUID();
+        textbookRepository.insertTextbook(textbookId, "语文", "七年级", "人民教育出版社", "v2",
+                "七上语文", "UPLOADED", OWNER, Instant.now());
+        LearnChildRepository childRepository = new LearnChildRepository(jdbc);
+        UUID child = insertChild(jdbc, "教材链接测试");
+        Instant now = Instant.now();
+        UUID linked = UUID.randomUUID();
+        childRepository.insertGrade(linked, child, "七年级上", "语文", "人民教育出版社", "v2", true, now);
+
+        var children = textbookRepository.findLinkedChildren(textbookId);
+
+        assertThat(children).extracting(c -> c.childName()).contains("教材链接测试");
+        assertThat(children).extracting(c -> c.gradeId()).contains(linked);
+    }
+
+    @Test
     void should_find_textbook_by_base_grade_when_student_has_semester() {
         LearnTextbookRepository textbookRepository = new LearnTextbookRepository(jdbc);
         UUID textbookId = UUID.randomUUID();

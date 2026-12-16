@@ -8,6 +8,7 @@ import java.util.UUID;
 
 import com.triagedeck.learn.api.LearnChapterView;
 import com.triagedeck.learn.api.LearnKnowledgePointView;
+import com.triagedeck.learn.api.LearnLinkedChildView;
 import com.triagedeck.learn.api.LearnRetrievalCandidate;
 import com.triagedeck.learn.api.LearnTextbookDetailView;
 import com.triagedeck.learn.api.LearnTextbookView;
@@ -93,6 +94,49 @@ public class LearnTextbookRepository {
     public boolean deleteTextbook(UUID id) {
         return jdbc.update("delete from learn_textbook where id = :id",
                 new MapSqlParameterSource("id", id)) > 0;
+    }
+
+    /**
+     * 正在使用该教材的孩子档案（按学科/出版社/版本 + 年级兼容匹配，ADR-0069 #48）。
+     * 年级兼容规则与 {@link #findIdByKey} 保持一致：七年级上/下 与 七年级 互相匹配。
+     */
+    public List<LearnLinkedChildView> findLinkedChildren(UUID textbookId) {
+        return jdbc.query(
+                "select distinct c.id as child_id, c.name as child_name, g.id as grade_id, "
+                        + "  g.grade, g.subject, g.publisher, g.edition "
+                        + "from learn_textbook t "
+                        + "join learn_child_grade g "
+                        + "  on g.subject = t.subject and g.publisher = t.publisher and g.edition = t.edition "
+                        + " and (g.grade = t.grade "
+                        + "      or regexp_replace(g.grade, '[上下]$', '') = t.grade "
+                        + "      or regexp_replace(t.grade, '[上下]$', '') = g.grade) "
+                        + "join learn_child c on c.id = g.child_id "
+                        + "where t.id = :id "
+                        + "order by c.name, g.grade, g.id",
+                new MapSqlParameterSource("id", textbookId),
+                (rs, rowNum) -> new LearnLinkedChildView(
+                        rs.getObject("child_id", UUID.class),
+                        rs.getString("child_name"),
+                        rs.getObject("grade_id", UUID.class),
+                        rs.getString("grade"),
+                        rs.getString("subject"),
+                        rs.getString("publisher"),
+                        rs.getString("edition")));
+    }
+
+    /** 孩子档案可选的教材基础信息（不含章节/正文，ADR-0069 #118）。 */
+    public List<com.triagedeck.learn.api.LearnTextbookOptionView> findTextbookOptions() {
+        return jdbc.query(
+                "select id, subject, grade, publisher, edition, title from learn_textbook "
+                        + "order by subject, grade, title",
+                new MapSqlParameterSource(),
+                (rs, rowNum) -> new com.triagedeck.learn.api.LearnTextbookOptionView(
+                        rs.getObject("id", UUID.class),
+                        rs.getString("subject"),
+                        rs.getString("grade"),
+                        rs.getString("publisher"),
+                        rs.getString("edition"),
+                        rs.getString("title")));
     }
 
     public List<LearnTextbookView> findTextbooks(String subject, String grade) {

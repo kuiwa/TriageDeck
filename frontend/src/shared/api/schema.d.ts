@@ -469,6 +469,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/learn/textbook-options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 孩子档案可选的教材基础选项（#32b，权限 learn:read；不含章节与正文） */
+        get: operations["listLearnTextbookOptions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/learn/textbooks": {
         parameters: {
             query?: never;
@@ -476,7 +493,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 教材目录（#32，权限 learn:read） */
+        /** 教材目录（#32，权限 learn:curate；仅 admin） */
         get: operations["listLearnTextbooks"];
         put?: never;
         post?: never;
@@ -510,12 +527,29 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 教材详情与章节树（#33，权限 learn:read） */
+        /** 教材详情与章节树（#33，权限 learn:curate；仅 admin） */
         get: operations["getLearnTextbook"];
         put?: never;
         post?: never;
-        /** 删除导入的教材（#35，权限 learn:curate；BUILTIN 不可删） */
+        /** 删除导入的教材（#35，权限 learn:curate；BUILTIN 不可删；有孩子档案引用需 force=true） */
         delete: operations["deleteLearnTextbook"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/learn/textbooks/{id}/linked-children": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 正在使用该教材的孩子档案（#35b，权限 learn:curate；删除前提示） */
+        get: operations["listLearnTextbookLinkedChildren"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -528,7 +562,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 导出为导入同构的草稿（#53，权限 learn:read） */
+        /** 导出为导入同构的草稿（#53，权限 learn:curate；仅 admin） */
         get: operations["exportLearnTextbook"];
         put?: never;
         post?: never;
@@ -1249,6 +1283,8 @@ export interface components {
             size: number;
         };
         LearnProfileView: {
+            /** @description 用户 ID（JWT subject，ADR-0069 #115） */
+            userId: string;
             displayName: string;
             /** @enum {string} */
             role: "PARENT" | "TEACHER" | "STUDENT" | "";
@@ -1269,6 +1305,8 @@ export interface components {
             edition: string;
             /** @description 该学科当前生效年级（每个孩子每个学科唯一；ADR-0067） */
             effective: boolean;
+            /** @description 知识库中已没有对应教材（教材被删除或未导入；ADR-0069 #48） */
+            textbookMissing: boolean;
         };
         LearnGradeRequest: {
             grade: string;
@@ -1311,6 +1349,26 @@ export interface components {
             pageFrom?: number | null;
             pageTo?: number | null;
             knowledgePoints: components["schemas"]["LearnKnowledgePointView"][];
+        };
+        LearnTextbookOptionView: {
+            /** Format: uuid */
+            id: string;
+            subject: string;
+            grade: string;
+            publisher: string;
+            edition: string;
+            title: string;
+        };
+        LearnLinkedChildView: {
+            /** Format: uuid */
+            childId: string;
+            childName: string;
+            /** Format: uuid */
+            gradeId: string;
+            grade: string;
+            subject: string;
+            publisher: string;
+            edition: string;
         };
         LearnTextbookView: {
             /** Format: uuid */
@@ -1574,9 +1632,7 @@ export interface components {
             droppedCount: number;
             ocrGroupCount: number;
             candidateCount: number;
-            redClusterCount: number;
             ocrBlocks: components["schemas"]["LearnDiagnosticsBox"][];
-            redClusters: components["schemas"]["LearnDiagnosticsBox"][];
             rawText: string;
         };
         LearnDiagnosticsBox: {
@@ -2638,6 +2694,28 @@ export interface operations {
             404: components["responses"]["NotFound"];
         };
     };
+    listLearnTextbookOptions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 教材基础信息列表 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearnTextbookOptionView"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
     listLearnTextbooks: {
         parameters: {
             query?: {
@@ -2717,7 +2795,9 @@ export interface operations {
     };
     deleteLearnTextbook: {
         parameters: {
-            query?: never;
+            query?: {
+                force?: boolean;
+            };
             header?: never;
             path: {
                 id: string;
@@ -2734,6 +2814,38 @@ export interface operations {
                 content?: never;
             };
             400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description 仍有孩子档案引用该教材，需确认后 force=true 删除 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listLearnTextbookLinkedChildren: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 关联的孩子档案列表 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearnLinkedChildView"][];
+                };
+            };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
@@ -3280,8 +3392,7 @@ export interface operations {
         parameters: {
             query?: {
                 modelId?: string;
-                useModel?: boolean;
-                useRedInk?: boolean;
+                purpose?: "rich_layout_recognition" | "text_recognition";
             };
             header?: never;
             path: {
@@ -3344,8 +3455,7 @@ export interface operations {
         parameters: {
             query?: {
                 modelId?: string;
-                useModel?: boolean;
-                useRedInk?: boolean;
+                purpose?: "rich_layout_recognition" | "text_recognition";
             };
             header?: never;
             path: {

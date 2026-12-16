@@ -14,10 +14,10 @@ import {
   type Task,
   type TaskImage,
   type Textbook,
+  type TextbookOption,
   type TextbookDraft,
   type TextbookJob,
   type TextbookDraftStats,
-  type ModelOption,
   type LearnUnit,
   type StageReport,
 } from "./api";
@@ -25,12 +25,6 @@ import { AnnotationCanvas } from "./components/AnnotationCanvas";
 import { MarkdownView } from "./components/MarkdownView";
 
 type View = "tasks" | "stages" | "profile" | "textbooks";
-
-const ROLES = [
-  { value: "PARENT", label: "家长" },
-  { value: "TEACHER", label: "老师" },
-  { value: "STUDENT", label: "学生" },
-];
 
 const STATUS_LABEL: Record<string, string> = {
   PENDING: "待分析",
@@ -96,6 +90,22 @@ function wrongCountOf(task: Task): number {
   return task.annotations.filter(annotation => annotation.status === "WRONG").length;
 }
 
+function copyText(text: string) {
+  void navigator.clipboard?.writeText(text).catch(() => undefined);
+}
+
+function IdLine(props: { label: string; value: string }) {
+  return (
+    <span className="learn-id" title={props.value}>
+      <span>{props.label}</span>
+      <code>{props.value}</code>
+      <button type="button" className="learn-link" onClick={() => copyText(props.value)}>
+        复制
+      </button>
+    </span>
+  );
+}
+
 function Section(props: {
   title: string;
   subtitle?: string;
@@ -148,7 +158,7 @@ export function LearnApp() {
   const [anonymous, setAnonymous] = useState(false);
   const [authError, setAuthError] = useState(false);
   const [actorName, setActorName] = useState("");
-  const [displayName, setDisplayName] = useState("");
+  const [firstName, setFirstName] = useState("");
   const [canCurate, setCanCurate] = useState(false);
   const [view, setView] = useState<View>("tasks");
   const [children, setChildren] = useState<Child[]>([]);
@@ -156,13 +166,12 @@ export function LearnApp() {
   const [tasks, setTasks] = useState<Task[]>([]);
   const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
   const [error, setError] = useState("");
-  const [models, setModels] = useState<ModelOption[]>([]);
-  const [modelId, setModelId] = useState("");
-  const [useModel, setUseModel] = useState<boolean>(
-    () => window.localStorage.getItem("triagedeck.learn.useModel") !== "false",
+  const modelId = "";
+  const [showStats, setShowStats] = useState<boolean>(
+    () => window.localStorage.getItem("triagedeck.learn.showStats") === "true",
   );
-  const [useRedInk, setUseRedInk] = useState<boolean>(
-    () => window.localStorage.getItem("triagedeck.learn.useRedInk") !== "false",
+  const [ocrPurpose, setOcrPurpose] = useState<string>(
+    () => window.localStorage.getItem("triagedeck.learn.ocrPurpose") || "rich_layout_recognition",
   );
 
   useEffect(() => {
@@ -180,6 +189,8 @@ export function LearnApp() {
       }
       if (!active) return;
       setActorName(user.profile.preferred_username || user.profile.name || user.profile.email || "");
+      const given = (user.profile as Record<string, unknown>).given_name;
+      setFirstName(typeof given === "string" && given.trim() ? given.trim() : user.profile.name || "");
       setReady(true);
     })().catch(() => {
       if (active) setAuthError(true);
@@ -196,32 +207,6 @@ export function LearnApp() {
       .capabilities()
       .then(result => setCanCurate(result.canCurate))
       .catch(() => setCanCurate(false));
-  }, [ready]);
-
-  // 可选模型（ADR-0050 §0.4）：只存 modelId，不存任何密钥
-  useEffect(() => {
-    if (!ready) return;
-    void learnApi
-      .models()
-      .then(result => {
-        setModels(result.items);
-        const saved = window.localStorage.getItem("triagedeck.learn.model");
-        const valid = saved && result.items.some(item => item.id === saved) ? saved : "";
-        setModelId(valid || result.defaultModelId || result.items[0]?.id || "");
-      })
-      .catch(() => {
-        setModels([]);
-        setModelId("");
-      });
-  }, [ready]);
-
-  // 档案昵称比 Keycloak 用户名更贴近使用者，有就优先显示
-  useEffect(() => {
-    if (!ready) return;
-    void learnApi
-      .profile()
-      .then(profile => setDisplayName(profile.configured ? profile.displayName : ""))
-      .catch(() => undefined);
   }, [ready]);
 
   const refreshChildren = async () => {
@@ -286,7 +271,7 @@ export function LearnApp() {
     return <div className="learn-auth">正在登录…</div>;
   }
 
-  const accountLabel = displayName || actorName || "已登录";
+  const accountLabel = firstName || actorName || "已登录";
 
   return (
     <div className="learn">
@@ -299,55 +284,39 @@ export function LearnApp() {
           <button className={view === "tasks" ? "active" : ""} onClick={() => setView("tasks")}>
             作业与错题
           </button>
-          <button className={view === "textbooks" ? "active" : ""} onClick={() => setView("textbooks")}>
-            教材知识库
-          </button>
+          {canCurate && (
+            <button className={view === "textbooks" ? "active" : ""} onClick={() => setView("textbooks")}>
+              教材知识库
+            </button>
+          )}
           <button className={view === "stages" ? "active" : ""} onClick={() => setView("stages")}>
             阶段汇总
           </button>
           <button className={view === "profile" ? "active" : ""} onClick={() => setView("profile")}>
-            我的档案
+            孩子档案
           </button>
         </nav>
         <label className="learn-model-toggle">
           <input
             type="checkbox"
-            checked={useModel}
+            checked={showStats}
             onChange={e => {
-              setUseModel(e.target.checked);
-              window.localStorage.setItem("triagedeck.learn.useModel", String(e.target.checked));
+              setShowStats(e.target.checked);
+              window.localStorage.setItem("triagedeck.learn.showStats", String(e.target.checked));
             }}
           />
-          <span>识别调用大模型</span>
+          <span>识别统计</span>
         </label>
-        <label className="learn-model-toggle">
-          <input
-            type="checkbox"
-            checked={useRedInk}
-            onChange={e => {
-              setUseRedInk(e.target.checked);
-              window.localStorage.setItem("triagedeck.learn.useRedInk", String(e.target.checked));
-            }}
-          />
-          <span>红迹兜底</span>
-        </label>
-        {models.length > 0 && (
-          <label className="learn-model-select">
-            <span>模型</span>
-            <select
-              value={modelId}
-              onChange={e => {
-                setModelId(e.target.value);
-                window.localStorage.setItem("triagedeck.learn.model", e.target.value);
-              }}
-            >
-              {models.map(item => (
-                <option key={item.id} value={item.id}>
-                  {item.label}
-                </option>
-              ))}
-            </select>
-          </label>
+        {showStats && activeTask?.stats && (
+          <div className="learn-header-stats" title="按最终人工结果统计">
+            <span>TP {activeTask.stats.tp}</span>
+            <span>FN {activeTask.stats.fn}</span>
+            <span>FP {activeTask.stats.fp}</span>
+            <span>Total {activeTask.stats.total}</span>
+            <span>Recall {Math.round(activeTask.stats.recall * 100)}%</span>
+            <span>Precision {Math.round(activeTask.stats.precision * 100)}%</span>
+            <span>Accuracy {Math.round(activeTask.stats.accuracy * 100)}%</span>
+          </div>
         )}
         <div className="learn-account">
           <span className="learn-user" title={actorName || accountLabel}>
@@ -371,6 +340,7 @@ export function LearnApp() {
 
       {view === "profile" && (
         <ProfilePanel
+          firstName={firstName || actorName}
           children={children}
           onChanged={async () => {
             await refreshChildren();
@@ -380,7 +350,7 @@ export function LearnApp() {
         />
       )}
 
-      {view === "textbooks" && <TextbookPanel canCurate={canCurate} onError={setError} />}
+      {view === "textbooks" && canCurate && <TextbookPanel canCurate={canCurate} onError={setError} />}
 
       {view === "stages" && (
         <StageReportPanel
@@ -399,8 +369,11 @@ export function LearnApp() {
           activeChildId={activeChildId}
           onSelectChild={setActiveChildId}
           modelId={modelId}
-          useModel={useModel}
-          useRedInk={useRedInk}
+          ocrPurpose={ocrPurpose}
+          onOcrPurposeChange={value => {
+            setOcrPurpose(value);
+            window.localStorage.setItem("triagedeck.learn.ocrPurpose", value);
+          }}
           tasks={tasks}
           activeTask={activeTask}
           onSelectTask={setActiveTaskId}
@@ -452,31 +425,25 @@ export function LearnApp() {
 }
 
 function ProfilePanel(props: {
+  firstName: string;
   children: Child[];
   onChanged: () => Promise<void>;
   onError: (message: string) => void;
 }) {
-  const [displayName, setDisplayName] = useState("");
-  const [role, setRole] = useState("PARENT");
   const [childName, setChildName] = useState("");
   const [gradeDraft, setGradeDraft] = useState<
     Record<string, { grade: string; subject: string; publisher: string; edition: string }>
   >({});
-  const [profile, setProfile] = useState<{ displayName: string; role: string; configured: boolean } | null>(null);
-  const [textbooks, setTextbooks] = useState<Textbook[]>([]);
+  const [editingGrade, setEditingGrade] = useState<{ childId: string; gradeId: string } | null>(null);
+  const [userId, setUserId] = useState("");
+  const [textbooks, setTextbooks] = useState<TextbookOption[]>([]);
 
   useEffect(() => {
-    void learnApi.profile().then(p => {
-      setProfile(p);
-      if (p.configured) {
-        setDisplayName(p.displayName);
-        setRole(p.role);
-      }
-    }).catch(() => undefined);
+    void learnApi.profile().then(p => setUserId(p.userId || "")).catch(() => undefined);
   }, []);
 
   useEffect(() => {
-    void learnApi.textbooks().then(setTextbooks).catch(() => undefined);
+    void learnApi.textbookOptions().then(setTextbooks).catch(() => undefined);
   }, []);
 
   const kbGrades = sortGrades(distinctValues(textbooks.map(book => book.grade)));
@@ -504,41 +471,23 @@ function ProfilePanel(props: {
   return (
     <main className="learn-main">
       <Section
-        title="我的档案"
-        subtitle={profile?.configured ? "可以随时修改昵称与身份。" : "首次使用请先填写昵称与身份，便于生成合适的建议。"}
-        defaultOpen={!profile?.configured}
+        title="孩子档案"
+        subtitle={`当前用户：${props.firstName || "未登录"}`}
+        defaultOpen
         storageKey="triagedeck.learn.section.profile"
       >
-        <div className="learn-form">
-          <label>
-            昵称
-            <input value={displayName} onChange={e => setDisplayName(e.target.value)} placeholder="例如：小明妈妈" />
-          </label>
-          <label>
-            身份
-            <select value={role} onChange={e => setRole(e.target.value)}>
-              {ROLES.map(item => (
-                <option key={item.value} value={item.value}>
-                  {item.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <button
-            className="learn-primary"
-            disabled={!displayName.trim()}
-            onClick={() => run(() => learnApi.saveProfile(displayName.trim(), role))}
-          >
-            保存档案
-          </button>
-        </div>
+        {userId && (
+          <p className="learn-hint">
+            <IdLine label="用户 ID" value={userId} />
+          </p>
+        )}
       </Section>
 
       <Section
-        title="孩子与年级"
-        subtitle="每个孩子可以添加多个学科；每个学科只有一个生效年级（带上/下学期），错题默认按生效年级匹配教材。"
+        title="添加档案"
+        subtitle="填写孩子昵称后创建档案，随后在「已添加的档案」里为孩子添加年级与教材。"
         defaultOpen
-        storageKey="triagedeck.learn.section.children"
+        storageKey="triagedeck.learn.section.addChild"
       >
         <div className="learn-form">
           <label>
@@ -555,10 +504,17 @@ function ProfilePanel(props: {
               })
             }
           >
-            添加孩子
+            添加档案
           </button>
         </div>
+      </Section>
 
+      <Section
+        title="已添加的档案"
+        subtitle="每个孩子可以添加多个学科；每个学科只有一个生效年级（带上/下学期），错题默认按生效年级匹配教材。"
+        defaultOpen
+        storageKey="triagedeck.learn.section.children"
+      >
         <div className="learn-children">
           {props.children.map((child, childIndex) => {
             const draft = gradeDraft[child.id] ?? { grade: "", subject: "", publisher: "", edition: "" };
@@ -571,19 +527,30 @@ function ProfilePanel(props: {
             const effectiveList = child.grades.filter(grade => grade.effective);
             const subjectList = sortSubjects(distinctValues(child.grades.map(grade => grade.subject)));
             const allGradeValues = sortGrades(distinctValues([...kbSemesterGrades, ...child.grades.map(g => g.grade)]));
+            const missingGrades = child.grades.filter(grade => grade.textbookMissing);
+            const editingThisChild = editingGrade?.childId === child.id ? editingGrade.gradeId : null;
             return (
               <details key={child.id} className="learn-child" open={childIndex === 0}>
                 <summary className="learn-child-summary">
                   <strong>{child.name}</strong>
+                  <IdLine label="档案号" value={child.id} />
                   <span>
                     {effectiveList.length > 0
-                      ? effectiveList.map(g => `${g.subject} · ${g.grade}`).join(" / ")
+                      ? effectiveList
+                          .map(g => `${g.subject} · ${g.grade}${g.textbookMissing ? "（教材失效）" : ""}`)
+                          .join(" / ")
                       : "暂无生效年级"}
+                    {missingGrades.length > 0 && ` · ${missingGrades.length} 个教材失效`}
                   </span>
                 </summary>
 
                 {effectiveList.length === 0 && (
                   <p className="learn-warn">该孩子还没有生效年级，请先添加并设置生效年级。</p>
+                )}
+                {missingGrades.length > 0 && (
+                  <p className="learn-warn">
+                    有 {missingGrades.length} 个档案的教材已失效，请修改重新选择教材，或删除后重新添加。
+                  </p>
                 )}
 
                 <div className="learn-subject-cards">
@@ -667,6 +634,9 @@ function ProfilePanel(props: {
                                     {grade.publisher ? ` · ${grade.publisher}` : ""}
                                     {grade.edition ? ` · ${grade.edition}` : ""}
                                   </span>
+                                  {grade.textbookMissing && (
+                                    <em className="learn-invalid">教材已失效</em>
+                                  )}
                                   {grade.effective ? (
                                     <em>生效中</em>
                                   ) : (
@@ -674,6 +644,22 @@ function ProfilePanel(props: {
                                       设为生效
                                     </button>
                                   )}
+                                  <button
+                                    onClick={() => {
+                                      setGradeDraft({
+                                        ...gradeDraft,
+                                        [child.id]: {
+                                          grade: grade.grade,
+                                          subject: grade.subject,
+                                          publisher: grade.publisher,
+                                          edition: grade.edition,
+                                        },
+                                      });
+                                      setEditingGrade({ childId: child.id, gradeId: grade.id });
+                                    }}
+                                  >
+                                    修改
+                                  </button>
                                   <button
                                     className="learn-danger"
                                     onClick={() => run(() => learnApi.deleteGrade(child.id, grade.id))}
@@ -690,8 +676,8 @@ function ProfilePanel(props: {
                   {child.grades.length === 0 && <p className="empty">还没有年级，先添加一个。</p>}
                 </div>
 
-                <details className="learn-sub-advanced">
-                  <summary>添加年级 / 教材</summary>
+                <details className="learn-sub-advanced" open={editingThisChild !== null}>
+                  <summary>{editingThisChild ? "修改教材绑定" : "添加年级 / 教材"}</summary>
                   <div className="learn-form compact">
                     <select
                       value={draft.grade}
@@ -765,13 +751,23 @@ function ProfilePanel(props: {
                       disabled={!ready}
                       onClick={() =>
                         run(async () => {
-                          await learnApi.addGrade(child.id, {
-                            grade: draft.grade,
-                            subject: draft.subject,
-                            publisher: draft.publisher,
-                            edition: draft.edition,
-                            effective: !child.grades.some(g => g.subject === draft.subject && g.effective),
-                          });
+                          if (editingThisChild) {
+                            await learnApi.updateGrade(child.id, editingThisChild, {
+                              grade: draft.grade,
+                              subject: draft.subject,
+                              publisher: draft.publisher,
+                              edition: draft.edition,
+                            });
+                            setEditingGrade(null);
+                          } else {
+                            await learnApi.addGrade(child.id, {
+                              grade: draft.grade,
+                              subject: draft.subject,
+                              publisher: draft.publisher,
+                              edition: draft.edition,
+                              effective: !child.grades.some(g => g.subject === draft.subject && g.effective),
+                            });
+                          }
                           setGradeDraft({
                             ...gradeDraft,
                             [child.id]: { grade: draft.grade, subject: draft.subject, publisher: "", edition: "" },
@@ -779,8 +775,22 @@ function ProfilePanel(props: {
                         })
                       }
                     >
-                      添加年级
+                      {editingThisChild ? "保存修改" : "添加年级"}
                     </button>
+                    {editingThisChild && (
+                      <button
+                        className="learn-secondary"
+                        onClick={() => {
+                          setEditingGrade(null);
+                          setGradeDraft({
+                            ...gradeDraft,
+                            [child.id]: { grade: "", subject: "", publisher: "", edition: "" },
+                          });
+                        }}
+                      >
+                        取消
+                      </button>
+                    )}
                   </div>
                   {textbooks.length === 0 && (
                     <p className="learn-warn">知识库还没有教材，请先让管理员在「教材知识库」导入后再添加年级。</p>
@@ -790,7 +800,16 @@ function ProfilePanel(props: {
                 <div className="learn-child-foot">
                   <button
                     className="learn-danger"
-                    onClick={() => run(() => learnApi.deleteChild(child.id))}
+                    onClick={() => {
+                      if (
+                        !window.confirm(
+                          `确定删除孩子档案「${child.name}」？\n该档案下所有作业、错题与阶段汇总都将被删除且不可恢复。`,
+                        )
+                      ) {
+                        return;
+                      }
+                      void run(() => learnApi.deleteChild(child.id));
+                    }}
                     title="删除孩子及其所有作业记录"
                   >
                     删除孩子
@@ -806,13 +825,115 @@ function ProfilePanel(props: {
   );
 }
 
+function QuestionBookSection(props: {
+  title: string;
+  storageKey: string;
+  task: Task;
+  items: Annotation[];
+  emptyText: string;
+  showStatus?: boolean;
+}) {
+  const [selected, setSelected] = useState<string[]>([]);
+  const [printIds, setPrintIds] = useState<string[] | null>(null);
+  const [printing, setPrinting] = useState(false);
+
+  useEffect(() => {
+    setSelected(prev => prev.filter(id => props.items.some(item => item.id === id)));
+  }, [props.items]);
+
+  const printBook = (onlySelected: boolean) => {
+    const ids = onlySelected && selected.length > 0 ? selected : null;
+    setPrintIds(ids);
+    setPrinting(true);
+    window.setTimeout(() => {
+      window.print();
+      setPrinting(false);
+      setPrintIds(null);
+    }, 50);
+  };
+
+  return (
+    <Section title={`${props.title}（可打印）`} defaultOpen={false} storageKey={props.storageKey}>
+      <section className={`wrong-book ${printing ? "printing" : ""}`}>
+        <div className="wrong-book-toolbar no-print">
+          <h3>{props.title}</h3>
+          <div className="learn-actions">
+            <button
+              className="learn-secondary"
+              disabled={selected.length === 0}
+              onClick={() => printBook(true)}
+            >
+              打印所选（{selected.length}）
+            </button>
+            <button className="learn-primary" onClick={() => printBook(false)}>
+              打印全部（{props.items.length}）
+            </button>
+          </div>
+        </div>
+        <div className="wrong-book-header">
+          <h2>{props.task.title} · {props.title}</h2>
+          <p>
+            学科：{props.task.subject || "未设置"} · 年级：{props.task.grade || "未设置"}
+            {" · "}做题日期：{props.task.examDate ?? "未设置"} · 共 {props.items.length} 题
+          </p>
+        </div>
+        {props.items.length === 0 ? (
+          <p className="empty">{props.emptyText}</p>
+        ) : (
+          <ol className="wrong-book-list">
+            {props.items.map((annotation, index) => {
+              const statusLabel = annotation.status === "WRONG"
+                ? "错题"
+                : annotation.status === "CORRECT"
+                  ? "正确"
+                  : annotation.status === "UNSURE"
+                    ? "待确认"
+                    : "已删除";
+              return (
+                <li
+                  key={annotation.id}
+                  className={printIds && !printIds.includes(annotation.id) ? "print-hidden" : ""}
+                >
+                  <div className="wrong-book-question">
+                    <label className="no-print wrong-book-check">
+                      <input
+                        type="checkbox"
+                        checked={selected.includes(annotation.id)}
+                        onChange={e =>
+                          setSelected(prev =>
+                            e.target.checked
+                              ? [...prev, annotation.id]
+                              : prev.filter(id => id !== annotation.id),
+                          )
+                        }
+                      />
+                    </label>
+                    <strong>第 {index + 1} 题</strong>
+                    {props.showStatus && <span className={`learn-status status-${annotation.status.toLowerCase()}`}>{statusLabel}</span>}
+                    {annotation.questionType && <span>{annotation.questionType}</span>}
+                    {annotation.chapterPath && <span>{annotation.chapterPath}</span>}
+                  </div>
+                  <p className="wrong-book-stem">
+                    {annotation.questionText || annotation.stem || annotation.label}
+                  </p>
+                  <div className="wrong-book-space" aria-hidden="true" />
+                </li>
+              );
+            })}
+          </ol>
+        )}
+      </section>
+    </Section>
+  );
+}
+
 function TasksPanel(props: {
   children: Child[];
   activeChildId: string | null;
   onSelectChild: (id: string | null) => void;
   modelId: string;
-  useModel: boolean;
-  useRedInk: boolean;
+  ocrPurpose: string;
+  onOcrPurposeChange: (value: string) => void;
   tasks: Task[];
   activeTask: Task | null;
   onSelectTask: (id: string | null) => void;
@@ -833,9 +954,6 @@ function TasksPanel(props: {
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState("");
   const [uploadHint, setUploadHint] = useState("");
-  const [showStats, setShowStats] = useState<boolean>(
-    () => window.localStorage.getItem("triagedeck.learn.showStats") === "true",
-  );
 
   const child = props.children.find(c => c.id === props.activeChildId) ?? null;
   const effectiveGrade = child?.grades.find(g => g.effective) ?? null;
@@ -947,6 +1065,10 @@ function TasksPanel(props: {
   const saveMeta = async () => {
     const task = props.activeTask;
     if (!task) return;
+    if (!metaUnitChoice || (metaUnitChoice === "custom" && !metaCustomUnit.trim())) {
+      props.onError("请选择单元");
+      return;
+    }
     let unitNo: number | null = null;
     let unitLabel = "";
     if (metaUnitChoice === "midterm") {
@@ -1032,7 +1154,13 @@ function TasksPanel(props: {
     }
   };
 
-  const stats = props.activeTask?.stats ?? null;
+  const allImagesAnalyzed =
+    !!props.activeTask &&
+    props.activeTask.images.length > 0 &&
+    props.activeTask.images.every(item => item.analyzed);
+  const unanalyzedCount = props.activeTask
+    ? props.activeTask.images.filter(item => !item.analyzed).length
+    : 0;
   const keyword = taskFilter.trim().toLowerCase();
   const filteredTasks = [...props.tasks]
     .sort((a, b) => Number(a.deprecated) - Number(b.deprecated))
@@ -1068,10 +1196,11 @@ function TasksPanel(props: {
   };
   const imageOrdinal = (imageId: string) =>
     props.activeTask?.images.find(item => item.id === imageId)?.ordinal ?? 0;
-  const wrongBook = (props.activeTask?.annotations ?? [])
-    .filter(annotation => annotation.status === "WRONG")
+  const allBook = (props.activeTask?.annotations ?? [])
+    .filter(annotation => annotation.status !== "DELETED")
     .sort((a, b) =>
       imageOrdinal(a.imageId) - imageOrdinal(b.imageId) || a.y - b.y || a.x - b.x);
+  const wrongBook = allBook.filter(annotation => annotation.status === "WRONG");
 
   return (
     <main className="learn-main">
@@ -1399,21 +1528,22 @@ function TasksPanel(props: {
                         learnApi.analyze(
                           props.activeTask!.id,
                           props.modelId,
-                          props.useModel,
-                          props.useRedInk,
+                          props.ocrPurpose,
                         ),
                       )
                     }
                   >
-                    {props.activeTask.analysisCount === 0 ? "识别错题" : "重新识别"}
+                    {props.activeTask.canReanalyze ? "识别错题" : "已识别"}
                   </button>
                   <button
                     className="learn-primary"
                     disabled={
                       props.activeTask.hasSummary ||
                       props.activeTask.status === "ANALYZING" ||
+                      !allImagesAnalyzed ||
                       (props.activeTask.status !== "ANALYZED" && props.activeTask.status !== "SUMMARIZED")
                     }
+                    title={!allImagesAnalyzed ? "还有页面尚未识别" : undefined}
                     onClick={() =>
                       run(async () => {
                         const taskId = props.activeTask!.id;
@@ -1427,6 +1557,16 @@ function TasksPanel(props: {
                   <label className="learn-upload">
                     上传图片
                     <input type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={e => void upload(e.target.files)} />
+                  </label>
+                  <label className="learn-purpose-select" title="OCR 返回格式；用于对比两种解析结果">
+                    <span>OCR 模式</span>
+                    <select
+                      value={props.ocrPurpose}
+                      onChange={e => props.onOcrPurposeChange(e.target.value)}
+                    >
+                      <option value="rich_layout_recognition">富版面（带坐标）</option>
+                      <option value="text_recognition">纯文本</option>
+                    </select>
                   </label>
                 </div>
               </div>
@@ -1481,6 +1621,7 @@ function TasksPanel(props: {
                 </div>
               </details>
               <div className="learn-task-meta">
+                <IdLine label="作业 ID" value={props.activeTask.id} />
                 <span>学科：{props.activeTask.subject || "未设置"}</span>
                 <span>年级：{props.activeTask.grade || "未设置"}</span>
                 <span>
@@ -1500,7 +1641,7 @@ function TasksPanel(props: {
                     教材/学科
                     <select value={metaGradeId} onChange={e => {
                       setMetaGradeId(e.target.value);
-                      setMetaUnitChoice("");
+                      setMetaUnitChoice("unknown");
                       setMetaCustomUnit("");
                     }}>
                       {(child?.grades ?? []).map(grade => (
@@ -1546,6 +1687,7 @@ function TasksPanel(props: {
                     <button
                       className="learn-primary"
                       disabled={!metaGradeId
+                        || !metaUnitChoice
                         || (metaUnitChoice === "custom" && !metaCustomUnit.trim())}
                       onClick={() => void saveMeta()}
                     >
@@ -1569,31 +1711,8 @@ function TasksPanel(props: {
               )}
               {props.activeTask.errorMessage && <p className="learn-warn">{props.activeTask.errorMessage}</p>}
               <p className="learn-hint">建议每页单独拍照，一页一张；长边至少 1200px。一张图片包含多页可能导致识别率降低；识别后可继续追加图片。</p>
-              {stats && (
-                <div className="learn-stats">
-                  <label className="learn-stats-toggle">
-                    <input
-                      type="checkbox"
-                      checked={showStats}
-                      onChange={e => {
-                        setShowStats(e.target.checked);
-                        window.localStorage.setItem("triagedeck.learn.showStats", String(e.target.checked));
-                      }}
-                    />
-                    <span>识别统计</span>
-                  </label>
-                  {showStats && (
-                    <div className="learn-stats-grid">
-                      <span>TP {stats.tp}</span>
-                      <span>FN {stats.fn}</span>
-                      <span>FP {stats.fp}</span>
-                      <span>Total {stats.total}</span>
-                      <span>Recall {Math.round(stats.recall * 100)}%</span>
-                      <span>Precision {Math.round(stats.precision * 100)}%</span>
-                      <span>Accuracy {Math.round(stats.accuracy * 100)}%</span>
-                    </div>
-                  )}
-                </div>
+              {!allImagesAnalyzed && unanalyzedCount > 0 && (
+                <p className="learn-warn">还有 {unanalyzedCount} 页尚未识别，全部识别后才能生成总结。</p>
               )}
               {uploadPercent !== null && (
                 <div className="learn-progress">
@@ -1604,8 +1723,7 @@ function TasksPanel(props: {
               <AnnotationCanvas
                 task={props.activeTask}
                 modelId={props.modelId}
-                useModel={props.useModel}
-                useRedInk={props.useRedInk}
+                purpose={props.ocrPurpose}
                 onChanged={() => props.onReload(props.activeChildId)}
                 onError={props.onError}
               />
@@ -1615,46 +1733,21 @@ function TasksPanel(props: {
                   <MarkdownView text={summary.content} />
                 </div>
               )}
-              <Section
-                title="错题集（可打印）"
-                defaultOpen={false}
+              <QuestionBookSection
+                title="错题集"
                 storageKey="triagedeck.learn.section.wrongBook"
-              >
-                <section className="wrong-book">
-                  <div className="wrong-book-toolbar no-print">
-                    <h3>错题集</h3>
-                    <button className="learn-primary" onClick={() => window.print()}>
-                      打印错题集
-                    </button>
-                  </div>
-                  <div className="wrong-book-header">
-                    <h2>{props.activeTask.title} · 错题集</h2>
-                    <p>
-                      学科：{props.activeTask.subject || "未设置"} · 年级：{props.activeTask.grade || "未设置"}
-                      {" · "}做题日期：{props.activeTask.examDate ?? "未设置"} · 共 {wrongBook.length} 题
-                    </p>
-                  </div>
-                  {wrongBook.length === 0 ? (
-                    <p className="empty">还没有标记为错题的题目。</p>
-                  ) : (
-                    <ol className="wrong-book-list">
-                      {wrongBook.map((annotation, index) => (
-                        <li key={annotation.id}>
-                          <div className="wrong-book-question">
-                            <strong>第 {index + 1} 题</strong>
-                            {annotation.questionType && <span>{annotation.questionType}</span>}
-                            {annotation.chapterPath && <span>{annotation.chapterPath}</span>}
-                          </div>
-                          <p className="wrong-book-stem">
-                            {annotation.questionText || annotation.stem || annotation.label}
-                          </p>
-                          <div className="wrong-book-space" aria-hidden="true" />
-                        </li>
-                      ))}
-                    </ol>
-                  )}
-                </section>
-              </Section>
+                task={props.activeTask}
+                items={wrongBook}
+                emptyText="还没有标记为错题的题目。"
+              />
+              <QuestionBookSection
+                title="全题集"
+                storageKey="triagedeck.learn.section.allBook"
+                task={props.activeTask}
+                items={allBook}
+                emptyText="还没有识别出的题目。"
+                showStatus
+              />
             </>
             </aside>
         </div>
@@ -1802,6 +1895,8 @@ function StageReportPanel(props: {
           {activeReport && (
             <>
               <div className="stage-report-meta">
+                <IdLine label="汇总 ID" value={activeReport.id} />
+                <IdLine label="档案号" value={activeReport.childId} />
                 <span>时间窗口：{activeReport.from} ~ {activeReport.to}</span>
                 <span>
                   包含作业（{activeReport.taskCount}）：
@@ -2069,9 +2164,23 @@ function TextbookPanel(props: {
   };
 
   const removeBook = async () => {
-    if (!detail || !window.confirm(`确定删除《${detail.title}》？已有任务与标注不受影响。`)) return;
+    if (!detail) return;
+    let force = false;
     try {
-      await learnApi.deleteTextbook(detail.id);
+      const linked = await learnApi.textbookLinkedChildren(detail.id);
+      if (linked.length > 0) {
+        const names = Array.from(
+          new Set(linked.map(item => `${item.childName}（${item.subject} · ${item.grade}）`)),
+        ).join("、");
+        const ok = window.confirm(
+          `有 ${linked.length} 个孩子档案正在使用《${detail.title}》\n${names}\n\n删除后这些档案的对应教材将失效，需要重新选择教材或删除对应年级。确定删除？`,
+        );
+        if (!ok) return;
+        force = true;
+      } else if (!window.confirm(`确定删除《${detail.title}》？已有任务与标注不受影响。`)) {
+        return;
+      }
+      await learnApi.deleteTextbook(detail.id, force);
       setDetail(null);
       await reload();
     } catch (e) {
@@ -2268,6 +2377,9 @@ function TextbookPanel(props: {
             </div>
           ) : undefined}
         >
+          <p className="learn-hint">
+            <IdLine label="教材 ID" value={detail.id} />
+          </p>
           <ul className="learn-chapters">
             {detail.chapters.map(chapter => (
               <li key={chapter.id} className={chapter.parentId ? "child" : ""}>
@@ -2280,8 +2392,18 @@ function TextbookPanel(props: {
                     {chapter.charCount} 字{chapter.preview ? ` · ${chapter.preview}` : ""}
                   </small>
                 )}
+                <small>
+                  <IdLine label="章节 ID" value={chapter.id} />
+                </small>
                 {chapter.knowledgePoints.length > 0 && (
-                  <small>知识点：{chapter.knowledgePoints.map(p => p.name).join("、")}</small>
+                  <small>
+                    知识点：
+                    {chapter.knowledgePoints.map(p => (
+                      <span key={p.id}>
+                        {p.name}（<IdLine label="ID" value={p.id} />）
+                      </span>
+                    ))}
+                  </small>
                 )}
               </li>
             ))}

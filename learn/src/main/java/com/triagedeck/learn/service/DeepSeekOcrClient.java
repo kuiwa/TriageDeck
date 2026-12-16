@@ -103,14 +103,22 @@ public class DeepSeekOcrClient {
     }
 
     public Optional<Result> recognize(byte[] image, String contentType, String fileName) {
+        return recognize(image, contentType, fileName, purpose);
+    }
+
+    /** 按调用方指定的 purpose 识别：支持 rich_layout_recognition / text_recognition 对比（ADR-0069 #123）。 */
+    public Optional<Result> recognize(byte[] image, String contentType, String fileName,
+                                      String requestedPurpose) {
         if (!isConfigured() || image == null || image.length == 0) {
             return Optional.empty();
         }
         String mime = contentType == null ? "image/jpeg" : contentType.toLowerCase(Locale.ROOT);
         String name = fileName == null || fileName.isBlank() ? "page" + extensionOf(mime) : fileName;
+        String effectivePurpose = requestedPurpose == null || requestedPurpose.isBlank()
+                ? purpose : requestedPurpose.trim();
         try {
             String boundary = "----TriagedeckOCR" + UUID.randomUUID().toString().replace("-", "");
-            byte[] body = multipart(boundary, mime, name, image);
+            byte[] body = multipart(boundary, mime, name, image, effectivePurpose);
             HttpRequest request = HttpRequest.newBuilder()
                     .uri(URI.create(endpoint))
                     .timeout(timeout)
@@ -132,12 +140,13 @@ public class DeepSeekOcrClient {
         }
     }
 
-    private byte[] multipart(String boundary, String mime, String fileName, byte[] image)
+    private byte[] multipart(String boundary, String mime, String fileName, byte[] image,
+                             String effectivePurpose)
             throws java.io.IOException {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         writeText(out, "--" + boundary + "\r\n");
         writeText(out, "Content-Disposition: form-data; name=\"purpose\"\r\n\r\n");
-        writeText(out, purpose + "\r\n");
+        writeText(out, effectivePurpose + "\r\n");
         writeText(out, "--" + boundary + "\r\n");
         writeText(out, "Content-Disposition: form-data; name=\"file\"; filename=\""
                 + safeName(fileName) + "\"\r\n");

@@ -68,32 +68,8 @@ public class LearnProperties {
     /** 学习中心前端地址，经 /runtime-config.js 下发给官网入口按钮；为空时隐藏入口。 */
     private String siteUrl = "";
 
-    /** 红迹检测配置（ADR-0050 §0.2）。 */
-    private RedInk redInk = new RedInk();
-
     /** DeepSeek OCR 配置（ADR-0050 §0.2）。 */
     private Ocr ocr = new Ocr();
-
-    public static class RedInk {
-        private boolean enabled = true;
-        private int maxEdge = 1024;
-
-        public boolean isEnabled() {
-            return enabled;
-        }
-
-        public void setEnabled(boolean enabled) {
-            this.enabled = enabled;
-        }
-
-        public int getMaxEdge() {
-            return maxEdge;
-        }
-
-        public void setMaxEdge(int maxEdge) {
-            this.maxEdge = maxEdge;
-        }
-    }
 
     public static class Ocr {
         private boolean enabled = true;
@@ -289,14 +265,6 @@ public class LearnProperties {
 
     public void setSiteUrl(String siteUrl) {
         this.siteUrl = siteUrl;
-    }
-
-    public RedInk getRedInk() {
-        return redInk;
-    }
-
-    public void setRedInk(RedInk redInk) {
-        this.redInk = redInk;
     }
 
     public Ocr getOcr() {

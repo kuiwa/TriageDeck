@@ -132,6 +132,22 @@ public class LearnChildRepository {
         return updated > 0 || cleared > 0;
     }
 
+    /** 修改档案年级/教材绑定（ADR-0069 #48）：保留原生效状态。 */
+    public boolean updateGrade(UUID childId, UUID gradeId, String grade, String subject,
+                               String publisher, String edition) {
+        return jdbc.update(
+                "update learn_child_grade set grade = :grade, subject = :subject, "
+                        + "  publisher = :publisher, edition = :edition "
+                        + "where child_id = :childId and id = :gradeId",
+                new MapSqlParameterSource()
+                        .addValue("childId", childId)
+                        .addValue("gradeId", gradeId)
+                        .addValue("grade", grade)
+                        .addValue("subject", subject)
+                        .addValue("publisher", publisher)
+                        .addValue("edition", edition)) > 0;
+    }
+
     public boolean deleteGrade(UUID childId, UUID gradeId) {
         return jdbc.update(
                 "delete from learn_child_grade where child_id = :childId and id = :gradeId",

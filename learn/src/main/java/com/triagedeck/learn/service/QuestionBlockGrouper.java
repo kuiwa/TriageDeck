@@ -43,6 +43,10 @@ final class QuestionBlockGrouper {
     /** 选项行：A. xxx / （A）xxx；题块内即使行距较大也应并入上一题（ADR-0062 #106）。 */
     private static final Pattern OPTION_START = Pattern.compile(
             "^\\s*(?:[A-F]\\s*[.．、:：)）]|[（(]\\s*[A-F]\\s*[)）])");
+    /** 版面标题/页眉等非题目类型：除非本身是题号开头，否则不作为题目（ADR-0069 #123）。 */
+    private static final java.util.Set<String> NON_QUESTION_TYPES = java.util.Set.of(
+            "title", "header", "footer", "page_number", "aside_text", "caption", "footnote",
+            "image", "table");
     /** 单页最多保留题块数：40 过于保守会静默丢掉后面的正确题（ADR-0054 提升到 200 并记录截断）。 */
     private static final int MAX_BLOCKS = 200;
 
@@ -82,17 +86,24 @@ final class QuestionBlockGrouper {
         int sectionHeaders = 0;
         for (OcrMarkupParser.Block block : sorted) {
             String line = block.text().strip();
-            String sectionType = detectSectionHeader(line);
-            if (!sectionType.isEmpty()) {
-                sectionHeaders++;
+            String type = block.type() == null ? "" : block.type().toLowerCase(java.util.Locale.ROOT);
+            boolean starts = QUESTION_START.matcher(line).find();
+            if (isSectionHeaderLine(line)
+                    || (NON_QUESTION_TYPES.contains(type) && !starts)) {
                 if (open) {
-                    result.add(new Block(x0, y0, x1 - x0, y1 - y0, text.toString().strip(), resolveType(text.toString(), currentSectionType)));
+                    result.add(new Block(x0, y0, x1 - x0, y1 - y0, text.toString().strip(),
+                            resolveType(text.toString(), currentSectionType)));
                 }
                 open = false;
-                currentSectionType = sectionType;
+                if (isSectionHeaderLine(line)) {
+                    sectionHeaders++;
+                    String sectionType = detectSectionHeader(line);
+                    if (!sectionType.isEmpty()) {
+                        currentSectionType = sectionType;
+                    }
+                }
                 continue;
             }
-            boolean starts = QUESTION_START.matcher(line).find();
             boolean optionContinuation = open && OPTION_START.matcher(line).find();
             boolean gap = open && !optionContinuation && block.y() - lastBottom > gapLimit;
             if (!open || starts || gap) {
@@ -111,7 +122,7 @@ final class QuestionBlockGrouper {
                 x1 = Math.max(x1, block.x() + block.w());
                 y1 = Math.max(y1, block.y() + block.h());
                 if (text.length() > 0) {
-                    text.append(' ');
+                    text.append('\n');
                 }
                 text.append(line);
             }
@@ -123,6 +134,10 @@ final class QuestionBlockGrouper {
         int truncated = Math.max(0, result.size() - MAX_BLOCKS);
         List<Block> limited = truncated > 0 ? new ArrayList<>(result.subList(0, MAX_BLOCKS)) : result;
         return new Grouped(limited, new GroupStats(blocks.size(), invalidDropped, sectionHeaders, truncated));
+    }
+
+    static boolean isSectionHeaderLine(String line) {
+        return line != null && SECTION_HEADER.matcher(line).find();
     }
 
     /** 识别分区标题文本（如「一、选择题」「二、填空题」）；不是分区标题返回空串。 */

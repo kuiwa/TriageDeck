@@ -84,6 +84,40 @@ class QuestionBlockGrouperTest {
     }
 
     @Test
+    void should_extract_complete_questions_from_rich_layout_sample() {
+        String raw = "<｜ref｜>title<｜/ref｜><｜box｜>[[171,176,327,197]]<｜/box｜> 第一部分 题册\n"
+                + "<｜ref｜>title<｜/ref｜><｜box｜>[[171,248,367,266]]<｜/box｜> 一、基础知识（第1—4题）\n"
+                + "<｜ref｜>text<｜/ref｜><｜box｜>[[171,273,451,293]]<｜/box｜> 1. 下列加点字注音有误的一项是 ( )\n"
+                + "<｜ref｜>list<｜/ref｜><｜box｜>[[194,298,567,395]]<｜/box｜>\n"
+                + "<｜ref｜>text<｜/ref｜><｜box｜>[[194,298,567,321]]<｜/box｜> A. 着落（zhuó） 一霎（shà） 人声鼎沸（dǐng）\n"
+                + "<｜ref｜>text<｜/ref｜><｜box｜>[[195,323,509,342]]<｜/box｜> B. 贮蓄（zhù） 雕镂（lòu） 翻来覆去（fù）\n"
+                + "<｜ref｜>text<｜/ref｜><｜box｜>[[195,344,529,368]]<｜/box｜> C. 粗犷 (guǎng) 匿笑 (nì) 咄咄逼人 (duō)\n"
+                + "<｜ref｜>text<｜/ref｜><｜box｜>[[195,370,559,395]]<｜/box｜> D. 吞噬（shì） 酝酿（liàng） 呼朋引伴（yǐn）\n"
+                + "<｜ref｜>text<｜/ref｜><｜box｜>[[171,400,451,419]]<｜/box｜> 2. 下列语句中书写正确的一项是 (1)\n"
+                + "<｜ref｜>text<｜/ref｜><｜box｜>[[194,424,704,448]]<｜/box｜> A. 但这时候，雨已经化了装。\n"
+                + "<｜ref｜>text<｜/ref｜><｜box｜>[[194,450,709,470]]<｜/box｜> B. 我是红莲，心中的雨点来了。\n"
+                + "<｜ref｜>text<｜/ref｜><｜box｜>[[169,525,490,545]]<｜/box｜> 3. 下列句子中加点成语使用有误的一项是 (1)\n"
+                + "<｜ref｜>text<｜/ref｜><｜box｜>[[194,553,766,590]]<｜/box｜> A. 蜀绣非遗展开展伊始。\n"
+                + "<｜ref｜>text<｜/ref｜><｜box｜>[[194,601,766,640]]<｜/box｜> B. 运动会的项目分配合理。\n"
+                + "<｜ref｜>text<｜/ref｜><｜box｜>[[164,751,404,770]]<｜/box｜> 4. 下列语句中没有语病的一项是\n"
+                + "<｜ref｜>text<｜/ref｜><｜box｜>[[194,777,743,799]]<｜/box｜> A. 川剧传承和发展能否焕发新的活力。\n"
+                + "<｜ref｜>text<｜/ref｜><｜box｜>[[194,803,743,825]]<｜/box｜> B. 通过建川博物馆研学活动。\n"
+                + "<｜ref｜>text<｜/ref｜><｜box｜>[[194,832,743,854]]<｜/box｜> C. 成都的秋天银杏染黄街巷。";
+
+        var parsed = OcrMarkupParser.parse(raw);
+        var grouped = QuestionBlockGrouper.group(parsed.blocks());
+
+        assertThat(grouped).hasSize(4);
+        assertThat(grouped.get(0).text()).contains("1. 下列加点字注音有误的一项是")
+                .contains("A. 着落").contains("B. 贮蓄").contains("C. 粗犷").contains("D. 吞噬");
+        assertThat(grouped.get(0).text()).contains("\nA. 着落");
+        assertThat(grouped.get(1).text()).contains("A. 但这时候").contains("B. 我是红莲");
+        assertThat(grouped.get(2).text()).contains("A. 蜀绣").contains("B. 运动会");
+        assertThat(grouped.get(3).text()).contains("A. 川剧").contains("B. 通过").contains("C. 成都");
+        assertThat(grouped).allMatch(block -> !block.text().contains("第一部分 题册"));
+    }
+
+    @Test
     void should_return_empty_for_blank_blocks() {
         assertThat(QuestionBlockGrouper.group(List.of())).isEmpty();
         assertThat(QuestionBlockGrouper.group(List.of(block("  ", 0, 0, 0, 0)))).isEmpty();

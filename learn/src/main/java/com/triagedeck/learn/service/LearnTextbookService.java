@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.UUID;
 
 import com.triagedeck.learn.api.LearnChapterView;
+import com.triagedeck.learn.api.LearnLinkedChildView;
 import com.triagedeck.learn.api.LearnTextbookDetailView;
 import com.triagedeck.learn.api.LearnTextbookDraft;
 import com.triagedeck.learn.api.LearnTextbookImportRequest;
@@ -36,6 +37,11 @@ public class LearnTextbookService {
     public LearnTextbookService(LearnTextbookRepository repository, LearnProperties properties) {
         this.repository = repository;
         this.properties = properties;
+    }
+
+    @Transactional(readOnly = true)
+    public List<com.triagedeck.learn.api.LearnTextbookOptionView> options() {
+        return repository.findTextbookOptions();
     }
 
     @Transactional(readOnly = true)
@@ -85,12 +91,29 @@ public class LearnTextbookService {
                 .orElseThrow(() -> new IllegalStateException("textbook vanished after insert"));
     }
 
+    @Transactional(readOnly = true)
+    public List<LearnLinkedChildView> linkedChildren(UUID id) {
+        if (repository.findTextbook(id).isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+        return repository.findLinkedChildren(id);
+    }
+
+    /**
+     * 删除教材（ADR-0069 #48）：若仍有孩子档案引用该教材，必须显式确认（force=true）才删除；
+     * 删除后这些孩子档案的对应年级会标记为教材失效，提示用户修改或删除后重新添加。
+     */
     @Transactional
-    public void delete(UUID id) {
+    public void delete(UUID id, boolean force) {
         LearnTextbookDetailView existing = repository.findTextbook(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         if (TextbookSource.BUILTIN.name().equals(existing.source())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        }
+        List<LearnLinkedChildView> linked = repository.findLinkedChildren(id);
+        if (!force && !linked.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "有 " + linked.size() + " 个孩子档案正在使用该教材，请确认后再删除");
         }
         repository.deleteTextbook(id);
     }

@@ -39,7 +39,14 @@ public final class ContentListTextbookParser {
         State state = new State();
         List<TextbookTreeBuilder.Block> blocks = new ArrayList<>();
 
-        if (root.path("pdf_info").isArray()) {
+        if (root.path("textbook").isObject() && root.path("chapters").isArray()) {
+            // 网站导出的草稿 {textbook, chapters}（ADR-0069 #116）：重新上传后按章节树还原
+            state.title = root.path("textbook").path("title").asText("");
+            for (JsonNode chapter : root.path("chapters")) {
+                readDraftChapter(chapter, 1, state, blocks);
+            }
+            state.warn("已按网站导出的草稿结构导入；知识点将根据章节结构重新生成");
+        } else if (root.path("pdf_info").isArray()) {
             for (JsonNode page : root.path("pdf_info")) {
                 int pageNumber = page.path("page_idx").asInt(0) + 1;
                 for (JsonNode block : page.path("para_blocks")) {
@@ -87,6 +94,23 @@ public final class ContentListTextbookParser {
         }
         String title = state.title == null || state.title.isBlank() ? fallbackTitle : state.title.strip();
         return new LearnParsedDocument(title, blocks, state.warnings);
+    }
+
+    /** 读取网站导出的章节节点（textbook/chapters 形状），层级按嵌套深度还原。 */
+    private void readDraftChapter(JsonNode chapter, int depth, State state,
+                                  List<TextbookTreeBuilder.Block> blocks) {
+        String title = chapter.path("title").asText("").strip();
+        int page = chapter.path("pageFrom").isNumber() ? chapter.path("pageFrom").asInt() : 0;
+        if (!title.isEmpty()) {
+            blocks.add(new TextbookTreeBuilder.Block(Math.min(depth, MAX_LEVEL), title, "", page));
+        }
+        String content = chapter.path("content").asText("");
+        if (!content.isBlank()) {
+            blocks.add(new TextbookTreeBuilder.Block(0, null, content.strip(), page));
+        }
+        for (JsonNode child : chapter.path("children")) {
+            readDraftChapter(child, depth + 1, state, blocks);
+        }
     }
 
     private void readBlock(JsonNode block, int page, State state,

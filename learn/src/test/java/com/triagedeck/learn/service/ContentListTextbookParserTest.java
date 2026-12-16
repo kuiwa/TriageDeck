@@ -97,6 +97,24 @@ class ContentListTextbookParserTest {
     }
 
     @Test
+    void should_reimport_exported_website_draft_json() throws Exception {
+        LearnParsedDocument parsed = parse("""
+                {"textbook":{"subject":"数学","grade":"三年级","publisher":"人教版","edition":"2024","title":"导出教材"},
+                 "chapters":[{"title":"第一单元","content":"单元导语",
+                   "children":[{"title":"1.1 小节","content":"小节正文"}]}]}
+                """);
+
+        assertThat(parsed.title()).isEqualTo("导出教材");
+        assertThat(parsed.blocks()).extracting(TextbookTreeBuilder.Block::title)
+                .containsExactly("第一单元", null, "1.1 小节", null);
+        assertThat(parsed.blocks().get(0).level()).isEqualTo(1);
+        assertThat(parsed.blocks().get(2).level()).isEqualTo(2);
+        assertThat(parsed.blocks().get(1).text()).isEqualTo("单元导语");
+        assertThat(parsed.blocks().get(3).text()).isEqualTo("小节正文");
+        assertThat(parsed.warnings()).anyMatch(warning -> warning.contains("网站导出"));
+    }
+
+    @Test
     void should_reject_json_without_mineru_shapes() {
         assertThatThrownBy(() -> parse("{\"foo\":1}"))
                 .isInstanceOf(ContentListTextbookParser.UnsupportedDocumentException.class)

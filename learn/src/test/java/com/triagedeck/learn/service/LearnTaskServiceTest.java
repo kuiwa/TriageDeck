@@ -13,11 +13,12 @@ import org.junit.jupiter.api.Test;
 class LearnTaskServiceTest {
 
     @Test
-    void should_allow_retry_when_failed_even_after_two_attempts() {
-        assertThat(LearnTaskService.canAnalyze(task("FAILED", 2))).isTrue();
+    void should_only_analyze_pending_task_once() {
+        assertThat(LearnTaskService.canAnalyze(task("PENDING", 0))).isTrue();
+        assertThat(LearnTaskService.canAnalyze(task("FAILED", 1))).isTrue();
         assertThat(LearnTaskService.canAnalyze(task("ANALYZING", 0))).isFalse();
-        assertThat(LearnTaskService.canAnalyze(task("ANALYZED", 2))).isFalse();
-        assertThat(LearnTaskService.canAnalyze(task("ANALYZED", 1))).isTrue();
+        assertThat(LearnTaskService.canAnalyze(task("ANALYZED", 1))).isFalse();
+        assertThat(LearnTaskService.canAnalyze(task("SUMMARIZED", 1))).isFalse();
     }
 
     @Test

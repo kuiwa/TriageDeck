@@ -62,6 +62,20 @@ class LearnTextbookServiceTest {
         assertThat(draft.warnings()).isEmpty();
     }
 
+    @Test
+    void should_require_force_before_deleting_textbook_linked_to_child() {
+        UUID textbookId = UUID.randomUUID();
+        repository.linked = List.of(new com.triagedeck.learn.api.LearnLinkedChildView(
+                UUID.randomUUID(), "小明", UUID.randomUUID(), "三年级上", "数学", "出版社", "2024"));
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.delete(textbookId, false))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
+                .hasMessageContaining("孩子档案");
+        service.delete(textbookId, true);
+
+        assertThat(repository.deleted).containsExactly(textbookId);
+    }
+
     private static LearnTextbookImportRequest request(List<LearnTextbookImportRequest.KnowledgePoint> points) {
         return new LearnTextbookImportRequest(
                 new LearnTextbookImportRequest.Textbook("数学", "三年级", "出版社", "2024", "教材"),
@@ -79,9 +93,22 @@ class LearnTextbookServiceTest {
         private final List<String> points = new ArrayList<>();
         private final Map<UUID, String> chunks = new java.util.HashMap<>();
         private List<LearnChapterView> flat = List.of();
+        private List<com.triagedeck.learn.api.LearnLinkedChildView> linked = List.of();
+        private final List<UUID> deleted = new ArrayList<>();
 
         RecordingRepository() {
             super(null);
+        }
+
+        @Override
+        public List<com.triagedeck.learn.api.LearnLinkedChildView> findLinkedChildren(UUID textbookId) {
+            return linked;
+        }
+
+        @Override
+        public boolean deleteTextbook(UUID id) {
+            deleted.add(id);
+            return true;
         }
 
         @Override

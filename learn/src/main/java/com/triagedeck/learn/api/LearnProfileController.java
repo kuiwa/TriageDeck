@@ -69,6 +69,16 @@ public class LearnProfileController {
         return service.addGrade(actor, childId, request);
     }
 
+    /** 修改档案年级/教材（教材失效后重新选择，ADR-0069 #48）。 */
+    @PutMapping("/api/learn/children/{childId}/grades/{gradeId}")
+    @RequirePermission(obj = "learn", act = "write")
+    public LearnGradeView updateGrade(@AuthenticationPrincipal CurrentActor actor,
+                                      @PathVariable UUID childId,
+                                      @PathVariable UUID gradeId,
+                                      @Valid @RequestBody LearnGradeRequest request) {
+        return service.updateGrade(actor, childId, gradeId, request);
+    }
+
     @PostMapping("/api/learn/children/{childId}/grades/{gradeId}/effective")
     @RequirePermission(obj = "learn", act = "write")
     public LearnGradeView markEffective(@AuthenticationPrincipal CurrentActor actor,

@@ -91,6 +91,10 @@ public class LearnSummaryService {
                 && !LearnTaskStatus.SUMMARIZED.name().equals(task.status())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         }
+        var images = taskRepository.findImages(taskId);
+        if (images.isEmpty() || images.stream().anyMatch(image -> image.analyzedAt() == null)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "还有页面尚未识别，全部识别后才能生成总结");
+        }
         if (summaryRepository.existsSummary(taskId)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "summary already generated");
         }
