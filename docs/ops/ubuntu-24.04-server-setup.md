@@ -217,13 +217,16 @@ export KEYCLOAK_HOST_PORT=8081
 > `TRIAGEDECK_IMAGE_REPOSITORY=<TCR_REGISTRY>/<TCR_NAMESPACE>/triagedeck`。
 > 完整配置与 Gitee Go 步骤见 [`git-hosting-failover.md`](./git-hosting-failover.md)。
 
-先确认 TCR 镜像可拉取（私有仓库需登录；公开仓库可跳过登录）：
+先确认 TCR 镜像可拉取（私有仓库需**以部署用户 `deploy`** 登录；公开仓库可跳过登录）：
 
 ```bash
+sudo -iu deploy
 docker login <TCR_REGISTRY> --username=<TCR_USERNAME>
 # 交互输入 TCR 访问凭证密码；收紧权限：
 chmod 700 ~/.docker && chmod 600 ~/.docker/config.json
 ```
+
+服务器 `.env` 只需 `TRIAGEDECK_IMAGE_REPOSITORY=<TCR_REGISTRY>/<TCR_NAMESPACE>/triagedeck`，无需配置 `TCR_USERNAME`/`TCR_PASSWORD`（这两个是 Gitee Go 变量 / GitHub Secrets）。
 
 ```bash
 cd /opt/triagedeck

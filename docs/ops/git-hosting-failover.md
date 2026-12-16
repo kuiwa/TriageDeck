@@ -59,14 +59,18 @@ GitHub Actions sync-from-gitee (cron/手动, GITHUB_TOKEN)
 ### 3.2 腾讯云 TCR 个人版
 
 1. 登录腾讯云控制台 →「容器镜像服务 TCR → 个人版」，开通服务。
-2. 创建命名空间 `<TCR_NAMESPACE>` 与镜像仓库 `triagedeck`（公有/私有均可；私有需在服务器 `docker login`）。
-3. 记录 registry 域名、账号 ID、访问凭证密码。
-4. 服务器需要拉取 650MB 镜像；建议确认服务器与 TCR 地域/网络路径（同云优先内网）。若私有仓库，在服务器以交互方式登录：
+2. 创建命名空间 `<TCR_NAMESPACE>` 与镜像仓库 `triagedeck`（公有/私有均可；公有可匿名拉取，私有需在服务器登录）。
+3. 记录 registry 域名、账号 ID、访问凭证密码（`TCR_*` 只需配置在 Gitee Go 变量和 GitHub Secrets 中，用于 CI 推送）。
+4. 服务器需要拉取 650MB 镜像；建议确认服务器与 TCR 地域/网络路径（同云优先内网）。若仓库为私有，**在服务器上以部署用户（如 `deploy`，不是 root/ubuntu）执行**：
 
    ```bash
+   sudo -iu deploy
    docker login <TCR_REGISTRY> --username=<TCR_USERNAME>
    chmod 700 ~/.docker && chmod 600 ~/.docker/config.json
    ```
+
+   凭据保存在部署用户的 `~/.docker/config.json`；因为 `deploy-server.sh` 也以该用户执行 `docker pull`，换用户登录会导致拉取仍提示无权限。
+   服务器 `/opt/triagedeck/.env` 只需要 `TRIAGEDECK_IMAGE_REPOSITORY=<TCR_REGISTRY>/<TCR_NAMESPACE>/triagedeck`，**不需要**在 `.env` 配置 `TCR_USERNAME`/`TCR_PASSWORD`。
 
 ### 3.3 服务器准备
 
