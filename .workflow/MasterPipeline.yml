@@ -4,7 +4,7 @@ displayName: TriageDeck master
 
 strategy:
   blocking: true
-  stepTimeout: 60
+  stepTimeout: 600
 
 # 日常发布入口：只监听 main，避免 feature/doc 分支消耗免费额度。
 triggers:
