@@ -57,6 +57,9 @@ stages:
         tag: michael_wang_space/triagedeck:${GITEE_COMMIT}
         dockerfile: ./Dockerfile
         isCache: true
+        # Gitee Go 构建节点访问 docker.io 超时；基础镜像已镜像到 TCR，通过 build arg 指定来源。
+        parameter:
+          BASE_REGISTRY: ccr.ccs.tencentyun.com/michael_wang_space
 
   - name: deploy
     displayName: 部署到服务器
