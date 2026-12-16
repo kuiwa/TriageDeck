@@ -46,8 +46,8 @@ stages:
     strategy: naturally
     trigger: auto
     steps:
-      # 🔧 新增：显式登录 TCR，为 buildctl 提供拉取基础镜像的凭据
-      - step: command
+      # ✅ 修正：使用 command@shell 插件执行登录命令
+      - step: command@shell
         name: login_tcr
         display_name: '登录腾讯云 TCR'
         command: |
@@ -55,8 +55,7 @@ stages:
 
       - step: build@docker
         name: build_docker
-        displayName: 构建并推送 TCR
-        # Gitee Go 插件内置 Docker 客户端，支持推送目标镜像。
+        display_name: '构建并推送 TCR'
         type: account
         repository: ccr.ccs.tencentyun.com
         username: ${TCR_USERNAME}
@@ -64,9 +63,8 @@ stages:
         tag: michael_wang_space/triagedeck:${GITEE_COMMIT}
         dockerfile: ./Dockerfile
         isCache: true
-        # Gitee Go 构建节点访问 docker.io 受限，使用 TCR 代理拉取基础镜像。
         parameter:
-          BASE_REGISTRY: ccr.ccs.tencentyun.com/michael_wang_space
+          BASE_REGISTRY: ccr.ccs.tencentyun.com/michael_w
 
   - name: deploy
     displayName: 部署到服务器
