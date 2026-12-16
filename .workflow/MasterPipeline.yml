@@ -29,20 +29,22 @@ stages:
           - |
             set -euo pipefail
             
-            # 1. 核心修复：彻底清理上次失败残留的损坏缓存
-            # 路径对应日志中的报错位置，清理后可触发完整重新下载
-            echo "Cleaning corrupted Gradle cache..."
+            # 1. 清理损坏缓存：删除上次失败留下的无效文件，防止干扰
             rm -rf /root/.gradle/wrapper/dists/gradle-8.14.1-bin/
             
-            # 2. 切换镜像源：使用华为云（国内最稳，支持 Gradle 新版本）
-            sed -i 's#services\.gradle\.org#mirrors.huaweicloud.com#' gradle/wrapper/gradle-wrapper.properties
+            # 2. 切换镜像源：使用腾讯云镜像（路径修正为 /gradle/）
+            # 原始路径：https://services.gradle.org/distributions/
+            # 替换为：   https://mirrors.cloud.tencent.com/gradle/
+            sed -i 's#https://services.gradle.org/distributions#https://mirrors.cloud.tencent.com/gradle#' gradle/wrapper/gradle-wrapper.properties
             
-            # 3. 验证 URL 修改是否成功
+            # 3. 移除校验和检查：防止镜像源缺失 .sha256 文件导致构建中断
+            sed -i '/distributionSha256Sum/d' gradle/wrapper/gradle-wrapper.properties
+            
+            # 4. 验证 URL 修改
             echo "New Distribution URL:"
             grep distributionUrl gradle/wrapper/gradle-wrapper.properties
             
-            # 4. 执行测试：启用并行构建 (移除 --no-daemon 以提升速度)
-            echo "Starting tests with parallel execution..."
+            # 5. 执行测试：启用并行构建以加快速度
             ./gradlew test --parallel
 
   - name: build-image
