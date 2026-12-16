@@ -43,16 +43,18 @@ GitHub Actions sync-from-gitee (cron/手动, GITHUB_TOKEN)
 
 1. 登录 gitee.com 完成实名认证（Gitee Go 开通要求绑定手机号，私有仓/镜像通常也需要实名）。
 2. 在仓库「服务 → Gitee Go」开通流水线，记录控制台显示的免费额度。
-3. 在 Gitee Go 仓库/流水线变量中添加：
-   - `TCR_REGISTRY`（如 `ccr.ccs.tencentyun.com`）
-   - `TCR_NAMESPACE`（TCR 命名空间）
-   - `TCR_USERNAME`（腾讯云账号 ID）
-   - `TCR_PASSWORD`（TCR 个人版访问凭证）
-   - 若使用 `shell@agent` 主机组部署，还需要 `DEPLOY_REPO_URL`（默认公共 Gitee HTTPS 地址，可选）
+3. 在 Gitee 个人设置 →「流水线 Gitee go」→「凭证管理」（<https://gitee.com/profile/credentials>）新建 Docker Registry 凭据：
+   - 名称/标识示例：`triagedeck-tcr`
+   - 服务器地址（server）：`ccr.ccs.tencentyun.com`
+   - 用户名（username）：腾讯云账号 ID
+   - 密码（password）：TCR 个人版访问凭证
+   - 保存后把凭据的**标识/UID**填入 `.workflow/MasterPipeline.yml` 的 `build@docker.certificate`。
+   - `build@docker` 使用 `type: cert` + `certificate: <凭据标识>`，不要用 `type: account` 配 `${TCR_USERNAME}`/`${TCR_PASSWORD}`：Gitee Go 插件不会替换这些自定义变量，会以匿名身份推送并报 `insufficient_scope`。
+   - 若使用 `shell@agent` 主机组部署，可选配置 `DEPLOY_REPO_URL`（默认公共 Gitee HTTPS 地址）。
 4. 在 Gitee Go「主机组管理」创建主机组 `triagedeck-deploy`，按控制台指引把服务器添加进来；agent 必须以 `deploy` 等非 root 部署用户运行，且该用户能执行 `docker compose`。
 5. 导入仓库根目录 `.workflow/MasterPipeline.yml` 为 `master-pipeline` 流水线（文件已随仓库提供）。首次保存前在控制台确认：
    - `build@gradle` 可选 JDK 是否包含 21（项目使用虚拟线程，必须 JDK 21）；
-   - `build@docker` 的 `repository`/`tag` 字段是否正确拼出 `${TCR_REGISTRY}/${TCR_NAMESPACE}/triagedeck:${GITEE_COMMIT}`；
+   - `build@docker` 的 `certificate` 是否为上述 Docker Registry 凭据的标识/UID，`tag` 是否为 `<TCR 命名空间>/triagedeck:${GITEE_COMMIT}`（registry 由凭据的 server 决定）；
    - 若 `shell@agent` 主机组 ID 与控制台不同，改成实际 ID。
 6. 部署密钥：`cd.yml` 备用链路继续使用 GitHub 现有 `DEPLOY_SSH_PRIVATE_KEY`；Gitee Go 主机组 agent 不走 SSH 密钥（直接由 agent 在服务器执行脚本）。
 
@@ -60,7 +62,7 @@ GitHub Actions sync-from-gitee (cron/手动, GITHUB_TOKEN)
 
 1. 登录腾讯云控制台 →「容器镜像服务 TCR → 个人版」，开通服务。
 2. 创建命名空间 `<TCR_NAMESPACE>` 与镜像仓库 `triagedeck`（公有/私有均可；公有可匿名拉取，私有需在服务器登录）。
-3. 记录 registry 域名、账号 ID、访问凭证密码（`TCR_*` 只需配置在 Gitee Go 变量和 GitHub Secrets 中，用于 CI 推送）。
+3. 记录 registry 域名、账号 ID、访问凭证密码：Gitee Go 推送用「凭证管理」的 Docker Registry 凭据（见 §3.1），GitHub 备用发布用 Actions Secrets 的 `TCR_*`。
 4. 服务器需要拉取 650MB 镜像；建议确认服务器与 TCR 地域/网络路径（同云优先内网）。若仓库为私有，**在服务器上以部署用户（如 `deploy`，不是 root/ubuntu）执行**：
 
    ```bash

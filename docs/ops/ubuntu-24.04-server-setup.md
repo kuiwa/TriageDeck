@@ -226,7 +226,7 @@ docker login <TCR_REGISTRY> --username=<TCR_USERNAME>
 chmod 700 ~/.docker && chmod 600 ~/.docker/config.json
 ```
 
-服务器 `.env` 只需 `TRIAGEDECK_IMAGE_REPOSITORY=<TCR_REGISTRY>/<TCR_NAMESPACE>/triagedeck`，无需配置 `TCR_USERNAME`/`TCR_PASSWORD`（这两个是 Gitee Go 变量 / GitHub Secrets）。
+服务器 `.env` 只需 `TRIAGEDECK_IMAGE_REPOSITORY=<TCR_REGISTRY>/<TCR_NAMESPACE>/triagedeck`，无需配置 `TCR_USERNAME`/`TCR_PASSWORD`（这两个只用于 GitHub Actions Secrets；Gitee Go 使用「凭证管理」中的 Docker Registry 凭据）。
 
 ```bash
 cd /opt/triagedeck

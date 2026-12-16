@@ -538,7 +538,7 @@ postgres/kafka/redis             healthy   无宿主端口
 GitHub 仓库 → **Settings → Secrets and variables → Actions → Repository secrets**，确认以下名称存在：
 
 - 部署：`DEPLOY_HOST`、`DEPLOY_USER`、`DEPLOY_SSH_PRIVATE_KEY`、`DEPLOY_KNOWN_HOSTS`、`DEPLOY_PORT`（建议显式写 `22`）
-- 腾讯云 TCR（2026-12-16 新增，Gitee Go 变量中也需配置同名值）：`TCR_REGISTRY`、`TCR_NAMESPACE`、`TCR_USERNAME`、`TCR_PASSWORD`
+- 腾讯云 TCR（2026-12-16 新增，仅 GitHub 备用发布使用）：`TCR_REGISTRY`、`TCR_NAMESPACE`、`TCR_USERNAME`、`TCR_PASSWORD`；Gitee Go 日常发布改用「凭证管理」中的 Docker Registry 凭据（`build@docker` 的 `type: cert` + `certificate`）
 - 可选：`GITEE_REPO_URL`（仅 Gitee 仓库改为私有时使用）
 
 `sync-from-gitee.yml` 使用 `GITHUB_TOKEN`，无需额外 Secret；`cd.yml` 仅 `workflow_dispatch` 手动触发。**不要把任何值发到聊天或提交到仓库。**

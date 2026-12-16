@@ -112,7 +112,11 @@ python3 .github/skills/gitee-pipeline-monitor/scripts/gitee_pipeline_status.py -
 - `ccr.ccs.tencentyun.com/service/token ... 401 Unauthorized`：BuildKit 拉私有 TCR 基础镜像未带凭据。
   解决方向：把 TCR 基础镜像命名空间设为公开，或改用可匿名拉取的镜像源，或在流水线中显式登录/用其他构建步骤。
 - `invalid reference format: repository name (${TCR_NAMESPACE}/triagedeck) must be lowercase`：
-  `build@docker` YAML 中变量没有被替换，改用 `type: account` + 固定 `repository`/`tag`。
+  `build@docker` YAML 中变量没有被替换，改用凭据模式（`type: cert` + `certificate: <凭据UID>`，见
+  <https://gitee.com/profile/credentials>）或固定 `tag`。
+- 推送私服报 `push access denied ... insufficient_scope`，且日志里 BuildKit 的 `[auth]` 拿到的 token
+  没有 push 权限：`build@docker` 的 `type: account` 下 `${TCR_USERNAME}`/`${TCR_PASSWORD}` 未被替换，
+  等同于匿名认证。改用「凭证管理」的 Docker Registry 凭据（`type: cert` + `certificate` 填凭据标识/UID）。
 - Gitee Go 控制台 YAML 保存报 `stages[0].steps ...缺失`：`stages` 下每项直接写
   `name`/`displayName`/`steps`，不要再套一层 `stage:`。
 
