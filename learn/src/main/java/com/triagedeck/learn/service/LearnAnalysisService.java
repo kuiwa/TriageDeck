@@ -27,14 +27,17 @@ import org.springframework.transaction.support.TransactionTemplate;
 /**
  * 错题识别（ADR-0049 / ADR-0050 / ADR-0052）。
  *
- * <p>默认管线不调用大模型：红迹规则 + DeepSeek OCR 生成候选题块（红迹命中=WRONG，
- * 其余=CORRECT，默认不显示）；「识别时调用大模型」打开后，再按候选题块裁剪小图逐个判定，
- * 大幅降低图片 token 与耗时。</p>
+ * <p>管线（ADR-0069 #119/#123）：DeepSeek OCR 生成全部候选题块（默认 CORRECT，保留完整题目含选项），
+ * 再按候选题块裁剪小图交给已配置的视觉模型逐个判定；未配置模型时保留 OCR 题块。
+ * 红迹兜底已按需求彻底移除。</p>
  */
 @Service
 public class LearnAnalysisService {
 
     private static final Logger log = LoggerFactory.getLogger(LearnAnalysisService.class);
+
+    public static final String PURPOSE_RICH = "rich_layout_recognition";
+    public static final String PURPOSE_TEXT = "text_recognition";
 
     private static final String FULL_SYSTEM = """
             你是中小学试卷错题识别助手。用户会给一张已批改的试卷或作业照片。
@@ -62,7 +65,6 @@ public class LearnAnalysisService {
     private final ModelGateway modelGateway;
     private final LearnImagePreprocessor imagePreprocessor;
     private final LearnImageCropper imageCropper;
-    private final RedInkDetector redInkDetector;
     private final DeepSeekOcrClient ocrClient;
     private final ModelAnnotationParser parser;
     private final ObjectMapper objectMapper;
@@ -74,7 +76,6 @@ public class LearnAnalysisService {
                                 ModelGateway modelGateway,
                                 LearnImagePreprocessor imagePreprocessor,
                                 LearnImageCropper imageCropper,
-                                RedInkDetector redInkDetector,
                                 DeepSeekOcrClient ocrClient,
                                 ObjectMapper objectMapper,
                                 PlatformTransactionManager transactionManager) {
@@ -84,7 +85,6 @@ public class LearnAnalysisService {
         this.modelGateway = modelGateway;
         this.imagePreprocessor = imagePreprocessor;
         this.imageCropper = imageCropper;
-        this.redInkDetector = redInkDetector;
         this.ocrClient = ocrClient;
         this.parser = new ModelAnnotationParser(objectMapper);
         this.objectMapper = objectMapper;
@@ -92,20 +92,15 @@ public class LearnAnalysisService {
     }
 
     public void analyze(UUID taskId, String subject, String grade) {
-        analyze(taskId, subject, grade, "", false, true, null, null);
+        analyze(taskId, subject, grade, "", PURPOSE_RICH, null, null);
     }
 
     public void analyze(UUID taskId, String subject, String grade, String modelId) {
-        analyze(taskId, subject, grade, modelId, false, true, null, null);
+        analyze(taskId, subject, grade, modelId, PURPOSE_RICH, null, null);
     }
 
     public void analyze(UUID taskId, String subject, String grade, String modelId,
-                        boolean useModel, UUID textbookId, String unitPrefix) {
-        analyze(taskId, subject, grade, modelId, useModel, true, textbookId, unitPrefix);
-    }
-
-    public void analyze(UUID taskId, String subject, String grade, String modelId,
-                        boolean useModel, boolean useRedInk, UUID textbookId, String unitPrefix) {
+                        String purpose, UUID textbookId, String unitPrefix) {
         try {
             List<LearnTaskRepository.ImageRow> images = taskRepository.findImages(taskId);
             if (images.isEmpty()) {
@@ -113,16 +108,16 @@ public class LearnAnalysisService {
                 fail(taskId, "no images");
                 return;
             }
-            boolean modelUsable = useModel && modelGateway.isConfigured(modelId)
+            boolean modelUsable = modelGateway.isConfigured(modelId)
                     && !modelGateway.visionModelName(modelId).isBlank();
-            String modelNote = useModel && !modelUsable ? "vision model not configured" : "";
+            String modelNote = modelUsable ? "" : "vision model not configured";
             int total = images.size();
             Map<UUID, List<PendingAnnotation>> pendingByImage = new LinkedHashMap<>();
             boolean anySignal = false;
             for (int i = 0; i < total; i++) {
                 LearnTaskRepository.ImageRow image = images.get(i);
                 ImageResult result = analyzeImage(taskId, image, subject, grade, modelId,
-                        modelUsable, useRedInk, textbookId, unitPrefix);
+                        modelUsable, purpose, textbookId, unitPrefix);
                 anySignal |= result.signal();
                 if (!result.items().isEmpty()) {
                     List<PendingAnnotation> list = new ArrayList<>(result.items().size());
@@ -139,7 +134,7 @@ public class LearnAnalysisService {
             taskRepository.markAllImagesAnalyzed(taskId, now);
             if (!anySignal) {
                 taskRepository.updateState(taskId, LearnTaskStatus.ANALYZED.name(), 100,
-                        "ocr/red ink returned no result", now);
+                        "ocr/model returned no result", now);
                 return;
             }
             replaceModelAnnotations(taskId, pendingByImage, null, subject, grade, textbookId, unitPrefix);
@@ -152,18 +147,17 @@ public class LearnAnalysisService {
         }
     }
 
-    /** 单张图片重新识别（ADR-0054 #76）：只替换该图的模型标注，不影响同任务其他图片。 */
+    /** 单张图片识别（每页只能识别一次，ADR-0069 #122）：只替换该图的模型标注，不影响其他图片。 */
     public void analyzeSingleImage(UUID taskId, UUID imageId, String subject, String grade,
-                                   String modelId, boolean useModel, boolean useRedInk,
-                                   UUID textbookId, String unitPrefix) {
+                                   String modelId, String purpose, UUID textbookId, String unitPrefix) {
         try {
             LearnTaskRepository.ImageRow image = taskRepository.findImage(taskId, imageId)
                     .orElseThrow(() -> new IllegalStateException("image vanished"));
-            boolean modelUsable = useModel && modelGateway.isConfigured(modelId)
+            boolean modelUsable = modelGateway.isConfigured(modelId)
                     && !modelGateway.visionModelName(modelId).isBlank();
-            String modelNote = useModel && !modelUsable ? "vision model not configured" : "";
+            String modelNote = modelUsable ? "" : "vision model not configured";
             ImageResult result = analyzeImage(taskId, image, subject, grade, modelId,
-                    modelUsable, useRedInk, textbookId, unitPrefix);
+                    modelUsable, purpose, textbookId, unitPrefix);
             Map<UUID, List<PendingAnnotation>> pendingByImage = new LinkedHashMap<>();
             if (!result.items().isEmpty()) {
                 List<PendingAnnotation> list = new ArrayList<>(result.items().size());
@@ -176,7 +170,7 @@ public class LearnAnalysisService {
             Instant now = Instant.now();
             taskRepository.markImageAnalyzed(imageId, now);
             taskRepository.updateState(taskId, LearnTaskStatus.ANALYZED.name(), 100,
-                    result.signal() ? modelNote : "ocr/red ink returned no result", now);
+                    result.signal() ? modelNote : "ocr/model returned no result", now);
         } catch (Exception e) {
             log.warn("action=learn_analysis_single_failed taskId={} imageId={} reason={}",
                     taskId, imageId, e.getClass().getSimpleName());
@@ -186,7 +180,7 @@ public class LearnAnalysisService {
 
     private ImageResult analyzeImage(UUID taskId, LearnTaskRepository.ImageRow image,
                                      String subject, String grade, String modelId,
-                                     boolean modelUsable, boolean useRedInk,
+                                     boolean modelUsable, String purpose,
                                      UUID textbookId, String unitPrefix) {
         Path path;
         try {
@@ -205,33 +199,18 @@ public class LearnAnalysisService {
             return ImageResult.EMPTY;
         }
         byte[] prepared = imagePreprocessor.prepare(bytes, image.contentType());
-        List<RedInkDetector.Box> clusters = useRedInk
-                ? redInkDetector.detect(prepared, image.contentType())
-                        .map(RedInkDetector.Result::clusters).orElse(List.of())
-                : List.of();
         DeepSeekOcrClient.Result ocr = ocrClient
-                .recognize(prepared, image.contentType(), image.fileName())
+                .recognize(prepared, image.contentType(), image.fileName(), purpose)
                 .orElse(DeepSeekOcrClient.Result.EMPTY);
-        boolean signal = ocr.hasText() || !clusters.isEmpty();
+        boolean signal = ocr.hasText();
         if (!ocr.hasText()) {
-            log.info("action=learn_ocr_empty taskId={} imageId={} redClusters={} useRedInk={}",
-                    taskId, image.id(), clusters.size(), useRedInk);
+            log.info("action=learn_ocr_empty taskId={} imageId={} purpose={}",
+                    taskId, image.id(), purpose);
         }
         GroupBuild build = buildCandidates(ocr.blocks());
         List<Candidate> candidates = build.candidates();
         QuestionBlockGrouper.GroupStats groupStats = build.stats();
         String note = "";
-        if (candidates.isEmpty() && !clusters.isEmpty()) {
-            // OCR 完全不可用时的极端降级：仅用红迹簇生成错题，明确打日志便于排查
-            log.warn("action=learn_ocr_unavailable_red_fallback taskId={} imageId={} redClusters={}",
-                    taskId, image.id(), clusters.size());
-            for (int i = 0; i < Math.min(clusters.size(), 40); i++) {
-                RedInkDetector.Box c = padded(clusters.get(i));
-                candidates.add(new Candidate(c.x(), c.y(), c.w(), c.h(), "错题（红迹标记）",
-                        AnnotationErrorTypes.OTHER, QuestionTypes.UNKNOWN, "WRONG", "", "", 0.55));
-            }
-            note = "ocr-empty;red-fallback";
-        }
         if (modelUsable) {
             if (candidates.isEmpty()) {
                 Optional<String> reply = modelGateway.describeImage(modelId, FULL_SYSTEM,
@@ -252,10 +231,6 @@ public class LearnAnalysisService {
                 signal = true;
             }
         }
-        // 先 OCR 建立全部题块（默认 CORRECT），最后红迹兜底只改判已有题块（ADR-0053 #76）
-        if (useRedInk) {
-            candidates = applyRedInkFallback(candidates, clusters);
-        }
         int droppedTotal = ocr.droppedCount() + groupStats.invalidDropped() + groupStats.truncated();
         if (groupStats.truncated() > 0) {
             note = appendNote(note, "truncated=" + groupStats.truncated());
@@ -265,27 +240,27 @@ public class LearnAnalysisService {
         }
         Diagnostics diagnostics = new Diagnostics(
                 truncate(ocr.rawText(), 20000), ocr.markerCount(), ocr.blocks().size(),
-                droppedTotal, build.groupCount(), candidates.size(), clusters.size(),
-                toBlocksJson(ocr.blocks()), toBlocksJson(clusters), note);
+                droppedTotal, build.groupCount(), candidates.size(),
+                toBlocksJson(ocr.blocks()), note);
         saveDiagnostics(taskId, image.id(), diagnostics);
         log.info("action=learn_pipeline_counts taskId={} imageId={} rawLen={} markers={} blocks={} "
-                        + "parserDropped={} groups={} invalid={} headers={} truncated={} red={} "
-                        + "candidates={} useModel={} useRedInk={} note={}",
+                        + "parserDropped={} groups={} invalid={} headers={} truncated={} "
+                        + "candidates={} purpose={} modelUsable={} note={}",
                 taskId, image.id(), ocr.rawText().length(), ocr.markerCount(), ocr.blocks().size(),
                 ocr.droppedCount(), build.groupCount(), groupStats.invalidDropped(),
-                groupStats.sectionHeaders(), groupStats.truncated(), clusters.size(),
-                candidates.size(), modelUsable, useRedInk, note);
+                groupStats.sectionHeaders(), groupStats.truncated(),
+                candidates.size(), purpose, modelUsable, note);
         return new ImageResult(signal, candidates);
     }
 
-    /** OCR 题块统一先建为 CORRECT，题型来自分组启发式（ADR-0053）；不再静默截断到 40（ADR-0054）。 */
+    /** OCR 题块统一先建为 CORRECT，题型来自分组启发式（ADR-0053）；完整题目最多 20000 字（ADR-0069 #123）。 */
     private static GroupBuild buildCandidates(List<OcrMarkupParser.Block> blocks) {
         QuestionBlockGrouper.Grouped grouped = QuestionBlockGrouper.groupWithStats(blocks);
         List<Candidate> candidates = new ArrayList<>();
         for (QuestionBlockGrouper.Block block : grouped.blocks()) {
             String stem = truncate(block.text(), 500);
             candidates.add(new Candidate(block.x(), block.y(), block.w(), block.h(), "题目", "",
-                    block.questionType(), "CORRECT", stem, truncate(block.text(), 4000), 1.0));
+                    block.questionType(), "CORRECT", stem, truncate(block.text(), 20000), 1.0));
         }
         return new GroupBuild(candidates, grouped.stats(), grouped.blocks().size());
     }
@@ -295,8 +270,8 @@ public class LearnAnalysisService {
             taskRepository.saveImageDiagnostics(imageId, diagnostics.rawText(),
                     diagnostics.markerCount(), diagnostics.ocrBlockCount(),
                     diagnostics.droppedCount(), diagnostics.groupCount(),
-                    diagnostics.candidateCount(), diagnostics.redClusterCount(),
-                    diagnostics.ocrBlocksJson(), diagnostics.redClustersJson(),
+                    diagnostics.candidateCount(), 0,
+                    diagnostics.ocrBlocksJson(), "[]",
                     diagnostics.note());
         } catch (RuntimeException e) {
             log.warn("action=learn_pipeline_diagnostics_failed taskId={} imageId={} reason={}",
@@ -304,16 +279,11 @@ public class LearnAnalysisService {
         }
     }
 
-    private String toBlocksJson(List<?> boxes) {
+    private String toBlocksJson(List<OcrMarkupParser.Block> boxes) {
         List<LearnImageDiagnosticsView.DiagnosticsBox> items = new ArrayList<>(boxes.size());
-        for (Object box : boxes) {
-            if (box instanceof OcrMarkupParser.Block block) {
-                items.add(new LearnImageDiagnosticsView.DiagnosticsBox(block.x(), block.y(), block.w(),
-                        block.h(), block.text()));
-            } else if (box instanceof RedInkDetector.Box cluster) {
-                items.add(new LearnImageDiagnosticsView.DiagnosticsBox(cluster.x(), cluster.y(),
-                        cluster.w(), cluster.h(), ""));
-            }
+        for (OcrMarkupParser.Block block : boxes) {
+            items.add(new LearnImageDiagnosticsView.DiagnosticsBox(block.x(), block.y(), block.w(),
+                    block.h(), block.text()));
         }
         try {
             return objectMapper.writeValueAsString(items);
@@ -324,46 +294,6 @@ public class LearnAnalysisService {
 
     private static String appendNote(String note, String extra) {
         return note == null || note.isBlank() ? extra : note + ";" + extra;
-    }
-
-    /**
-     * 红迹兜底：只对已有题块判断，命中才从 CORRECT 改为 WRONG。
-     * 选择题只看题块前 1–2 行（上 45% 区域）的红迹/红叉，填空题看题块内（横线附近）红迹。
-     */
-    private static List<Candidate> applyRedInkFallback(List<Candidate> candidates,
-                                                       List<RedInkDetector.Box> clusters) {
-        if (clusters.isEmpty() || candidates.isEmpty()) {
-            return candidates;
-        }
-        List<Candidate> result = new ArrayList<>(candidates.size());
-        for (Candidate item : candidates) {
-            boolean hit = "CORRECT".equals(item.status())
-                    && clusters.stream().anyMatch(cluster -> redMatches(item, cluster));
-            if (hit && "CORRECT".equals(item.status())) {
-                result.add(new Candidate(item.x(), item.y(), item.w(), item.h(),
-                        item.label().equals("题目") ? "错题（红迹兜底）" : item.label(),
-                        AnnotationErrorTypes.OTHER, item.questionType(), "WRONG",
-                        item.stem(), item.questionText(), 0.55));
-            } else {
-                result.add(item);
-            }
-        }
-        return result;
-    }
-
-    private static boolean redMatches(Candidate item, RedInkDetector.Box cluster) {
-        RedInkDetector.Box box = new RedInkDetector.Box(item.x(), item.y(), item.w(), item.h());
-        if (!intersects(box, cluster)) {
-            return false;
-        }
-        if ("选择".equals(item.questionType())) {
-            double centerY = cluster.y() + cluster.h() / 2;
-            return centerY <= box.y() + box.h() * 0.45;
-        }
-        if ("填空".equals(item.questionType())) {
-            return true;
-        }
-        return true;
     }
 
     private Optional<Candidate> adjudicate(LearnTaskRepository.ImageRow image, byte[] prepared,
@@ -413,7 +343,7 @@ public class LearnAnalysisService {
             for (ModelAnnotationParser.Item item : parsed) {
                 result.add(new Candidate(item.x(), item.y(), item.w(), item.h(), item.label(),
                         item.errorType(), item.questionType(), "WRONG", item.stem(),
-                        truncate(item.stem(), 4000), item.confidence()));
+                        truncate(item.stem(), 20000), item.confidence()));
             }
             return result;
         } catch (Exception e) {
@@ -458,7 +388,7 @@ public class LearnAnalysisService {
                             item.x(), item.y(), item.w(), item.h(), truncate(item.label(), 200),
                             item.errorType(), item.questionType(), item.status(),
                             truncate(item.stem(), 500),
-                            truncate(item.questionText(), 4000),
+                            truncate(item.questionText(), 20000),
                             candidate.map(LearnRetrievalCandidate::chapterId).orElse(null),
                             candidate.map(LearnRetrievalCandidate::knowledgePointId).orElse(null),
                             item.confidence(), AnnotationSource.MODEL.name(), item.status(),
@@ -472,22 +402,6 @@ public class LearnAnalysisService {
 
     private void fail(UUID taskId, String reason) {
         taskRepository.updateState(taskId, LearnTaskStatus.FAILED.name(), 0, reason, Instant.now());
-    }
-
-    private static RedInkDetector.Box padded(RedInkDetector.Box box) {
-        double x = Math.max(0, box.x() - 0.014);
-        double y = Math.max(0, box.y() - 0.014);
-        double w = Math.max(0.01, Math.min(1 - x, box.w() + 0.028));
-        double h = Math.max(0.01, Math.min(1 - y, box.h() + 0.028));
-        return new RedInkDetector.Box(x, y, w, h);
-    }
-
-    private static boolean intersects(RedInkDetector.Box a, RedInkDetector.Box b) {
-        double left = Math.max(a.x(), b.x());
-        double top = Math.max(a.y(), b.y());
-        double right = Math.min(a.right(), b.right());
-        double bottom = Math.min(a.bottom(), b.bottom());
-        return right > left && bottom > top;
     }
 
     private static String truncate(String value, int max) {
@@ -515,10 +429,10 @@ public class LearnAnalysisService {
     }
 
     private record Diagnostics(String rawText, int markerCount, int ocrBlockCount, int droppedCount,
-                               int groupCount, int candidateCount, int redClusterCount,
-                               String ocrBlocksJson, String redClustersJson, String note) {
+                               int groupCount, int candidateCount,
+                               String ocrBlocksJson, String note) {
         static Diagnostics empty(String note) {
-            return new Diagnostics("", 0, 0, 0, 0, 0, 0, "[]", "[]", note);
+            return new Diagnostics("", 0, 0, 0, 0, 0, "[]", note);
         }
     }
 }

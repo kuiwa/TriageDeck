@@ -128,10 +128,6 @@ app:
     max-images-per-task: ${LEARN_MAX_IMAGES_PER_TASK:9}
     # 发给视觉模型的图片长边上限（ADR-0049：EXIF 转正后等比缩小）
     model-image-max-edge: ${LEARN_MODEL_IMAGE_MAX_EDGE:2048}
-    # 红迹规则（ADR-0050 §0.2）：纯 Java 像素扫描，检出页面是否存在老师红色批改痕迹
-    red-ink:
-      enabled: ${LEARN_RED_INK_ENABLED:true}
-      max-edge: ${LEARN_RED_INK_MAX_EDGE:1024}
     # DeepSeek OCR（ADR-0050 §0.2）：按页取文字与坐标；未配置 key 时自动禁用
     ocr:
       enabled: ${LEARN_OCR_ENABLED:true}

@@ -116,6 +116,14 @@ public class LearnTaskRepository {
                 (rs, rowNum) -> taskRow(rs)).stream().findFirst();
     }
 
+    /** 删除孩子档案前收集其全部任务 id，用于删除落盘图片目录（ADR-0069 #114）。 */
+    public List<UUID> findTaskIdsByChild(UUID childId) {
+        return jdbc.query(
+                "select id from learn_upload_task where child_id = :childId",
+                new MapSqlParameterSource("childId", childId),
+                (rs, rowNum) -> rs.getObject(1, UUID.class));
+    }
+
     public List<TaskRow> findTasks(Collection<UUID> ids, String ownerSubject) {
         if (ids == null || ids.isEmpty()) {
             return List.of();

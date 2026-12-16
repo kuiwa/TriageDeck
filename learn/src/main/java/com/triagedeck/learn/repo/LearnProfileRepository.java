@@ -21,9 +21,9 @@ public class LearnProfileRepository {
 
     public Optional<LearnProfileView> find(String subject) {
         List<LearnProfileView> rows = jdbc.query(
-                "select display_name, role from learn_profile where subject = :subject",
+                "select subject, display_name, role from learn_profile where subject = :subject",
                 new MapSqlParameterSource("subject", subject),
-                (rs, rowNum) -> new LearnProfileView(rs.getString(1), rs.getString(2), true));
+                (rs, rowNum) -> new LearnProfileView(rs.getString(1), rs.getString(2), rs.getString(3), true));
         return rows.stream().findFirst();
     }
 

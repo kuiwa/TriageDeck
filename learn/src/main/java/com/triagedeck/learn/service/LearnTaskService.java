@@ -338,6 +338,9 @@ public class LearnTaskService {
         List<LearnAnnotationView> annotations = withQuestionText(taskId, taskRepository.findAnnotations(taskId));
         boolean hasSummary = summaryRepository.existsSummary(taskId);
         Optional<LearnGradeView> gradeInfo = resolveTaskGrade(task);
+        List<LearnTaskRepository.ImageRow> imageRows = taskRepository.findImages(taskId);
+        boolean canAnalyzeNow = canAnalyze(task)
+                && imageRows.stream().noneMatch(image -> image.analyzedAt() != null);
         return new LearnTaskView(
                 task.id(), task.childId(), task.gradeId(),
                 gradeInfo.map(LearnGradeView::grade).orElse(""),
@@ -346,10 +349,10 @@ public class LearnTaskService {
                 gradeInfo.map(LearnGradeView::edition).orElse(""),
                 task.title(), task.unitNo(),
                 task.unitLabel(), task.examDate(), task.status(), task.progress(), task.imageCount(),
-                task.analysisCount(), canAnalyze(task), task.deprecated(),
+                task.analysisCount(), canAnalyzeNow, task.deprecated(),
                 task.errorMessage(),
                 task.createdAt(), task.updatedAt(),
-                taskRepository.findImages(taskId).stream()
+                imageRows.stream()
                         .map(image -> new LearnImageView(image.id(), image.ordinal(), image.fileName(),
                                 image.contentType(), image.byteSize(), image.analyzedAt() != null))
                         .toList(),
@@ -652,22 +655,20 @@ public class LearnTaskService {
     /** 触发异步分析，立即返回 ANALYZING；重复触发按幂等处理（已在分析中则直接返回）。 */
     @Transactional
     public LearnTaskView startAnalysis(CurrentActor actor, UUID taskId) {
-        return startAnalysis(actor, taskId, "", false, true);
+        return startAnalysis(actor, taskId, "", "");
     }
 
     @Transactional
     public LearnTaskView startAnalysis(CurrentActor actor, UUID taskId, String modelId) {
-        return startAnalysis(actor, taskId, modelId, false, true);
+        return startAnalysis(actor, taskId, modelId, "");
     }
 
+    /**
+     * 整任务识别（ADR-0069 #119/#122）：只能识别一次；始终调用已配置模型（未配置时保留 OCR 题块）。
+     * purpose 可切换 rich_layout_recognition / text_recognition 用于对比。
+     */
     @Transactional
-    public LearnTaskView startAnalysis(CurrentActor actor, UUID taskId, String modelId, boolean useModel) {
-        return startAnalysis(actor, taskId, modelId, useModel, true);
-    }
-
-    @Transactional
-    public LearnTaskView startAnalysis(CurrentActor actor, UUID taskId, String modelId,
-                                       boolean useModel, boolean useRedInk) {
+    public LearnTaskView startAnalysis(CurrentActor actor, UUID taskId, String modelId, String purpose) {
         LearnTaskRepository.TaskRow task = requireTask(actor, taskId);
         if (LearnTaskStatus.ANALYZING.name().equals(task.status())) {
             return detail(actor, taskId);
@@ -680,12 +681,17 @@ public class LearnTaskService {
         if (task.imageCount() == 0) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         }
-        if (task.analysisCount() >= 2
-                && !LearnTaskStatus.FAILED.name().equals(task.status())) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "re-analysis already used");
+        if (task.analysisCount() >= 1 && !LearnTaskStatus.FAILED.name().equals(task.status())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "识别只能进行一次");
+        }
+        boolean anyImageAnalyzed = taskRepository.findImages(taskId).stream()
+                .anyMatch(image -> image.analyzedAt() != null);
+        if (anyImageAnalyzed) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "已有页面识别过，不可再次识别");
         }
         String effectiveModel = modelId == null ? "" : modelId.strip();
-        validateModelForAnalysis(useModel, effectiveModel);
+        validateModelForAnalysis(effectiveModel);
+        String effectivePurpose = normalizePurpose(purpose);
         TaskScope scope = scopeFor(actor, task);
         Instant now = Instant.now();
         taskRepository.incrementAnalysisCount(taskId, now);
@@ -694,16 +700,15 @@ public class LearnTaskService {
         String gradeName = scope.grade();
         UUID textbookId = scope.textbookId();
         String unitPrefix = scope.unitPrefix();
-        boolean callModel = useModel;
         executor.submit(() -> analysisService.analyze(taskId, subject, gradeName, effectiveModel,
-                callModel, useRedInk, textbookId, unitPrefix));
+                effectivePurpose, textbookId, unitPrefix));
         return detail(actor, taskId);
     }
 
-    /** 单张图片重新识别（ADR-0054 #76）：只清理/重建该图的 MODEL 标注，不影响其他图片与手工标注。 */
+    /** 单张图片识别（每页只能一次，ADR-0069 #122）：只清理/重建该图的 MODEL 标注，不影响其他图片与手工标注。 */
     @Transactional
     public LearnTaskView startImageAnalysis(CurrentActor actor, UUID taskId, UUID imageId,
-                                            String modelId, boolean useModel, boolean useRedInk) {
+                                            String modelId, String purpose) {
         LearnTaskRepository.TaskRow task = requireTask(actor, taskId);
         LearnTaskRepository.ImageRow image = taskRepository.findImage(taskId, imageId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST));
@@ -714,7 +719,8 @@ public class LearnTaskService {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "image already analyzed");
         }
         String effectiveModel = modelId == null ? "" : modelId.strip();
-        validateModelForAnalysis(useModel, effectiveModel);
+        validateModelForAnalysis(effectiveModel);
+        String effectivePurpose = normalizePurpose(purpose);
         TaskScope scope = scopeFor(actor, task);
         Instant now = Instant.now();
         taskRepository.updateState(taskId, LearnTaskStatus.ANALYZING.name(), 1, "", now);
@@ -723,7 +729,7 @@ public class LearnTaskService {
         UUID textbookId = scope.textbookId();
         String unitPrefix = scope.unitPrefix();
         executor.submit(() -> analysisService.analyzeSingleImage(taskId, imageId, subject, gradeName,
-                effectiveModel, useModel, useRedInk, textbookId, unitPrefix));
+                effectiveModel, effectivePurpose, textbookId, unitPrefix));
         return detail(actor, taskId);
     }
 
@@ -731,16 +737,33 @@ public class LearnTaskService {
         if (LearnTaskStatus.ANALYZING.name().equals(task.status())) {
             return false;
         }
-        return task.analysisCount() < 2 || LearnTaskStatus.FAILED.name().equals(task.status());
+        if (LearnTaskStatus.FAILED.name().equals(task.status())) {
+            return true;
+        }
+        return task.analysisCount() == 0 && LearnTaskStatus.PENDING.name().equals(task.status());
     }
 
-    private void validateModelForAnalysis(boolean useModel, String effectiveModel) {
-        if (useModel && !effectiveModel.isEmpty()) {
+    private void validateModelForAnalysis(String effectiveModel) {
+        if (!effectiveModel.isEmpty()) {
             if (!modelGateway.isConfigured(effectiveModel)
                     || modelGateway.visionModelName(effectiveModel).isBlank()) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
             }
         }
+    }
+
+    private String normalizePurpose(String purpose) {
+        if (purpose == null || purpose.isBlank()) {
+            String configured = properties.getOcr().getPurpose();
+            return LearnAnalysisService.PURPOSE_TEXT.equals(configured)
+                    ? LearnAnalysisService.PURPOSE_TEXT : LearnAnalysisService.PURPOSE_RICH;
+        }
+        String value = purpose.strip();
+        if (!LearnAnalysisService.PURPOSE_RICH.equals(value)
+                && !LearnAnalysisService.PURPOSE_TEXT.equals(value)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        }
+        return value;
     }
 
     /** 单图识别管线诊断（ADR-0054 #80）：OCR 原始文本、各阶段数量与坐标框。 */
@@ -753,9 +776,8 @@ public class LearnTaskService {
         return new LearnImageDiagnosticsView(
                 row.imageId(), row.ordinal(), row.fileName(), row.pipelineNote(),
                 row.markerCount(), row.ocrBlockCount(), row.droppedCount(), row.ocrGroupCount(),
-                row.candidateCount(), row.redClusterCount(),
+                row.candidateCount(),
                 parseDiagnosticsBoxes(row.ocrBlocksJson()),
-                parseDiagnosticsBoxes(row.redClustersJson()),
                 row.rawText());
     }
 

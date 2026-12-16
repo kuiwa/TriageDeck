@@ -27,17 +27,26 @@ public class LearnProfileService {
 
     private final LearnProfileRepository profileRepository;
     private final LearnChildRepository childRepository;
+    private final com.triagedeck.learn.repo.LearnTextbookRepository textbookRepository;
+    private final com.triagedeck.learn.repo.LearnTaskRepository taskRepository;
+    private final LearnUploadStore uploadStore;
 
     public LearnProfileService(LearnProfileRepository profileRepository,
-                               LearnChildRepository childRepository) {
+                               LearnChildRepository childRepository,
+                               com.triagedeck.learn.repo.LearnTextbookRepository textbookRepository,
+                               com.triagedeck.learn.repo.LearnTaskRepository taskRepository,
+                               LearnUploadStore uploadStore) {
         this.profileRepository = profileRepository;
         this.childRepository = childRepository;
+        this.textbookRepository = textbookRepository;
+        this.taskRepository = taskRepository;
+        this.uploadStore = uploadStore;
     }
 
     @Transactional(readOnly = true)
     public LearnProfileView getProfile(CurrentActor actor) {
         return profileRepository.find(actor.subject())
-                .orElse(new LearnProfileView("", "", false));
+                .orElse(new LearnProfileView(actor.subject(), "", "", false));
     }
 
     @Transactional
@@ -48,17 +57,26 @@ public class LearnProfileService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         }
         profileRepository.upsert(actor.subject(), name, normalizedRole, Instant.now());
-        return new LearnProfileView(name, normalizedRole, true);
+        return new LearnProfileView(actor.subject(), name, normalizedRole, true);
     }
 
     @Transactional(readOnly = true)
     public List<LearnChildView> listChildren(CurrentActor actor) {
         List<LearnChildView> children = new ArrayList<>();
         for (LearnChildRepository.ChildRow row : childRepository.findChildren(actor.subject())) {
-            children.add(new LearnChildView(row.id(), row.name(), row.createdAt(),
-                    childRepository.findGrades(row.id())));
+            List<LearnGradeView> grades = childRepository.findGrades(row.id()).stream()
+                    .map(this::withTextbookState)
+                    .toList();
+            children.add(new LearnChildView(row.id(), row.name(), row.createdAt(), grades));
         }
         return children;
+    }
+
+    private LearnGradeView withTextbookState(LearnGradeView grade) {
+        boolean missing = textbookRepository.findIdByKey(
+                grade.subject(), grade.grade(), grade.publisher(), grade.edition()).isEmpty();
+        return new LearnGradeView(grade.id(), grade.grade(), grade.subject(), grade.publisher(),
+                grade.edition(), grade.effective(), missing);
     }
 
     @Transactional
@@ -73,10 +91,19 @@ public class LearnProfileService {
         return new LearnChildView(id, name, now, List.of());
     }
 
+    /**
+     * 删除孩子档案（ADR-0069 #114）：数据库外键级联删除年级、任务、图片记录、标注、总结与阶段汇总；
+     * 同时清理这些任务落盘的图片目录，避免留下前端无法访问的孤儿文件。
+     */
     @Transactional
     public void deleteChild(CurrentActor actor, UUID childId) {
+        requireChild(actor, childId);
+        List<UUID> taskIds = taskRepository.findTaskIdsByChild(childId);
         if (!childRepository.deleteChild(childId, actor.subject())) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+        for (UUID taskId : taskIds) {
+            uploadStore.deleteTask(taskId);
         }
     }
 
@@ -96,8 +123,32 @@ public class LearnProfileService {
         if (effective) {
             childRepository.markEffective(childId, id);
         }
-        return new LearnGradeView(id, grade, subject,
+        LearnGradeView created = new LearnGradeView(id, grade, subject,
                 trimTo(request.publisher(), 64), trimTo(request.edition(), 32), effective);
+        return withTextbookState(created);
+    }
+
+    /** 修改年级/教材绑定（ADR-0069 #48）：教材失效后可重新选择教材。 */
+    @Transactional
+    public LearnGradeView updateGrade(CurrentActor actor, UUID childId, UUID gradeId,
+                                      LearnGradeRequest request) {
+        requireChild(actor, childId);
+        LearnGradeView existing = childRepository.findGrade(childId, gradeId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        String grade = trimTo(request.grade(), 16);
+        String subject = trimTo(request.subject(), 32);
+        if (grade.isEmpty() || subject.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        }
+        try {
+            childRepository.updateGrade(childId, gradeId, grade, subject,
+                    trimTo(request.publisher(), 64), trimTo(request.edition(), 32));
+        } catch (org.springframework.dao.DataIntegrityViolationException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        }
+        LearnGradeView updated = childRepository.findGrade(childId, gradeId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        return withTextbookState(updated);
     }
 
     @Transactional
@@ -106,8 +157,8 @@ public class LearnProfileService {
         LearnGradeView grade = childRepository.findGrade(childId, gradeId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         childRepository.markEffective(childId, gradeId);
-        return new LearnGradeView(grade.id(), grade.grade(), grade.subject(),
-                grade.publisher(), grade.edition(), true);
+        return withTextbookState(new LearnGradeView(grade.id(), grade.grade(), grade.subject(),
+                grade.publisher(), grade.edition(), true));
     }
 
     @Transactional
@@ -122,6 +173,7 @@ public class LearnProfileService {
     public LearnGradeView requireEffectiveGrade(CurrentActor actor, UUID childId) {
         requireChild(actor, childId);
         return childRepository.findEffectiveGrade(childId)
+                .map(this::withTextbookState)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST));
     }
 
@@ -134,15 +186,16 @@ public class LearnProfileService {
     @Transactional(readOnly = true)
     public LearnGradeView requireGrade(CurrentActor actor, UUID gradeId) {
         return childRepository.findGradeForOwner(gradeId, actor.subject())
+                .map(this::withTextbookState)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
     }
 
     public java.util.Optional<LearnGradeView> findGrade(UUID childId, UUID gradeId) {
-        return childRepository.findGrade(childId, gradeId);
+        return childRepository.findGrade(childId, gradeId).map(this::withTextbookState);
     }
 
     public java.util.Optional<LearnGradeView> findEffectiveGrade(UUID childId) {
-        return childRepository.findEffectiveGrade(childId);
+        return childRepository.findEffectiveGrade(childId).map(this::withTextbookState);
     }
 
     private static String parseRole(String role) {

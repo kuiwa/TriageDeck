@@ -18,7 +18,11 @@ import java.util.regex.Pattern;
  */
 final class OcrMarkupParser {
 
-    record Block(String text, double x, double y, double w, double h) {
+    /** 带版面类型（text/title/list/...）的 OCR 文本块；保留 5 参构造兼容旧调用（type=text）。 */
+    record Block(String text, double x, double y, double w, double h, String type) {
+        Block(String text, double x, double y, double w, double h) {
+            this(text, x, y, w, h, "text");
+        }
     }
 
     record Parsed(String plainText, List<Block> blocks, int markerCount, int droppedCount) {
@@ -74,7 +78,7 @@ final class OcrMarkupParser {
             } else {
                 continue;
             }
-            Block block = toBlock(text, marker);
+            Block block = toBlock(text, marker, type);
             if (block.w() <= 0 || block.h() <= 0) {
                 continue;
             }
@@ -113,7 +117,7 @@ final class OcrMarkupParser {
         return count;
     }
 
-    private static Block toBlock(String text, Marker marker) {
+    private static Block toBlock(String text, Marker marker, String type) {
         double x1 = clamp(marker.x1() / SCALE);
         double y1 = clamp(marker.y1() / SCALE);
         double x2 = clamp(marker.x2() / SCALE);
@@ -122,7 +126,7 @@ final class OcrMarkupParser {
         double top = Math.min(y1, y2);
         double right = Math.max(x1, x2);
         double bottom = Math.max(y1, y2);
-        return new Block(text, left, top, Math.max(right - left, 0.0), Math.max(bottom - top, 0.0));
+        return new Block(text, left, top, Math.max(right - left, 0.0), Math.max(bottom - top, 0.0), type);
     }
 
     private static double clamp(double value) {

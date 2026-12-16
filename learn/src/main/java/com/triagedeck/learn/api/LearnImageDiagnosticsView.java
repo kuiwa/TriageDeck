@@ -17,9 +17,7 @@ public record LearnImageDiagnosticsView(
         int droppedCount,
         int ocrGroupCount,
         int candidateCount,
-        int redClusterCount,
         List<DiagnosticsBox> ocrBlocks,
-        List<DiagnosticsBox> redClusters,
         String rawText) {
 
     public record DiagnosticsBox(double x, double y, double w, double h, String text) {

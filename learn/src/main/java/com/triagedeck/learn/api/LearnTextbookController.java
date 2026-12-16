@@ -50,15 +50,22 @@ public class LearnTextbookController {
         this.permissionService = permissionService;
     }
 
-    @GetMapping("/api/learn/textbooks")
+    /** 孩子档案选择年级用的教材基础选项（普通用户可读，不含章节与正文；ADR-0069 #118）。 */
+    @GetMapping("/api/learn/textbook-options")
     @RequirePermission(obj = "learn", act = "read")
+    public List<com.triagedeck.learn.api.LearnTextbookOptionView> options() {
+        return service.options();
+    }
+
+    @GetMapping("/api/learn/textbooks")
+    @RequirePermission(obj = "learn", act = "curate")
     public List<LearnTextbookView> list(@RequestParam(defaultValue = "") String subject,
                                         @RequestParam(defaultValue = "") String grade) {
         return service.list(subject, grade);
     }
 
     @GetMapping("/api/learn/textbooks/{id}")
-    @RequirePermission(obj = "learn", act = "read")
+    @RequirePermission(obj = "learn", act = "curate")
     public LearnTextbookDetailView detail(@PathVariable UUID id) {
         return service.detail(id);
     }
@@ -75,10 +82,19 @@ public class LearnTextbookController {
         return service.importTextbook(actor.subject(), request, TextbookSource.UPLOADED);
     }
 
+    /** 正在使用该教材的孩子档案：删除前提示确认（ADR-0069 #48）。 */
+    @GetMapping("/api/learn/textbooks/{id}/linked-children")
+    @RequirePermission(obj = "learn", act = "curate")
+    public List<LearnLinkedChildView> linkedChildren(@PathVariable UUID id) {
+        return service.linkedChildren(id);
+    }
+
+    /** 删除教材；有孩子档案引用时需 force=true 确认（ADR-0069 #48）。 */
     @DeleteMapping("/api/learn/textbooks/{id}")
     @RequirePermission(obj = "learn", act = "curate")
-    public void delete(@PathVariable UUID id) {
-        service.delete(id);
+    public void delete(@PathVariable UUID id,
+                       @RequestParam(defaultValue = "false") boolean force) {
+        service.delete(id, force);
     }
 
     /**
@@ -94,7 +110,7 @@ public class LearnTextbookController {
 
     /** #53 导出为与导入同构的结构，供管理员修改后回传。 */
     @GetMapping("/api/learn/textbooks/{id}/export")
-    @RequirePermission(obj = "learn", act = "read")
+    @RequirePermission(obj = "learn", act = "curate")
     public LearnTextbookDraft export(@PathVariable UUID id) {
         return service.export(id);
     }

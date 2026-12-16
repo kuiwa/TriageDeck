@@ -565,9 +565,9 @@
 | `ocr_dropped_count` | `int` | 否 | `0` | 各阶段丢弃数（解析未匹配 + 分组非法/截断） |
 | `ocr_group_count` | `int` | 否 | `0` | 分组后的题块数 |
 | `candidate_count` | `int` | 否 | `0` | 该图最终候选标注数 |
-| `red_cluster_count` | `int` | 否 | `0` | 红迹簇数 |
+| `red_cluster_count` | `int` | 否 | `0` | 旧红迹簇数（ADR-0069 红迹兜底已移除，保留列兼容） |
 | `ocr_blocks_json` | `text` | 否 | `[]` | OCR 块坐标 JSON（x/y/w/h/text） |
-| `red_clusters_json` | `text` | 否 | `[]` | 红迹簇坐标 JSON（x/y/w/h） |
+| `red_clusters_json` | `text` | 否 | `[]` | 旧红迹簇坐标 JSON（已不再写入） |
 | `pipeline_note` | `varchar(500)` | 否 | `''` | 管线备注（如 ocr-empty;red-fallback;truncated=N） |
 | `created_at` | `timestamptz` | 否 | `now()` | — |
 
@@ -1016,7 +1016,7 @@ V11 诊断列由识别流程每图必写，仅用于排查 OCR/解析/分组/红
 权限 `learn:read`。返回当前用户档案；未设置时 `configured=false`：
 
 ```json
-{ "displayName": "小明妈妈", "role": "PARENT", "configured": true }
+{ "userId": "uuid", "displayName": "小明妈妈", "role": "PARENT", "configured": true }
 ```
 
 错误：401、403。
@@ -1033,7 +1033,7 @@ V11 诊断列由识别流程每图必写，仅用于排查 OCR/解析/分组/红
 ```json
 [{ "id": "uuid", "name": "小明", "createdAt": "…",
    "grades": [{ "id": "uuid", "grade": "三年级上", "subject": "数学",
-                "publisher": "示例出版社", "edition": "示例版", "effective": true }] }]
+                "publisher": "示例出版社", "edition": "示例版", "effective": true, "textbookMissing": false }] }]
 ```
 
 ### #27 `POST /api/learn/children`
@@ -1043,7 +1043,7 @@ V11 诊断列由识别流程每图必写，仅用于排查 OCR/解析/分组/红
 
 ### #28 `DELETE /api/learn/children/{childId}`
 
-权限 `learn:write`。只能删自己的孩子。级联删除该孩子的年级、任务、标注与总结。错误：401、403、404。
+权限 `learn:write`。只能删自己的孩子。级联删除该孩子的年级、任务、标注与总结，并清理任务落盘图片目录（ADR-0069 #114）；前端删除前二次确认提示不可恢复。错误：401、403、404。
 
 ### #29 `POST /api/learn/children/{childId}/grades`
 
@@ -1066,9 +1066,13 @@ V11 诊断列由识别流程每图必写，仅用于排查 OCR/解析/分组/红
 
 权限 `learn:write`。错误：401、403、404。
 
+### #31b `PUT /api/learn/children/{childId}/grades/{gradeId}`
+
+权限 `learn:write`。请求体同 `#29`，修改年级/教材绑定（教材失效后重新选择，ADR-0069 #48）。返回更新后的 `LearnGradeView`。错误：400、401、403、404。
+
 ### #32 `GET /api/learn/textbooks?subject&grade`
 
-权限 `learn:read`。教材目录（全局共享，不属于某个用户）；`subject`/`grade` 为空表示不过滤：
+权限 `learn:curate`（仅 admin，ADR-0069 #118；非管理员隐藏知识库）。教材目录（全局共享，不属于某个用户）；`subject`/`grade` 为空表示不过滤：
 
 ```json
 [{ "id": "uuid", "subject": "数学", "grade": "三年级", "publisher": "示例出版社",
@@ -1078,7 +1082,7 @@ V11 诊断列由识别流程每图必写，仅用于排查 OCR/解析/分组/红
 
 ### #33 `GET /api/learn/textbooks/{id}`
 
-权限 `learn:read`。返回教材元数据 + 章节树（`chapters` 含 `parentId`、`path`、`pageFrom/pageTo`、`charCount`、`preview` 与 `knowledgePoints`）。错误：404。
+权限 `learn:curate`（仅 admin，ADR-0069 #118）。返回教材元数据 + 章节树（`chapters` 含 `parentId`、`path`、`pageFrom/pageTo`、`charCount`、`preview` 与 `knowledgePoints`）。错误：404。
 
 ### #34 `POST /api/learn/textbooks/import`
 
@@ -1099,7 +1103,16 @@ V11 诊断列由识别流程每图必写，仅用于排查 OCR/解析/分组/红
 
 ### #35 `DELETE /api/learn/textbooks/{id}`
 
-权限 `learn:curate`。内置示例教材不可删除。错误：400（BUILTIN）、401、403、404。
+权限 `learn:curate`。内置示例教材不可删除；有孩子档案引用该教材时需 `?force=true` 确认（ADR-0069 #48），否则 409。删除后这些档案年级的 `textbookMissing=true`。
+错误：400（BUILTIN）、401、403、404、409。
+
+### #35b `GET /api/learn/textbooks/{id}/linked-children`
+
+权限 `learn:curate`。返回正在使用该教材的孩子档案（`childId/childName/gradeId/grade/subject/publisher/edition`），删除前提示确认。错误：401、403、404。
+
+### #35c `GET /api/learn/textbook-options`
+
+权限 `learn:read`。孩子档案选择年级/教材用的教材基础选项（不含章节与正文，`LearnTextbookOptionView`）；普通用户可用，但看不到完整知识库。错误：401、403。
 
 ### #55 `POST /api/learn/textbook-jobs`
 
@@ -1254,14 +1267,15 @@ AI 标注被删除时不物理删除，置 `status=DELETED`（灰色显示、计
 
 权限 `learn:write`。任务回到 `PENDING`。错误：401、403、404。
 
-### #43 `POST /api/learn/tasks/{taskId}/analyze?modelId&useModel&useRedInk`
+### #43 `POST /api/learn/tasks/{taskId}/analyze?modelId&purpose`
 
-权限 `learn:write`。`modelId` 可选；`useModel` 可选，默认 `true`（可传 `false` 关闭大模型，仅 OCR+启发式）；
-`useRedInk` 可选，默认 `true`（传 `false` 关闭红迹兜底，用于只看纯 OCR 输出）。
-`useModel=true` 且无视觉模型返回 400。异步触发识别，立即返回 `status=ANALYZING`；前端轮询 `#38` 的 `progress`。
+权限 `learn:write`。`modelId` 可选；`purpose` 可选 `rich_layout_recognition`（默认）/ `text_recognition`（用于对比，ADR-0069 #123）。
+始终调用已配置视觉模型（未配置时保留纯 OCR 题块，不再有「识别调用大模型」开关；红迹兜底已移除，ADR-0069 #119）。
+异步触发识别，立即返回 `status=ANALYZING`；前端轮询 `#38` 的 `progress`。
 每张图识别后写入 V11 诊断快照并输出 `action=learn_pipeline_counts` 日志；某图无候选时保留旧模型标注，不再整任务清空。
-`analysisCount >= 2`（初始识别 + 最多一次重新识别）返回 409；识别开始时该任务所有图片置 `analyzed_at`。
-流程：OCR 先生成全部题块（默认 CORRECT）→ 逐题块裁剪小图由模型判定是否错题/题型/错因 → 红迹兜底只改判已有题块。
+`analysisCount >= 1` 或已有图片置 `analyzed_at` 时返回 409（识别只能一次，ADR-0069 #122）；
+识别开始时该任务所有图片置 `analyzed_at`。
+流程：OCR 先生成全部题块（默认 CORRECT，保留完整题目含选项）→ 逐题块裁剪小图由模型判定是否错题/题型/错因。
 OCR 默认 `app.learn.ocr.purpose=rich_layout_recognition`（ADR-0055）：返回
 `<｜ref｜>类型<｜/ref｜><｜box｜>[[x1,y1,x2,y2]]<｜/box｜> 正文`，坐标 0–1000 归一化，
 解析时取 `</box>` 后正文、跳过 `image/list/page_number` 空块、过滤零面积与连续重复块；
@@ -1295,7 +1309,7 @@ OCR 默认 `app.learn.ocr.purpose=rich_layout_recognition`（ADR-0055）：返�
 
 ### #47 `POST /api/learn/tasks/{taskId}/summary?modelId`
 
-权限 `learn:write`。`modelId` 可选（非法返回 400）。要求状态为 `ANALYZED` 或 `SUMMARIZED`，否则 400。生成后任务置 `SUMMARIZED`。
+权限 `learn:write`。`modelId` 可选（非法返回 400）。要求状态为 `ANALYZED` 或 `SUMMARIZED`，且所有图片均已识别（`analyzed=true`），否则 400（ADR-0069 #122）。生成后任务置 `SUMMARIZED`。
 「知识点定位」每项格式为 `- 错题 1、2：章节路径 / 知识点（N 处） · 第 X–Y 页`（无页码省略），错题编号对应错题列表序号（ADR-0058 #94）。返回：
 
 ```json
@@ -1353,7 +1367,7 @@ OCR 默认 `app.learn.ocr.purpose=rich_layout_recognition`（ADR-0055）：返�
 权限 `learn:read`。只返回当前任务年级/学科/出版社/版本对应教材的章节（`LearnChapterView` 列表）；
 教材未导入时返回空数组。错误：401、403、404。
 
-### #62 `POST /api/learn/tasks/{taskId}/images/{imageId}/analyze?modelId&useModel&useRedInk`
+### #62 `POST /api/learn/tasks/{taskId}/images/{imageId}/analyze?modelId&purpose`
 
 权限 `learn:write`。只识别指定图片，替换该图的 `source=MODEL` 标注，不影响其他图片与手工标注。
 任务处于 `ANALYZING` 或该图 `analyzed=true`（已识别页不可再次点击）时返回 409；其余参数与 `#43` 一致。
@@ -1362,7 +1376,7 @@ OCR 默认 `app.learn.ocr.purpose=rich_layout_recognition`（ADR-0055）：返�
 ### #63 `GET /api/learn/tasks/{taskId}/images/{imageId}/diagnostics`
 
 权限 `learn:read`。返回 `LearnImageDiagnosticsView`：`markerCount/ocrBlockCount/droppedCount/ocrGroupCount/
-candidateCount/redClusterCount/pipelineNote/ocrBlocks/redClusters/rawText`（原始文本最多 20000 字）。
+candidateCount/pipelineNote/ocrBlocks/rawText`（原始文本最多 20000 字）。
 错误：401、403、404。
 
 ### #60 `GET /api/learn/tasks/units?gradeId=uuid`

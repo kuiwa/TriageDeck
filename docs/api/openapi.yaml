@@ -636,11 +636,27 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /api/learn/textbook-options:
+    get:
+      tags: [learn]
+      operationId: listLearnTextbookOptions
+      summary: 孩子档案可选的教材基础选项（#32b，权限 learn:read；不含章节与正文）
+      responses:
+        '200':
+          description: 教材基础信息列表
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/LearnTextbookOptionView' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
   /api/learn/textbooks:
     get:
       tags: [learn]
       operationId: listLearnTextbooks
-      summary: 教材目录（#32，权限 learn:read）
+      summary: 教材目录（#32，权限 learn:curate；仅 admin）
       parameters:
         - { name: subject, in: query, required: false, schema: { type: string } }
         - { name: grade, in: query, required: false, schema: { type: string } }
@@ -679,7 +695,7 @@ paths:
     get:
       tags: [learn]
       operationId: getLearnTextbook
-      summary: 教材详情与章节树（#33，权限 learn:read）
+      summary: 教材详情与章节树（#33，权限 learn:curate；仅 admin）
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
       responses:
@@ -694,12 +710,33 @@ paths:
     delete:
       tags: [learn]
       operationId: deleteLearnTextbook
-      summary: 删除导入的教材（#35，权限 learn:curate；BUILTIN 不可删）
+      summary: 删除导入的教材（#35，权限 learn:curate；BUILTIN 不可删；有孩子档案引用需 force=true）
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: force, in: query, required: false, schema: { type: boolean, default: false } }
       responses:
         '204': { description: 已删除 }
         '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 仍有孩子档案引用该教材，需确认后 force=true 删除 }
+
+  /api/learn/textbooks/{id}/linked-children:
+    get:
+      tags: [learn]
+      operationId: listLearnTextbookLinkedChildren
+      summary: 正在使用该教材的孩子档案（#35b，权限 learn:curate；删除前提示）
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: 关联的孩子档案列表
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/LearnLinkedChildView' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -708,7 +745,7 @@ paths:
     get:
       tags: [learn]
       operationId: exportLearnTextbook
-      summary: 导出为导入同构的草稿（#53，权限 learn:read）
+      summary: 导出为导入同构的草稿（#53，权限 learn:curate；仅 admin）
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
       responses:
@@ -1079,8 +1116,10 @@ paths:
         - { name: taskId, in: path, required: true, schema: { type: string, format: uuid } }
         - { name: imageId, in: path, required: true, schema: { type: string, format: uuid } }
         - { name: modelId, in: query, required: false, schema: { type: string } }
-        - { name: useModel, in: query, required: false, schema: { type: boolean, default: true } }
-        - { name: useRedInk, in: query, required: false, schema: { type: boolean, default: true } }
+        - name: purpose
+          in: query
+          required: false
+          schema: { type: string, enum: [rich_layout_recognition, text_recognition], default: rich_layout_recognition }
       responses:
         '200':
           description: 已进入 ANALYZING
@@ -1119,8 +1158,10 @@ paths:
       parameters:
         - { name: taskId, in: path, required: true, schema: { type: string, format: uuid } }
         - { name: modelId, in: query, required: false, schema: { type: string } }
-        - { name: useModel, in: query, required: false, schema: { type: boolean, default: true } }
-        - { name: useRedInk, in: query, required: false, schema: { type: boolean, default: true } }
+        - name: purpose
+          in: query
+          required: false
+          schema: { type: string, enum: [rich_layout_recognition, text_recognition], default: rich_layout_recognition }
       responses:
         '200':
           description: 已进入 ANALYZING（或幂等返回当前状态）
@@ -1813,8 +1854,9 @@ components:
 
     LearnProfileView:
       type: object
-      required: [displayName, role, configured]
+      required: [userId, displayName, role, configured]
       properties:
+        userId: { type: string, description: "用户 ID（JWT subject，ADR-0069 #115）" }
         displayName: { type: string }
         role: { type: string, enum: [PARENT, TEACHER, STUDENT, ''] }
         configured: { type: boolean }
@@ -1828,7 +1870,7 @@ components:
 
     LearnGradeView:
       type: object
-      required: [id, grade, subject, publisher, edition, effective]
+      required: [id, grade, subject, publisher, edition, effective, textbookMissing]
       properties:
         id: { type: string, format: uuid }
         grade: { type: string, description: "年级（可带学期，如 七年级上/七年级下；ADR-0067）" }
@@ -1836,6 +1878,7 @@ components:
         publisher: { type: string }
         edition: { type: string }
         effective: { type: boolean, description: "该学科当前生效年级（每个孩子每个学科唯一；ADR-0067）" }
+        textbookMissing: { type: boolean, description: "知识库中已没有对应教材（教材被删除或未导入；ADR-0069 #48）" }
 
     LearnGradeRequest:
       type: object
@@ -1889,6 +1932,29 @@ components:
         knowledgePoints:
           type: array
           items: { $ref: '#/components/schemas/LearnKnowledgePointView' }
+
+    LearnTextbookOptionView:
+      type: object
+      required: [id, subject, grade, publisher, edition, title]
+      properties:
+        id: { type: string, format: uuid }
+        subject: { type: string }
+        grade: { type: string }
+        publisher: { type: string }
+        edition: { type: string }
+        title: { type: string }
+
+    LearnLinkedChildView:
+      type: object
+      required: [childId, childName, gradeId, grade, subject, publisher, edition]
+      properties:
+        childId: { type: string, format: uuid }
+        childName: { type: string }
+        gradeId: { type: string, format: uuid }
+        grade: { type: string }
+        subject: { type: string }
+        publisher: { type: string }
+        edition: { type: string }
 
     LearnTextbookView:
       type: object
@@ -2166,7 +2232,7 @@ components:
 
     LearnImageDiagnosticsView:
       type: object
-      required: [imageId, ordinal, fileName, pipelineNote, markerCount, ocrBlockCount, droppedCount, ocrGroupCount, candidateCount, redClusterCount, ocrBlocks, redClusters, rawText]
+      required: [imageId, ordinal, fileName, pipelineNote, markerCount, ocrBlockCount, droppedCount, ocrGroupCount, candidateCount, ocrBlocks, rawText]
       properties:
         imageId: { type: string, format: uuid }
         ordinal: { type: integer }
@@ -2177,11 +2243,7 @@ components:
         droppedCount: { type: integer }
         ocrGroupCount: { type: integer }
         candidateCount: { type: integer }
-        redClusterCount: { type: integer }
         ocrBlocks:
-          type: array
-          items: { $ref: '#/components/schemas/LearnDiagnosticsBox' }
-        redClusters:
           type: array
           items: { $ref: '#/components/schemas/LearnDiagnosticsBox' }
         rawText: { type: string }

@@ -78,6 +78,7 @@ function jsonInit(method: string, body: unknown): RequestInit {
 }
 
 export interface Profile {
+  userId: string;
   displayName: string;
   role: string;
   configured: boolean;
@@ -90,6 +91,17 @@ export interface Grade {
   publisher: string;
   edition: string;
   effective: boolean;
+  textbookMissing?: boolean;
+}
+
+export interface LinkedChild {
+  childId: string;
+  childName: string;
+  gradeId: string;
+  grade: string;
+  subject: string;
+  publisher: string;
+  edition: string;
 }
 
 export interface Child {
@@ -132,6 +144,15 @@ export interface Textbook {
   chapterCount: number;
   knowledgePointCount: number;
   chunkCount: number;
+}
+
+export interface TextbookOption {
+  id: string;
+  subject: string;
+  grade: string;
+  publisher: string;
+  edition: string;
+  title: string;
 }
 
 export interface TextbookDetail {
@@ -295,9 +316,7 @@ export interface ImageDiagnostics {
   droppedCount: number;
   ocrGroupCount: number;
   candidateCount: number;
-  redClusterCount: number;
   ocrBlocks: DiagnosticsBox[];
-  redClusters: DiagnosticsBox[];
   rawText: string;
 }
 
@@ -381,6 +400,14 @@ export const learnApi = {
     learnFetch(`/api/learn/children/${childId}/grades`, jsonInit("POST", body)).then(r =>
       json<Grade>(r, "GRADE_FAILED"),
     ),
+  updateGrade: (
+    childId: string,
+    gradeId: string,
+    body: Omit<Grade, "id" | "effective" | "textbookMissing"> & { effective?: boolean },
+  ) =>
+    learnFetch(`/api/learn/children/${childId}/grades/${gradeId}`, jsonInit("PUT", body)).then(r =>
+      json<Grade>(r, "GRADE_FAILED"),
+    ),
   markEffective: (childId: string, gradeId: string) =>
     learnFetch(`/api/learn/children/${childId}/grades/${gradeId}/effective`, { method: "POST" }).then(r =>
       json<Grade>(r, "GRADE_FAILED"),
@@ -393,6 +420,9 @@ export const learnApi = {
   textbooks: (subject = "", grade = "") =>
     learnFetch(`/api/learn/textbooks?subject=${encodeURIComponent(subject)}&grade=${encodeURIComponent(grade)}`)
       .then(r => json<Textbook[]>(r, "TEXTBOOK_FAILED")),
+  /** 孩子档案选年级用的教材基础选项（普通用户可读；完整知识库仅 admin）。 */
+  textbookOptions: () =>
+    learnFetch("/api/learn/textbook-options").then(r => json<TextbookOption[]>(r, "TEXTBOOK_FAILED")),
   textbook: (id: string) =>
     learnFetch(`/api/learn/textbooks/${id}`).then(r => json<TextbookDetail>(r, "TEXTBOOK_FAILED")),
 
@@ -436,8 +466,13 @@ export const learnApi = {
       json<TextbookDetail>(r, "IMPORT_FAILED"),
     ),
 
-  deleteTextbook: (id: string) =>
-    learnFetch(`/api/learn/textbooks/${id}`, { method: "DELETE" }).then(r =>
+  textbookLinkedChildren: (id: string) =>
+    learnFetch(`/api/learn/textbooks/${id}/linked-children`).then(r =>
+      json<LinkedChild[]>(r, "TEXTBOOK_FAILED"),
+    ),
+
+  deleteTextbook: (id: string, force = false) =>
+    learnFetch(`/api/learn/textbooks/${id}?force=${force}`, { method: "DELETE" }).then(r =>
       r.ok ? undefined : json<never>(r, "TEXTBOOK_FAILED"),
     ),
 
@@ -503,27 +538,24 @@ export const learnApi = {
     learnFetch(`/api/learn/tasks/${taskId}`, { method: "DELETE" }).then(r =>
       r.ok ? undefined : json<never>(r, "TASK_FAILED"),
     ),
-  analyze: (taskId: string, modelId?: string, useModel = false, useRedInk = true) => {
+  analyze: (taskId: string, modelId?: string, purpose?: string) => {
     const params = new URLSearchParams();
     if (modelId) params.set("modelId", modelId);
-    params.set("useModel", String(useModel));
-    params.set("useRedInk", String(useRedInk));
+    if (purpose) params.set("purpose", purpose);
     return learnFetch(`/api/learn/tasks/${taskId}/analyze?${params.toString()}`, { method: "POST" }).then(r =>
       json<Task>(r, "TASK_FAILED"),
     );
   },
-  /** 单张图片重新识别（ADR-0054 #76）。 */
+  /** 单张图片识别（每页只能识别一次，ADR-0069 #122）。 */
   analyzeImage: (
     taskId: string,
     imageId: string,
     modelId?: string,
-    useModel = false,
-    useRedInk = true,
+    purpose?: string,
   ) => {
     const params = new URLSearchParams();
     if (modelId) params.set("modelId", modelId);
-    params.set("useModel", String(useModel));
-    params.set("useRedInk", String(useRedInk));
+    if (purpose) params.set("purpose", purpose);
     return learnFetch(
       `/api/learn/tasks/${taskId}/images/${imageId}/analyze?${params.toString()}`,
       { method: "POST" },
