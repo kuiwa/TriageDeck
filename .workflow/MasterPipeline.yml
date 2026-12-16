@@ -53,7 +53,7 @@ stages:
         # 账号密码模式里的 ${TCR_USERNAME} / ${TCR_PASSWORD} 不会被插件替换，导致推送时匿名认证。
         type: cert
         certificate: af9b41b0-db90-013f-ccdb-0e27ce6e8f0b
-    tag: michael_wang_space/triagedeck:${GITEE_COMMIT}
+        tag: michael_wang_space/triagedeck:${GITEE_COMMIT}
         dockerfile: ./Dockerfile
         isCache: true
         # Gitee Go 构建节点访问 docker.io 超时；基础镜像已镜像到 TCR，通过 build arg 指定来源。
