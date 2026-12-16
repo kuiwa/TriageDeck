@@ -49,10 +49,12 @@ stages:
       - step: build@docker
         name: build_docker
         displayName: 构建并推送镜像
-        repository: ${TCR_REGISTRY}
+        # 使用账号密码模式（默认 cert 模式要求 Gitee Go 凭据管理中的 Docker 凭据）。
+        type: account
+        repository: ccr.ccs.tencentyun.com
         username: ${TCR_USERNAME}
         password: ${TCR_PASSWORD}
-        tag: ${TCR_NAMESPACE}/triagedeck:${GITEE_COMMIT}
+        tag: michael_wang_space/triagedeck:${GITEE_COMMIT}
         dockerfile: ./Dockerfile
         isCache: true
 
