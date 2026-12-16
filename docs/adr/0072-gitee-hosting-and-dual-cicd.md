@@ -115,5 +115,5 @@
 
 ## 提交记录
 
-- 仓库侧改动：见本提交 `T35(gitee): ...`。
-- 云端配置与线上验证结果待补充。
+- 仓库侧改动：`d0d5a3a0eabc516a9bc28cbda392237f7ebc2cbc` — `T35(gitee): 国内托管与双 CI/CD 备用链路`。
+- 云端配置与线上验证结果待补充（Gitee Go/TCR/GitHub Secrets/服务器 `.env` 按 `docs/ops/git-hosting-failover.md` 完成后回填）。
