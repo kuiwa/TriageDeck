@@ -147,5 +147,6 @@ jobs:
             keycloak/triagedeck-spa-client.patch.json \
             keycloak/triagedeck-guest-client.patch.json \
             "$DEPLOY_USER@$DEPLOY_HOST:$remote_dir/keycloak/"
+          # 共享脚本 deploy-server.sh 保持 Gitee/TCR 默认；GitHub CD 通过环境变量指定 GHCR 可信源做 digest 校验与回退
           ssh -p "$port" "${ssh_options[@]}" "$DEPLOY_USER@$DEPLOY_HOST" \
-            "bash '$remote_dir/deploy-server.sh' '$IMAGE_TAG' '$remote_dir'"
+            "TRIAGEDECK_CANONICAL_REGISTRY=ghcr.io bash '$remote_dir/deploy-server.sh' '$IMAGE_TAG' '$remote_dir'"

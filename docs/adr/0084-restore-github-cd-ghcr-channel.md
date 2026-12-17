@@ -15,11 +15,11 @@ ADR-0072 将 GitHub 备用 CD 也改为推送腾讯云 TCR。实际运行中 Git
    - 登录 `ghcr.io`，推送 `ghcr.io/<owner>/triagedeck:<sha>` 与 `:latest`，恢复 `scripts/cleanup-ghcr-images.sh` 清理旧版本；
    - 部署阶段照旧下发 `docker-compose.yml`、`compose.server.yml`、`scripts/deploy-server.sh` 并直接调用 `deploy-server.sh`（不经过会校验 Gitee 权威 SHA 的 `triagedeck-deploy`，避免 GitHub squash 提交被判定为旧提交）；
    - `publish`/`deploy` 增加 `timeout-minutes: 30`，避免异常挂起。
-2. **镜像拉取配置恢复**：
-   - `compose.server.yml` 的 `TRIAGEDECK_IMAGE_REPOSITORY` 默认值恢复为 `ghcr.dockerproxy.net/kuiwa/triagedeck`（仍可被 `.env` 覆盖）；
-   - `scripts/deploy-server.sh` 的 `canonical_registry` 默认恢复为 `ghcr.io`（可用 `TRIAGEDECK_CANONICAL_REGISTRY` 覆盖）；代理拉取后仍用 `ghcr.io` manifest digest 校验并支持回退直连。
-3. **CI 配置**：`ci.yml` 移除 TCR 占位 `TRIAGEDECK_IMAGE_REPOSITORY`（恢复默认镜像仓库即可通过 Compose 校验）。
-4. **服务器 `/opt/triagedeck/.env`**：
+2. **共享文件保持 Gitee 兼容，不直接覆盖**（`compose.server.yml`、`scripts/deploy-server.sh`、`.github/workflows/ci.yml` 维持 ba1516e 的 TCR 版本，Gitee Go 主链路继续可用）：
+   - GitHub CD 在 `cd.yml` 部署命令中通过环境变量 `TRIAGEDECK_CANONICAL_REGISTRY=ghcr.io` 传给共享的 `deploy-server.sh`，从而对 `ghcr.dockerproxy.net` 代理做 `ghcr.io` manifest digest 校验并支持回退直连；
+   - `compose.server.yml` 通过服务器 `.env` 的 `TRIAGEDECK_IMAGE_REPOSITORY` 指定镜像仓库，不需要改共享默认值。
+3. **CI 配置**：`ci.yml` 不改，保留 `TRIAGEDECK_IMAGE_REPOSITORY` 占位变量供 Gitee/TCR 校验。
+4. **服务器 `/opt/triagedeck/.env`（已直接修改并备份 `.env.bak-20261217-ghcr`）**：
    - 备份为 `.env.bak-20261217-ghcr`；
    - `TRIAGEDECK_IMAGE_REPOSITORY=ghcr.dockerproxy.net/kuiwa/triagedeck`；
    - 显式设置 `TRIAGEDECK_CANONICAL_REGISTRY=ghcr.io`；
@@ -28,10 +28,8 @@ ADR-0072 将 GitHub 备用 CD 也改为推送腾讯云 TCR。实际运行中 Git
 ## 契约/代码改动清单
 
 - `.github/workflows/cd.yml`：恢复 GHCR 推送、`workflow_run` 触发与 `deploy-server.sh` 部署；保留 `workflow_dispatch` 与超时。
-- `.github/workflows/ci.yml`：移除 TCR 占位变量。
-- `compose.server.yml`：默认镜像仓库改回 GHCR 代理。
-- `scripts/deploy-server.sh`：`canonical_registry` 默认 `ghcr.io`。
-- 服务器 `/opt/triagedeck/.env`：镜像仓库改为 GHCR 代理并加 canonical registry。
+- 共享文件 `compose.server.yml`、`scripts/deploy-server.sh`、`.github/workflows/ci.yml` **未修改**（保持 Gitee/TCR 版本，避免影响 Gitee Go 主链路）。
+- 服务器 `/opt/triagedeck/.env`：镜像仓库改为 `ghcr.dockerproxy.net/kuiwa/triagedeck` 并加 `TRIAGEDECK_CANONICAL_REGISTRY=ghcr.io`；同步从 Gitee 推 GitHub 后由 GitHub CI 自动触发 CD。
 - 文档同步：`docs/ops/cd-deployment.md`、`docs/ops/git-hosting-failover.md`。
 
 ## 测试计划
@@ -48,9 +46,9 @@ ADR-0072 将 GitHub 备用 CD 也改为推送腾讯云 TCR。实际运行中 Git
 ## 后果
 
 - 正面：GitHub 备用 CD 恢复为原先 1~2 分钟级快速通道；Gitee Go 主链路保持 TCR 不受影响；代理仍做 digest 校验，安全性与旧版一致。
-- 负面：仓库同时保留两套镜像仓库配置（Gitee Go→TCR，GitHub CD→GHCR），文档需明确区分。
+- 负面：服务器 `.env` 当前指向 GHCR 代理；若恢复 Gitee Go 主链路部署，需要把 `TRIAGEDECK_IMAGE_REPOSITORY` 改回 TCR 仓库（`ccr.ccs.tencentyun.com/michael_wang_space/triagedeck`）。
 
 ## 提交记录
 
-- commit-id：`29258c7`（Gitee）；GitHub 合入记录见 PR
+- commit-id：`29258c7`、`a1318f3`（Gitee）；GitHub 合入记录见 PR
 - 提交信息：`fix(cd): GitHub 备用 CD 恢复 GHCR 镜像通道与快速部署`

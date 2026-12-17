@@ -79,6 +79,7 @@ jobs:
           KC_DEMO_VIEWER_PASSWORD: ci
           KC_COLLECTOR_SECRET: ci
           KEYCLOAK_PUBLIC_URL: http://1.15.146.245:8081
+          TRIAGEDECK_IMAGE_REPOSITORY: ccr.ccs.tencentyun.com/ci/triagedeck
           TRIAGEDECK_IMAGE_TAG: "0123456789abcdef0123456789abcdef01234567"
         run: |
           set -euo pipefail

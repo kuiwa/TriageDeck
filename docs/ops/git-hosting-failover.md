@@ -8,7 +8,7 @@
 
 - **主链路**：本地只推 Gitee `main` → Gitee Go 测试 / 构建镜像 / 推腾讯云 TCR / 服务器部署。
 - **备用链路**：GitHub 保留代码备份与备用 CI/CD；GitHub Actions 定时从 Gitee 同步 `main`（`GITHUB_TOKEN`，不触发其他 workflow）；Gitee Go 免费额度耗尽时手动触发 GitHub `cd.yml`。
-- **镜像仓库**：Gitee Go 推腾讯云 TCR；GitHub 备用 CD 推 GHCR，服务器默认经 `ghcr.dockerproxy.net` 拉取并用 `ghcr.io` 校验 digest（ADR-0084）。服务器 `.env` 的 `TRIAGEDECK_IMAGE_REPOSITORY` 决定当前从哪个仓库拉取。
+- **镜像仓库**：Gitee Go 推腾讯云 TCR；GitHub CD 推 GHCR，服务器 `.env` 当前指向 `ghcr.dockerproxy.net/kuiwa/triagedeck`，由 GitHub CD 传入 `TRIAGEDECK_CANONICAL_REGISTRY=ghcr.io` 校验 digest（ADR-0084，共享脚本未改）。
 - **防重复部署**：Gitee Go 自动触发；GitHub `cd.yml` 仅 `workflow_dispatch` 手动触发；服务器侧 `triagedeck-deploy` 用 `flock` + Gitee 权威 `main` SHA + `.env` 当前 tag 仲裁兜底。
 
 ```
