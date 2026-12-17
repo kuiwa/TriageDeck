@@ -179,6 +179,20 @@ set -a; source .env; set +a         # 本地 bootRun 读 DB_PASSWORD 等变量�
 - 前端默认 Keycloak 地址 `http://localhost:8081`，可用 `VITE_KEYCLOAK_URL` 覆盖。
 - 后端跑宿主机时 `KC_ADMIN_BASE_URL` 保持默认 `http://localhost:8081` 即可。
 
+#### 本地前端连接服务器后端调试
+
+```bash
+cd frontend
+npm run dev:server                  # 控制台：http://localhost:5173（对应 app.kevivian.com）
+npm run dev:learn                   # 学习中心：http://localhost:5174（对应 learn.kevivian.com）
+```
+
+- 设置 `VITE_DEV_BACKEND` 后，Vite 把 `/api` 与 `/runtime-config.js` 代理到服务器，OIDC 地址使用服务器下发值。
+- 控制台入口 `localhost:5173` 对应 `app.kevivian.com`，登录跳转服务器 Keycloak 后回到 `http://localhost:5173/callback`。
+- 学习中心入口 `localhost:5174` 根路径对应 `learn.kevivian.com`，登录回到 `http://localhost:5174/callback`；两个端口可同时运行。
+- 本地端口需为 `5173` 或 `5174`（服务器 `triagedeck-spa` 客户端只放行这两个端口的 `/callback`）。
+- 注意：写操作会真实写入线上数据；游客账号仅只读，调试写功能需用真实账号登录。不设置 `VITE_DEV_BACKEND` 时仍连接本机 `localhost:8080`。
+
 #### Codespaces / 远程容器访问
 
 前后端在 Codespace 里、浏览器在本机时，有三个东西必须同时成立，否则会出现「页面不停刷新 + Keycloak 请求失败」：
@@ -231,6 +245,8 @@ VITE_MOCK_MODE=true npm run build   # 产物 frontend/dist，可部署到任意�
 | `AI_MODEL` | `gpt-4o-mini` | 模型名 |
 | `APP_AI_MOCK` | `false` | 置 `true` 走规则/模板，不调用外部 LLM |
 | `VITE_KEYCLOAK_URL` | `http://localhost:8081` | 前端 OIDC authority |
+| `VITE_DEV_BACKEND` | 未设置 | 设置后本地 Vite 代理 `/api` 与 `/runtime-config.js` 到该后端（如 `https://app.kevivian.com`） |
+| `VITE_DEV_LEARN_ROOT` | 未设置 | `true` 时本地 Vite 根路径服务学习中心（`dev:learn`，端口 5174） |
 | `VITE_MOCK_MODE` | 未设置 | `true` 启用静态演示模式 |
 
 > 未配置 `AI_BASE_URL` / `AI_API_KEY` 时，AI 查询与简报自动回退到关键词规则，不会报错。

@@ -35,11 +35,9 @@ final class OcrMarkupParser {
     private static final Pattern MARKER = Pattern.compile(
             "<\\|ref\\|>(.*?)<\\|/ref\\|>\\s*<\\|box\\|>\\s*\\[\\[?\\s*(-?\\d+)\\s*,\\s*(-?\\d+)\\s*,\\s*(-?\\d+)\\s*,\\s*(-?\\d+)\\s*\\]\\]?\\s*<\\|/box\\|>",
             Pattern.DOTALL);
-    // list 块可能承载选项（A. B. C. D.），有正文时保留；空块仍会在下方跳过（ADR-0062）
-    private static final Set<String> SKIP_TYPES = Set.of("image", "page_number");
     private static final Set<String> KNOWN_TYPES = Set.of(
-            "text", "title", "list", "table", "image", "header", "footer", "page_number",
-            "aside_text", "caption", "equation", "footnote", "reference");
+            "text", "title", "list", "table", "image", "image_caption", "header", "footer",
+            "page_number", "aside_text", "caption", "equation", "footnote", "reference");
     private static final double SCALE = 1000.0;
 
     private OcrMarkupParser() {
@@ -65,9 +63,6 @@ final class OcrMarkupParser {
             Marker marker = markers.get(i);
             int nextStart = i + 1 < markers.size() ? markers.get(i + 1).start() : normalized.length();
             String type = marker.ref().toLowerCase(Locale.ROOT);
-            if (SKIP_TYPES.contains(type)) {
-                continue;
-            }
             String after = normalized.substring(marker.end(), nextStart).strip();
             String text;
             if (!after.isEmpty()) {
@@ -75,6 +70,9 @@ final class OcrMarkupParser {
             } else if (!marker.ref().isEmpty() && !KNOWN_TYPES.contains(type)) {
                 // 旧格式：正文写在 ref 内而非 box 后
                 text = marker.ref();
+            } else if (!type.isEmpty()) {
+                // ADR-0082 / 任务 159：image/page_number/list 等空正文块也保留，不能丢
+                text = "";
             } else {
                 continue;
             }
@@ -88,7 +86,9 @@ final class OcrMarkupParser {
                 continue;
             }
             lastKey = key;
-            plain.append(text).append('\n');
+            if (!text.isEmpty()) {
+                plain.append(text).append('\n');
+            }
             blocks.add(block);
         }
         int droppedCount = Math.max(0, markerCount - blocks.size());

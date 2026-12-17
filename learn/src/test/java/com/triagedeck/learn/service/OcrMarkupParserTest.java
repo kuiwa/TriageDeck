@@ -59,7 +59,7 @@ class OcrMarkupParserTest {
     }
 
     @Test
-    void should_parse_rich_layout_with_text_after_box_and_skip_layout_types() {
+    void should_parse_rich_layout_and_retain_all_layout_types() {
         String raw = "<｜ref｜>title<｜/ref｜><｜box｜>[[171,176,327,197]]<｜/box｜> 第一部分 题册\n"
                 + "<｜ref｜>text<｜/ref｜><｜box｜>[[171,273,451,293]]<｜/box｜> 1. 下列加点字注音有误的一项是 ( )\n"
                 + "<｜ref｜>list<｜/ref｜><｜box｜>[[194,298,567,395]]<｜/box｜>\n"
@@ -69,12 +69,32 @@ class OcrMarkupParserTest {
         OcrMarkupParser.Parsed parsed = OcrMarkupParser.parse(raw);
 
         assertThat(parsed.markerCount()).isEqualTo(5);
-        assertThat(parsed.blocks()).hasSize(3);
+        assertThat(parsed.blocks()).hasSize(5);
         assertThat(parsed.blocks().get(0).text()).isEqualTo("第一部分 题册");
+        assertThat(parsed.blocks().get(0).type()).isEqualTo("title");
         assertThat(parsed.blocks().get(1).text()).isEqualTo("1. 下列加点字注音有误的一项是 ( )");
         assertThat(parsed.blocks().get(1).x()).isEqualTo(0.171);
-        assertThat(parsed.blocks().get(2).text()).isEqualTo("A. 着落 (zhuó)");
-        assertThat(parsed.droppedCount()).isEqualTo(2);
+        assertThat(parsed.blocks().get(2).type()).isEqualTo("list");
+        assertThat(parsed.blocks().get(2).text()).isEmpty();
+        assertThat(parsed.blocks().get(3).text()).isEqualTo("A. 着落 (zhuó)");
+        assertThat(parsed.blocks().get(4).type()).isEqualTo("page_number");
+        assertThat(parsed.blocks().get(4).text()).isEqualTo("3");
+        assertThat(parsed.droppedCount()).isZero();
+    }
+
+    @Test
+    void should_retain_empty_image_and_unknown_image_caption_blocks() {
+        String raw = "<｜ref｜>image<｜/ref｜><｜box｜>[[48,355,998,424]]<｜/box｜>\n"
+                + "<｜ref｜>image_caption<｜/ref｜><｜box｜>[[727,113,858,126]]<｜/box｜> 听力音频";
+
+        OcrMarkupParser.Parsed parsed = OcrMarkupParser.parse(raw);
+
+        assertThat(parsed.blocks()).hasSize(2);
+        assertThat(parsed.blocks().get(0).type()).isEqualTo("image");
+        assertThat(parsed.blocks().get(0).text()).isEmpty();
+        assertThat(parsed.blocks().get(1).type()).isEqualTo("image_caption");
+        assertThat(parsed.blocks().get(1).text()).isEqualTo("听力音频");
+        assertThat(parsed.plainText()).contains("听力音频");
     }
 
     @Test

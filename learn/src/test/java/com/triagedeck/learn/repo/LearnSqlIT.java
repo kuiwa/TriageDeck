@@ -157,6 +157,67 @@ class LearnSqlIT {
     }
 
     @Test
+    void should_store_question_versions_merge_and_sort_order() {
+        UUID taskId = UUID.randomUUID();
+        UUID imageId = UUID.randomUUID();
+        UUID first = UUID.randomUUID();
+        UUID second = UUID.randomUUID();
+        String owner = "subject-question-versions";
+        taskRepository.insertTask(taskId, owner, childA, null, null, "", LocalDate.now(), "题目版本", Instant.now());
+        taskRepository.insertImage(imageId, taskId, 1, "v.jpg", "image/jpeg", 100, "versions/v.jpg", Instant.now());
+        Instant now = Instant.now();
+        taskRepository.insertAnnotation(first, taskId, imageId, 0.1, 0.1, 0.2, 0.2,
+                "题目A", "计算错误", "选择", "WRONG", "1. 原始题A", "1. 原始题A",
+                null, null, 0.8, "MODEL", "WRONG", now);
+        taskRepository.insertAnnotation(second, taskId, imageId, 0.1, 0.4, 0.2, 0.2,
+                "题目B", "计算错误", "选择", "WRONG", "2. 原始题B", "2. 原始题B",
+                null, null, 0.8, "MODEL", "WRONG", now);
+
+        assertThat(taskRepository.updateAnnotationQuestion(taskId, first, "1. 修改题A", "EDITED", now)).isTrue();
+        assertThat(taskRepository.markAnnotationCorrect(taskId, second, now)).isTrue();
+        assertThat(taskRepository.markAnnotationsMerged(taskId, List.of(second), first, now)).isEqualTo(1);
+        assertThat(taskRepository.updateAnnotationOrder(taskId, List.of(second, first), now)).isEqualTo(2);
+
+        LearnAnnotationView edited = taskRepository.findAnnotations(taskId).stream()
+                .filter(item -> item.id().equals(first)).findFirst().orElseThrow();
+        LearnAnnotationView merged = taskRepository.findAnnotations(taskId).stream()
+                .filter(item -> item.id().equals(second)).findFirst().orElseThrow();
+        assertThat(edited.questionText()).isEqualTo("1. 原始题A");
+        assertThat(edited.editedQuestionText()).isEqualTo("1. 修改题A");
+        assertThat(edited.activeVersion()).isEqualTo("EDITED");
+        assertThat(edited.sortOrder()).isEqualTo(2);
+        assertThat(merged.status()).isEqualTo("CORRECT");
+        assertThat(merged.mergedInto()).isEqualTo(first);
+        assertThat(merged.sortOrder()).isEqualTo(1);
+    }
+
+    @Test
+    void should_mark_box_edited_then_clear_after_ocr_recognized_text() {
+        UUID taskId = UUID.randomUUID();
+        UUID imageId = UUID.randomUUID();
+        UUID annotationId = UUID.randomUUID();
+        String owner = "subject-box-edited";
+        taskRepository.insertTask(taskId, owner, childA, null, null, "", LocalDate.now(), "改框", Instant.now());
+        taskRepository.insertImage(imageId, taskId, 1, "box.jpg", "image/jpeg", 100, "box/box.jpg", Instant.now());
+        Instant now = Instant.now();
+        taskRepository.insertAnnotation(annotationId, taskId, imageId, 0.1, 0.1, 0.2, 0.2,
+                "题目", "计算错误", "选择", "WRONG", "1. 题干", "1. 原始题干",
+                null, null, 0.8, "MODEL", "WRONG", now);
+
+        assertThat(taskRepository.findAnnotations(taskId).get(0).boxEdited()).isFalse();
+        assertThat(taskRepository.updateAnnotation(taskId, annotationId, 0.1, 0.1, 0.15, 0.2,
+                "题目", "计算错误", "选择", "WRONG", "1. 题干", null, null, now)).isTrue();
+        assertThat(taskRepository.findAnnotations(taskId).get(0).boxEdited()).isTrue();
+
+        assertThat(taskRepository.updateAnnotationRecognizedText(taskId, annotationId, "1. 新题干", now)).isTrue();
+        LearnAnnotationView recognized = taskRepository.findAnnotations(taskId).get(0);
+        assertThat(recognized.editedQuestionText()).isEqualTo("1. 新题干");
+        assertThat(recognized.activeVersion()).isEqualTo("EDITED");
+        assertThat(recognized.boxEdited()).isFalse();
+        assertThat(recognized.questionText()).isEqualTo("1. 原始题干");
+    }
+
+    @Test
     void should_save_and_read_image_diagnostics() {
         UUID taskId = UUID.randomUUID();
         UUID imageId = UUID.randomUUID();
@@ -346,6 +407,34 @@ class LearnSqlIT {
 
         assertThat(textbookRepository.findIdByKey("数学", "七年级上", "测试社", "v1")).contains(textbookId);
         assertThat(textbookRepository.findIdByKey("数学", "七年级下", "测试社", "v1")).contains(textbookId);
+    }
+
+
+    @Test
+    void should_store_exam_document_and_assets_and_cascade_on_delete() {
+        LearnExamRepository examRepository = new LearnExamRepository(jdbc);
+        UUID taskId = UUID.randomUUID();
+        UUID imageId = UUID.randomUUID();
+        Instant now = Instant.now();
+        taskRepository.insertTask(taskId, "subject-exam", childA, null, null, "", LocalDate.now(), "试卷文档", now);
+        taskRepository.insertImage(imageId, taskId, 1, "page.jpg", "image/jpeg", 100,
+                taskId + "/1.jpg", now);
+
+        UUID assetId = UUID.randomUUID();
+        examRepository.insertAsset(assetId, taskId, imageId, taskId + "/assets/a.jpg",
+                0.1, 0.2, 0.3, 0.1, "听力音频", now);
+        examRepository.saveDocument(taskId, imageId, "{\"version\":1,\"pages\":[]}", now);
+        examRepository.saveDocument(taskId, imageId, "{\"version\":1,\"pages\":[{\"ordinal\":1}]}", now);
+
+        assertThat(examRepository.findDocument(taskId, imageId).orElseThrow().documentJson())
+                .contains("\"ordinal\":1");
+        assertThat(examRepository.findAsset(taskId, assetId)).isPresent();
+        assertThat(examRepository.findAssetsByImage(taskId, imageId)).hasSize(1);
+
+        jdbc.update("delete from learn_upload_task where id = :id",
+                new MapSqlParameterSource("id", taskId));
+        assertThat(examRepository.findDocument(taskId, imageId)).isEmpty();
+        assertThat(examRepository.findAsset(taskId, assetId)).isEmpty();
     }
 
     private static UUID insertChild(NamedParameterJdbcTemplate jdbc, String name) {

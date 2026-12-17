@@ -12,26 +12,42 @@ interface GuestDevConfig {
  * dev server 里模拟后端下发的 /runtime-config.js。
  * 生产由 app 的 RuntimeConfigController 提供同一路径，前端因此不需要构建期注入端口。
  */
-function runtimeConfigPlugin(keycloakUrl: string, guest: GuestDevConfig | null): Plugin {
+function runtimeConfigPlugin(
+  keycloakUrl: string,
+  guest: GuestDevConfig | null,
+  serveRuntimeConfig: boolean,
+  learnRoot: boolean
+): Plugin {
   const config: Record<string, unknown> = { keycloakUrl };
   if (guest) config.guest = guest;
   const body = `window.__TD_CONFIG__ = ${JSON.stringify(config)};\n`;
   return {
     name: "triagedeck-runtime-config",
     configureServer(server) {
-      server.middlewares.use("/runtime-config.js", (_req, res) => {
-        res.setHeader("Content-Type", "application/javascript;charset=UTF-8");
-        res.setHeader("Cache-Control", "no-store");
-        res.end(body);
-      });
+      // 连接服务器后端时由 Vite proxy 原样转发服务器的 /runtime-config.js，
+      // 保证 OIDC authority 与服务端 issuer 一致。
+      if (serveRuntimeConfig) {
+        server.middlewares.use("/runtime-config.js", (_req, res) => {
+          res.setHeader("Content-Type", "application/javascript;charset=UTF-8");
+          res.setHeader("Cache-Control", "no-store");
+          res.end(body);
+        });
+      }
       // 学习中心的 OIDC 回调路径在 dev 下没有对应静态文件（生产由后端 forward 到
       // learn/index.html），这里直接改写请求，避免落到控制台 SPA 或 404。
       // 不依赖 @types/node：url 用一个最小结构断言取/写，避免引入 node 类型。
       server.middlewares.use((req, _res, next) => {
         const mutable = req as unknown as { url?: string };
         // tsconfig.node.json 的 lib 目标较低，这里用 indexOf 而不是 startsWith
-        if (mutable.url !== undefined && mutable.url.indexOf("/learn/callback") === 0) {
-          mutable.url = "/learn/index.html";
+        if (mutable.url !== undefined) {
+          const queryIndex = mutable.url.indexOf("?");
+          const path = queryIndex < 0 ? mutable.url : mutable.url.slice(0, queryIndex);
+          const query = queryIndex < 0 ? "" : mutable.url.slice(queryIndex);
+          // learnRoot：5174 根路径模拟 learn.kevivian.com，回调用 /callback
+          // （Keycloak 仅放行 localhost:5174/callback，不放行 /learn/callback）。
+          if (path.indexOf("/learn/callback") === 0 || (learnRoot && (path === "/" || path === "/callback"))) {
+            mutable.url = "/learn/index.html" + query;
+          }
         }
         next();
       });
@@ -42,6 +58,8 @@ function runtimeConfigPlugin(keycloakUrl: string, guest: GuestDevConfig | null):
 export default defineConfig(({ mode }) => {
   // 不依赖 @types/node：loadEnv 的 envDir 用相对路径即可（相对 vite.config.ts 所在目录）
   const env = loadEnv(mode, ".", "");
+  const remoteBackend = (env.VITE_DEV_BACKEND || "").trim().replace(/\/+$/, "");
+  const learnRoot = env.VITE_DEV_LEARN_ROOT === "true";
   const keycloakUrl = env.VITE_KEYCLOAK_URL || "http://localhost:8081";
   // dev 下也模拟游客入口：账号与密码跟 docker-compose 的 KC_DEMO_GUEST_PASSWORD 对齐。
   // 置 VITE_GUEST_ENABLED=false 可关闭；密码留空则不注入 guest 字段。
@@ -52,7 +70,7 @@ export default defineConfig(({ mode }) => {
   };
 
   return {
-    plugins: [react(), runtimeConfigPlugin(keycloakUrl, guest)],
+    plugins: [react(), runtimeConfigPlugin(keycloakUrl, guest, remoteBackend === "", learnRoot)],
     server: {
       // Codespaces / 容器里必须监听 0.0.0.0，端口转发才能把请求接进来。
       host: true,
@@ -61,9 +79,14 @@ export default defineConfig(({ mode }) => {
       // 注意：若直接打开 https://<codespace>-5173.app.github.dev，还需让 HMR 走 443，
       // 否则 Vite 客户端会反复重连/整页重载；推荐统一用 http://localhost:5173 访问。
       allowedHosts: true,
-      proxy: {
-        "/api": "http://localhost:8080"
-      }
+      proxy: remoteBackend
+        ? {
+            "/api": { target: remoteBackend, changeOrigin: true },
+            "/runtime-config.js": { target: remoteBackend, changeOrigin: true }
+          }
+        : {
+            "/api": "http://localhost:8080"
+          }
     },
     build: {
       outDir: "dist",

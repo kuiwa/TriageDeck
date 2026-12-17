@@ -128,6 +128,8 @@ export interface Chapter {
   charCount: number;
   /** 首个切片的前 120 字。 */
   preview: string;
+  /** 本章完整正文（ADR-0076）。 */
+  content: string;
   pageFrom: number | null;
   pageTo: number | null;
   knowledgePoints: KnowledgePoint[];
@@ -259,6 +261,27 @@ export interface Annotation {
   autoStatus?: "WRONG" | "CORRECT" | null;
   /** 完整题目原文（OCR 题块，含选项；ADR-0062） */
   questionText?: string;
+  /** 题目修改版本（ADR-0074 #142） */
+  editedQuestionText?: string;
+  /** 当前生效版本：ORIGINAL / EDITED */
+  activeVersion?: "ORIGINAL" | "EDITED";
+  /** 被合并到的主题目 id；非空表示该题已并入其他题 */
+  mergedInto?: string | null;
+  /** 题集自定义排序 */
+  sortOrder?: number | null;
+  /** 标记框是否被手动调整过（ADR-0078 #149） */
+  boxEdited?: boolean;
+}
+
+export interface BoxRecognizeItem {
+  annotationId: string;
+  success: boolean;
+  questionText: string;
+  message: string;
+}
+
+export interface BoxRecognizeView {
+  items: BoxRecognizeItem[];
 }
 
 export interface Task {
@@ -304,6 +327,43 @@ export interface DiagnosticsBox {
   w: number;
   h: number;
   text: string;
+  type?: string;
+}
+
+export interface ExamBlock {
+  kind: string;
+  type: string;
+  text: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  assetId: string | null;
+}
+
+export interface ExamQuestion {
+  number: string;
+  blocks: ExamBlock[];
+}
+
+export interface ExamSection {
+  title: string;
+  shared: ExamBlock[];
+  questions: ExamQuestion[];
+}
+
+export interface ExamPage {
+  imageId: string;
+  ordinal: number;
+  fileName: string;
+  decorations: ExamBlock[];
+  intro: ExamBlock[];
+  sections: ExamSection[];
+}
+
+export interface ExamDocument {
+  version: number;
+  pages: ExamPage[];
 }
 
 export interface ImageDiagnostics {
@@ -420,7 +480,7 @@ export const learnApi = {
   textbooks: (subject = "", grade = "") =>
     learnFetch(`/api/learn/textbooks?subject=${encodeURIComponent(subject)}&grade=${encodeURIComponent(grade)}`)
       .then(r => json<Textbook[]>(r, "TEXTBOOK_FAILED")),
-  /** 孩子档案选年级用的教材基础选项（普通用户可读；完整知识库仅 admin）。 */
+  /** 学生档案选年级用的教材基础选项（普通用户可读；完整知识库仅 admin）。 */
   textbookOptions: () =>
     learnFetch("/api/learn/textbook-options").then(r => json<TextbookOption[]>(r, "TEXTBOOK_FAILED")),
   textbook: (id: string) =>
@@ -431,20 +491,12 @@ export const learnApi = {
     learnFetch("/api/learn/capabilities").then(r => json<LearnCapabilities>(r, "CAPABILITIES_FAILED")),
 
   /** 建教材解析任务（202）：文件先落盘，解析在后台，前端按任务查进度。 */
-  createTextbookJob: (file: File, reference?: File | null) => {
+  createTextbookJob: (file: File) => {
     const form = new FormData();
     form.append("file", file);
-    if (reference) form.append("reference", reference);
     return learnFetch("/api/learn/textbook-jobs", { method: "POST", body: form }).then(r =>
       json<TextbookJob>(r, "JOB_FAILED"),
     );
-  },
-
-  /** 校对参考 Markdown 原文；未上传时后端 404。 */
-  textbookJobReference: async (id: string): Promise<string> => {
-    const response = await learnFetch(`/api/learn/textbook-jobs/${id}/reference`);
-    if (!response.ok) throw new ApiRequestError("JOB_FAILED", `HTTP ${response.status}`);
-    return response.text();
   },
 
   textbookJob: (id: string) =>
@@ -567,6 +619,18 @@ export const learnApi = {
       json<ImageDiagnostics>(r, "DIAGNOSTICS_FAILED"),
     ),
 
+  /** 结构化完整试卷（ADR-0082 / 任务 159）。 */
+  examDocument: (taskId: string) =>
+    learnFetch(`/api/learn/tasks/${taskId}/document`).then(r =>
+      json<ExamDocument>(r, "EXAM_DOCUMENT_FAILED"),
+    ),
+
+  examAssetBlob: async (taskId: string, assetId: string): Promise<Blob> => {
+    const response = await learnFetch(`/api/learn/tasks/${taskId}/assets/${assetId}`);
+    if (!response.ok) throw new ApiRequestError("ASSET_FAILED", `HTTP ${response.status}`);
+    return response.blob();
+  },
+
   /** 图片必须带 Bearer，所以先取 blob 再转 objectURL（ADR-0056 #88 预览 + 缓存）。 */
   imageBlob: async (taskId: string, imageId: string, variant = "preview"): Promise<Blob> => {
     const response = await learnFetch(
@@ -620,6 +684,43 @@ export const learnApi = {
   deleteAnnotation: (taskId: string, annotationId: string) =>
     learnFetch(`/api/learn/tasks/${taskId}/annotations/${annotationId}`, { method: "DELETE" }).then(r =>
       r.ok ? undefined : json<never>(r, "ANNOTATION_FAILED"),
+    ),
+  /** 保存题目修改版本/切换原始或修改版本（ADR-0074 #142）。 */
+  updateQuestion: (
+    taskId: string,
+    annotationId: string,
+    body: { questionText?: string; activeVersion?: "ORIGINAL" | "EDITED" },
+  ) =>
+    learnFetch(`/api/learn/tasks/${taskId}/annotations/${annotationId}/question`, jsonInit("PATCH", body)).then(r =>
+      json<Annotation>(r, "ANNOTATION_FAILED"),
+    ),
+  /** 多题合并为一题，合并后的新题写入首题修改版本并入库（ADR-0074 #142）。 */
+  /** 单框重新识别：只用 OCR，把当前框识别出的题目全文写入修改版本（ADR-0078 #149）。 */
+  recognizeBox: (taskId: string, annotationId: string, box?: { x: number; y: number; w: number; h: number }, purpose?: string) => {
+    const query = purpose ? `?purpose=${encodeURIComponent(purpose)}` : "";
+    return learnFetch(
+      `/api/learn/tasks/${taskId}/annotations/${annotationId}/recognize-box${query}`,
+      jsonInit("POST", box ?? {}),
+    ).then(r => json<Annotation>(r, "RECOGNIZE_FAILED"));
+  },
+
+  /** 批量重新识别：多个框拼成一张图一次 OCR（单次最多 8 个，ADR-0078 #149）。 */
+  recognizeBoxes: (taskId: string, annotationIds: string[], purpose?: string) => {
+    const query = purpose ? `?purpose=${encodeURIComponent(purpose)}` : "";
+    return learnFetch(
+      `/api/learn/tasks/${taskId}/annotations/recognize-boxes${query}`,
+      jsonInit("POST", { annotationIds }),
+    ).then(r => json<BoxRecognizeView>(r, "RECOGNIZE_FAILED"));
+  },
+
+  mergeQuestions: (taskId: string, annotationIds: string[]) =>
+    learnFetch(`/api/learn/tasks/${taskId}/annotations/merge`, jsonInit("POST", { annotationIds })).then(r =>
+      json<Task>(r, "ANNOTATION_FAILED"),
+    ),
+  /** 题集拖拽排序（ADR-0074 #142）。 */
+  reorderQuestions: (taskId: string, annotationIds: string[]) =>
+    learnFetch(`/api/learn/tasks/${taskId}/annotations/order`, jsonInit("PATCH", { annotationIds })).then(r =>
+      json<Task>(r, "ANNOTATION_FAILED"),
     ),
 
   summary: (taskId: string) =>
@@ -689,6 +790,19 @@ export function imageObjectUrl(taskId: string, imageId: string, variant = "previ
     cached = learnApi.imageBlob(taskId, imageId, variant).then(blob => URL.createObjectURL(blob));
     cached.catch(() => imageUrlCache.delete(key));
     imageUrlCache.set(key, cached);
+  }
+  return cached;
+}
+
+const assetUrlCache = new Map<string, Promise<string>>();
+
+export function examAssetObjectUrl(taskId: string, assetId: string): Promise<string> {
+  const key = `${taskId}:${assetId}`;
+  let cached = assetUrlCache.get(key);
+  if (!cached) {
+    cached = learnApi.examAssetBlob(taskId, assetId).then(blob => URL.createObjectURL(blob));
+    cached.catch(() => assetUrlCache.delete(key));
+    assetUrlCache.set(key, cached);
   }
   return cached;
 }

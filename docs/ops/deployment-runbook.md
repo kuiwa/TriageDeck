@@ -1,5 +1,7 @@
 # TriageDeck 部署操作手册
 
+> **2026-12-16 更新（ADR-0072）**：日常发布已切到 Gitee Go + 腾讯云 TCR，GitHub Actions 仅作手动备用发布；本文中的 GHCR/Codespace 内容保留为历史与排障参考，当前配置与切换步骤以 [`git-hosting-failover.md`](./git-hosting-failover.md) 和 [`cd-deployment.md`](./cd-deployment.md) 为准。
+>
 > ⚠️ **现状（2026-12-03）**：Compose 只剩两份——`docker-compose.yml`（手工启动）与 `compose.server.yml`
 > （服务器/CD，include 前者，`-f compose.server.yml` 一个参数即可）。本文中的 `compose.debug.yml`、
 > `docker-compose.public.yml` 与 `--profile` 写法均已过期，以 [cd-deployment.md](./cd-deployment.md) 为准。

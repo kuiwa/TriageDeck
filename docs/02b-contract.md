@@ -498,7 +498,7 @@
 
 索引 `idx_learn_chapter_textbook (textbook_id, ordinal)`。
 
-章节视图另带 `charCount`（本章切片总字数）与 `preview`（首个切片前 120 字），用于确认正文确实入库（ADR-0045 §4）。
+章节视图另带 `charCount`（本章切片总字数）、`preview`（首个切片前 120 字）与 `content`（本章完整正文，按切片顺序拼回并去掉「章节：<path>」前缀），用于确认正文确实入库并完整展示（ADR-0045 §4 / ADR-0076）。
 
 ### 2.17 `learn_knowledge_point`（知识点）
 
@@ -566,7 +566,7 @@
 | `ocr_group_count` | `int` | 否 | `0` | 分组后的题块数 |
 | `candidate_count` | `int` | 否 | `0` | 该图最终候选标注数 |
 | `red_cluster_count` | `int` | 否 | `0` | 旧红迹簇数（ADR-0069 红迹兜底已移除，保留列兼容） |
-| `ocr_blocks_json` | `text` | 否 | `[]` | OCR 块坐标 JSON（x/y/w/h/text） |
+| `ocr_blocks_json` | `text` | 否 | `[]` | OCR 块坐标 JSON（x/y/w/h/text/type；V19/ADR-0082 起保留全部类型含 image/page_number/table） |
 | `red_clusters_json` | `text` | 否 | `[]` | 旧红迹簇坐标 JSON（已不再写入） |
 | `pipeline_note` | `varchar(500)` | 否 | `''` | 管线备注（如 ocr-empty;red-fallback;truncated=N） |
 | `created_at` | `timestamptz` | 否 | `now()` | — |
@@ -584,9 +584,14 @@ V11 诊断列由识别流程每图必写，仅用于排查 OCR/解析/分组/红
 | `label` | `varchar(200)` | 否 | — | 错题描述 |
 | `error_type` | `varchar(32)` | 否 | `''` | 见 §1.6 |
 | `question_type` | `varchar(32)` | 否 | `'未分类'` | 题型字典见 §1.7（V8，ADR-0050） |
-| `status` | `varchar(16)` | 否 | `'WRONG'` | 题目状态 `WRONG/CORRECT/UNSURE/DELETED`（V10/V13，ADR-0052/ADR-0057） |
+| `status` | `varchar(16)` | 否 | `'WRONG'` | 题目状态 `WRONG/CORRECT/UNSURE/DELETED`（V10/V13，ADR-0052/ADR-0057）；ADR-0073 #128 起删除标记框改为 `CORRECT`，V17 将历史 `DELETED` 回填为 `CORRECT` |
 | `stem` | `varchar(500)` | 否 | `''` | 视觉模型抽出的题干；匹配教材时优先于 `label`（ADR-0045） |
 | `question_text` | `text` | 否 | `''` | OCR 完整题目原文（含选项），错题集展示/打印用；V15/ADR-0062，旧数据空时按 OCR 诊断回推 |
+| `edited_question_text` | `text` | 否 | `''` | 题目修改版本；多次编辑覆盖此字段，原始 `question_text` 保留（V17，ADR-0074 #142） |
+| `active_version` | `varchar(16)` | 否 | `'ORIGINAL'` | 当前展示版本 `ORIGINAL/EDITED`（V17，ADR-0074 #142） |
+| `merged_into` | `uuid` | 是 | — | 多题合并后的主题目 id；源题目保留，`on delete set null`（V17，ADR-0074 #142） |
+| `sort_order` | `int` | 是 | — | 题集拖拽排序序号；为空按图片顺序与坐标自然排序（V17，ADR-0074 #142） |
+| `box_edited` | `boolean` | 否 | `false` | 标记框是否被手动调整过（V18，ADR-0078 #149）；保存修改时坐标变化置 true，OCR 重新识别成功后清 false |
 | `chapter_id` | `uuid` | 是 | — | `on delete set null` |
 | `knowledge_point_id` | `uuid` | 是 | — | `on delete set null` |
 | `confidence` | `numeric(4,3)` | 否 | `0` | 0..1，手工标注为 1 |
@@ -595,6 +600,29 @@ V11 诊断列由识别流程每图必写，仅用于排查 OCR/解析/分组/红
 | `created_at` / `updated_at` | `timestamptz` | 否 | `now()` | — |
 
 索引 `idx_learn_annotation_task (task_id)`、`idx_learn_annotation_image (image_id)`。
+
+### 2.21a `learn_exam_document`（结构化试卷文档，V19 / ADR-0082）
+
+| 列 | 类型 | 可空 | 默认 | 说明 |
+|---|---|---|---|---|
+| `id` | `uuid` | 否 | — | PK |
+| `task_id` | `uuid` | 否 | — | 级联删除 |
+| `image_id` | `uuid` | 否 | — | 级联删除，唯一 (task_id, image_id) |
+| `document_json` | `text` | 否 | — | `ExamDocument` JSON（页 → 大题 → 共享材料 → 小题 → 块） |
+| `created_at` / `updated_at` | `timestamptz` | 否 | `now()` | — |
+
+### 2.21b `learn_exam_asset`（OCR 图片裁剪资产，V19 / ADR-0082）
+
+| 列 | 类型 | 可空 | 默认 | 说明 |
+|---|---|---|---|---|
+| `id` | `uuid` | 否 | — | PK |
+| `task_id` / `image_id` | `uuid` | 否 | — | 级联删除 |
+| `storage_path` | `varchar(500)` | 否 | — | 相对 `app.learn.upload-dir` 的裁剪图片路径，不对外 |
+| `x` / `y` / `w` / `h` | `double precision` | 否 | — | 原图归一化坐标 |
+| `caption` | `varchar(500)` | 否 | `''` | 相邻 `image_caption` 文本 |
+| `created_at` | `timestamptz` | 否 | `now()` | — |
+
+索引 `idx_learn_exam_asset_task_image (task_id, image_id)`。
 
 ### 2.22 `learn_summary`（单任务总结）
 
@@ -1082,7 +1110,7 @@ V11 诊断列由识别流程每图必写，仅用于排查 OCR/解析/分组/红
 
 ### #33 `GET /api/learn/textbooks/{id}`
 
-权限 `learn:curate`（仅 admin，ADR-0069 #118）。返回教材元数据 + 章节树（`chapters` 含 `parentId`、`path`、`pageFrom/pageTo`、`charCount`、`preview` 与 `knowledgePoints`）。错误：404。
+权限 `learn:curate`（仅 admin，ADR-0069 #118）。返回教材元数据 + 章节树（`chapters` 含 `parentId`、`path`、`pageFrom/pageTo`、`charCount`、`preview`、`content` 与 `knowledgePoints`）。错误：404（ADR-0076 增加 `content`）。
 
 ### #34 `POST /api/learn/textbooks/import`
 
@@ -1103,8 +1131,8 @@ V11 诊断列由识别流程每图必写，仅用于排查 OCR/解析/分组/红
 
 ### #35 `DELETE /api/learn/textbooks/{id}`
 
-权限 `learn:curate`。内置示例教材不可删除；有孩子档案引用该教材时需 `?force=true` 确认（ADR-0069 #48），否则 409。删除后这些档案年级的 `textbookMissing=true`。
-错误：400（BUILTIN）、401、403、404、409。
+权限 `learn:curate`。内置示例教材与导入教材均可删除（ADR-0076）；有孩子档案引用该教材时需 `?force=true` 确认（ADR-0069 #48），否则 409。删除后这些档案年级的 `textbookMissing=true`。
+错误：401、403、404、409。
 
 ### #35b `GET /api/learn/textbooks/{id}/linked-children`
 
@@ -1211,7 +1239,8 @@ V11 诊断列由识别流程每图必写，仅用于排查 OCR/解析/分组/红
                      "label": "积的小数点位置错误", "errorType": "计算错误", "questionType": "计算", "status": "WRONG",
                      "chapterId": "uuid", "chapterPath": "第一单元 小数乘法 / 1.1 小数乘整数",
                      "knowledgePointId": "uuid", "knowledgePointName": "积中小数点定位",
-                     "confidence": 0.8, "source": "MODEL", "questionText": "1. 3.5×4=?\nA. 10 B. 14" } ],
+                     "confidence": 0.8, "source": "MODEL", "questionText": "1. 3.5×4=?\nA. 10 B. 14",
+                     "editedQuestionText": "", "activeVersion": "ORIGINAL", "mergedInto": null, "sortOrder": null } ],
   "hasSummary": false,
   "analysisCount": 1, "canReanalyze": true, "deprecated": false,
   "stats": { "tp": 1, "fn": 0, "fp": 0, "total": 1,
@@ -1222,8 +1251,9 @@ V11 诊断列由识别流程每图必写，仅用于排查 OCR/解析/分组/红
 返回包含任务年级元信息 `grade/subject/publisher/edition`（ADR-0057 #93）。
 `images[].analyzed` 表示该页是否已识别；`annotations[].autoStatus` 为模型原始判定（手工新增为 null，ADR-0056）。
 `annotations[].questionText` 为完整题目原文（含选项；ADR-0062），旧数据为空时服务端按该图 OCR 诊断块回推，失败回退 `stem/label`。
-AI 标注被删除时不物理删除，置 `status=DELETED`（灰色显示、计入 FP，ADR-0057 #92）。
-`stats` 只返回 `tp/fn/fp/total/recall/precision/accuracy`（ADR-0056 #90）。
+`annotations[].editedQuestionText/activeVersion` 为题目修改版本与当前版本；`mergedInto` 非空表示已合并到其他题；`sortOrder` 为自定义排序（ADR-0074 #142）；`boxEdited` 表示标记框被手动调整过（ADR-0078 #149）。
+删除标注不再物理删除或置 `DELETED`，改为 `status=CORRECT` 保留在数据库中（保留 `autoStatus` 计入 FP；ADR-0073 #128）。
+`stats` 只返回 `tp/fn/fp/total/recall/precision/accuracy`（ADR-0056 #90），已合并的源题目不计入统计。
 
 ### #39 `DELETE /api/learn/tasks/{taskId}`
 
@@ -1304,8 +1334,39 @@ OCR 默认 `app.learn.ocr.purpose=rich_layout_recognition`（ADR-0055）：返�
 
 ### #46 `DELETE /api/learn/tasks/{taskId}/annotations/{annotationId}`
 
-权限 `learn:write`。错误：401、403、404。若标注有 `auto_status`（AI 标注）则软删除为 `status=DELETED` 并保留行；
-手工标注仍物理删除（ADR-0057 #92）。
+权限 `learn:write`。删除标记框：标注记录不删除，统一标记为 `status=CORRECT`（保留 `auto_status` 以便统计 FP），
+题目仍保留在全题集中（ADR-0073 #128）。错误：401、403、404。
+
+### #68 `PATCH /api/learn/tasks/{taskId}/annotations/{annotationId}/question`
+
+权限 `learn:write`。请求体 `{ "questionText": "…（可选，≤20000）", "activeVersion": "ORIGINAL|EDITED（可选）" }`。
+`questionText` 写入修改版本并切换为 `EDITED`；重复编辑覆盖同一修改版本，原始 `question_text` 不删除；
+仅传 `activeVersion` 可在原始/修改版本间切换（无修改版本时切到 `EDITED` 返回 400）。
+返回 `LearnAnnotationView`。错误：400、401、403、404。
+
+### #69 `POST /api/learn/tasks/{taskId}/annotations/merge`
+
+权限 `learn:write`。请求体 `{ "annotationIds": ["uuid", "uuid"] }`（至少 2 个、均属当前任务且未合并）。
+按当前展示文本拼接写入首题修改版本，其余源题目保留并写入 `mergedInto=首题`；返回最新 Task 详情。
+错误：400、401、403、404。
+
+### #71 `POST /api/learn/tasks/{taskId}/annotations/{annotationId}/recognize-box?purpose`
+
+权限 `learn:write`。可选请求体 `{ "x":0.1,"y":0.2,"w":0.3,"h":0.1 }` 传当前未保存的框；不传则用已保存框。
+只调用 OCR（沿用 `purpose`，默认富版面），把裁剪出的框识别文字写入 `editedQuestionText` 并置 `activeVersion=EDITED`、`boxEdited=false`；原始 `questionText` 保留。
+OCR 未配置/为空/失败返回 400，消息提示用户手动修改，不覆盖原文本。返回 `LearnAnnotationView`。错误：400、401、403、404。
+
+### #72 `POST /api/learn/tasks/{taskId}/annotations/recognize-boxes?purpose`
+
+权限 `learn:write`。请求体 `{ "annotationIds": ["uuid", "…"], "boxes": [{ "annotationId":"uuid","x":0.1,"y":0.2,"w":0.3,"h":0.1 }] }`（单次 1..8 个，`boxes` 可选）。
+多个框裁剪后统一宽度纵向拼接成一张带分隔带的图一次 OCR，再按坐标归属回各框；单框也走同一逻辑。
+成功项写入 `editedQuestionText`/`activeVersion=EDITED`/`boxEdited=false`；失败项保持原文本并在 `items[].message` 提示手动修改。
+返回 `LearnBoxRecognizeView { items: [{ annotationId, success, questionText, message }] }`。错误：400、401、403、404。
+
+### #70 `PATCH /api/learn/tasks/{taskId}/annotations/order`
+
+权限 `learn:write`。请求体 `{ "annotationIds": ["uuid", "…"] }`，按数组顺序写 `sort_order`（1..n）；
+仅允许当前任务下的标注 id。返回最新 Task 详情。错误：400、401、403、404。
 
 ### #47 `POST /api/learn/tasks/{taskId}/summary?modelId`
 
@@ -1377,6 +1438,18 @@ OCR 默认 `app.learn.ocr.purpose=rich_layout_recognition`（ADR-0055）：返�
 
 权限 `learn:read`。返回 `LearnImageDiagnosticsView`：`markerCount/ocrBlockCount/droppedCount/ocrGroupCount/
 candidateCount/pipelineNote/ocrBlocks/rawText`（原始文本最多 20000 字）。
+`ocrBlocks` 每项为 `{x,y,w,h,text,type}`（type 自 V19/ADR-0082 起提供，旧数据缺省按 text）。
+错误：401、403、404。
+
+### #64 `GET /api/learn/tasks/{taskId}/document`
+
+权限 `learn:read`。返回结构化完整试卷 `ExamDocument`（`version`、`pages[]`：imageId/ordinal/fileName/
+decorations/intro/sections[]；section 含 title/shared/questions[]；block 含 kind/type/text/x/y/w/h/assetId）。
+旧任务未保存文档时尝试从诊断 OCR 块回建；没有可回建内容返回空 pages。错误：401、403、404。
+
+### #65 `GET /api/learn/tasks/{taskId}/assets/{assetId}`
+
+权限 `learn:read`。返回 OCR 图片块裁剪出的 JPEG（Cache-Control private，必须带 Bearer）。
 错误：401、403、404。
 
 ### #60 `GET /api/learn/tasks/units?gradeId=uuid`

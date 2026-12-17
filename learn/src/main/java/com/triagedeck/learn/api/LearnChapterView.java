@@ -17,6 +17,7 @@ public record LearnChapterView(
         String path,
         int charCount,
         String preview,
+        String content,
         Integer pageFrom,
         Integer pageTo,
         List<LearnKnowledgePointView> knowledgePoints) {

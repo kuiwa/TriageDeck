@@ -43,10 +43,10 @@ class LearnTextbookServiceTest {
         UUID unitId = UUID.randomUUID();
         UUID sectionId = UUID.randomUUID();
         repository.flat = List.of(
-                new LearnChapterView(unitId, null, 1, "第一单元", "第一单元", 48, "单元正文", null, null,
+                new LearnChapterView(unitId, null, 1, "第一单元", "第一单元", 48, "单元正文", "单元正文", null, null,
                         List.of(new LearnKnowledgePointView(UUID.randomUUID(), "M3-1", "小数乘法", "说明"))),
                 new LearnChapterView(sectionId, unitId, 1, "1.1 小节", "第一单元 / 1.1 小节", 0, "",
-                        null, null, List.of()));
+                        "", null, null, List.of()));
         repository.chunks.put(unitId, "单元正文");
         repository.chunks.put(sectionId, "小节正文");
 
@@ -76,6 +76,16 @@ class LearnTextbookServiceTest {
         assertThat(repository.deleted).containsExactly(textbookId);
     }
 
+    @Test
+    void should_allow_deleting_builtin_textbook() {
+        UUID textbookId = UUID.randomUUID();
+        repository.source = TextbookSource.BUILTIN.name();
+
+        service.delete(textbookId, false);
+
+        assertThat(repository.deleted).containsExactly(textbookId);
+    }
+
     private static LearnTextbookImportRequest request(List<LearnTextbookImportRequest.KnowledgePoint> points) {
         return new LearnTextbookImportRequest(
                 new LearnTextbookImportRequest.Textbook("数学", "三年级", "出版社", "2024", "教材"),
@@ -93,6 +103,7 @@ class LearnTextbookServiceTest {
         private final List<String> points = new ArrayList<>();
         private final Map<UUID, String> chunks = new java.util.HashMap<>();
         private List<LearnChapterView> flat = List.of();
+        private String source = TextbookSource.UPLOADED.name();
         private List<com.triagedeck.learn.api.LearnLinkedChildView> linked = List.of();
         private final List<UUID> deleted = new ArrayList<>();
 
@@ -143,7 +154,7 @@ class LearnTextbookServiceTest {
         @Override
         public Optional<LearnTextbookDetailView> findTextbook(UUID id) {
             return Optional.of(new LearnTextbookDetailView(id, "数学", "三年级", "出版社", "2024",
-                    "教材", TextbookSource.UPLOADED.name(), flat));
+                    "教材", source, flat));
         }
 
         @Override

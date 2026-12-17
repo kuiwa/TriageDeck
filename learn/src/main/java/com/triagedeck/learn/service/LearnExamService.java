@@ -1,0 +1,227 @@
+package com.triagedeck.learn.service;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.triagedeck.learn.api.ExamDocument;
+import com.triagedeck.learn.repo.LearnExamRepository;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+
+/** 结构化试卷文档与 OCR 图片裁剪资产的服务（ADR-0082 / 任务 159）。 */
+@Service
+public class LearnExamService {
+
+    private static final Logger log = LoggerFactory.getLogger(LearnExamService.class);
+
+    private final LearnExamRepository examRepository;
+    private final LearnUploadStore uploadStore;
+    private final LearnImageCropper imageCropper;
+    private final ObjectMapper objectMapper;
+
+    public LearnExamService(LearnExamRepository examRepository, LearnUploadStore uploadStore,
+                            LearnImageCropper imageCropper, ObjectMapper objectMapper) {
+        this.examRepository = examRepository;
+        this.uploadStore = uploadStore;
+        this.imageCropper = imageCropper;
+        this.objectMapper = objectMapper;
+    }
+
+    /** 分析单页后重建该页的图片资产与结构化文档；失败不阻断主识别流程。 */
+    public void rebuildImageDocument(UUID taskId, UUID imageId, int ordinal, String fileName,
+                                     byte[] preparedImage, List<OcrMarkupParser.Block> blocks) {
+        try {
+            deleteImageAssets(taskId, imageId);
+            Map<String, UUID> assetIds = new LinkedHashMap<>();
+            Instant now = Instant.now();
+            if (blocks != null && preparedImage != null) {
+                for (OcrMarkupParser.Block block : blocks) {
+                    if (!"image".equalsIgnoreCase(block.type())) {
+                        continue;
+                    }
+                    Optional<byte[]> crop = imageCropper.crop(preparedImage, block.x(), block.y(),
+                            block.w(), block.h());
+                    if (crop.isEmpty()) {
+                        log.warn("action=learn_exam_asset_crop_empty taskId={} imageId={} x={} y={}",
+                                taskId, imageId, block.x(), block.y());
+                        continue;
+                    }
+                    UUID assetId = UUID.randomUUID();
+                    String relative = uploadStore.saveAsset(taskId, imageId, assetId, crop.get());
+                    examRepository.insertAsset(assetId, taskId, imageId, relative, block.x(), block.y(),
+                            block.w(), block.h(), captionFor(block, blocks), now);
+                    assetIds.put(ExamStructureBuilder.blockKey(block), assetId);
+                }
+            }
+            ExamDocument document = ExamStructureBuilder.build(imageId, ordinal,
+                    fileName == null ? "" : fileName, blocks == null ? List.of() : blocks, assetIds);
+            examRepository.saveDocument(taskId, imageId, objectMapper.writeValueAsString(document), now);
+        } catch (Exception e) {
+            log.warn("action=learn_exam_document_failed taskId={} imageId={} reason={}",
+                    taskId, imageId, e.getClass().getSimpleName());
+        }
+    }
+
+    /** 读取任务的结构化试卷（按页序合并）；没有文档返回空页列表。 */
+    public ExamDocument loadDocument(UUID taskId) {
+        List<ExamDocument.ExamPage> pages = new ArrayList<>();
+        for (LearnExamRepository.DocumentRow row : examRepository.findDocuments(taskId)) {
+            try {
+                ExamDocument doc = objectMapper.readValue(row.documentJson(), ExamDocument.class);
+                if (doc != null && doc.pages() != null) {
+                    pages.addAll(doc.pages());
+                }
+            } catch (Exception e) {
+                log.warn("action=learn_exam_document_parse_failed taskId={} imageId={} reason={}",
+                        taskId, row.imageId(), e.getClass().getSimpleName());
+            }
+        }
+        return new ExamDocument(ExamDocument.CURRENT_VERSION, pages);
+    }
+
+    public void deleteImageAssets(UUID taskId, UUID imageId) {
+        examRepository.deleteAssetsByImage(taskId, imageId);
+        examRepository.deleteDocument(taskId, imageId);
+        uploadStore.deleteImageAssets(taskId, imageId);
+    }
+
+    public record AssetContent(byte[] bytes, String contentType, String fileName) {
+    }
+
+    public AssetContent openAsset(UUID taskId, UUID assetId) {
+        LearnExamRepository.AssetRow asset = examRepository.findAsset(taskId, assetId)
+                .orElseThrow(() -> new IllegalArgumentException("asset not found"));
+        try {
+            Path path = uploadStore.resolve(asset.storagePath());
+            return new AssetContent(Files.readAllBytes(path), "image/jpeg", assetId + ".jpg");
+        } catch (Exception e) {
+            throw new IllegalArgumentException("asset unreadable", e);
+        }
+    }
+
+    /** 复制任务图片时同步复制该页的裁剪资产与结构化文档（ADR-0082）。 */
+    public void copyImageAssetsAndDocument(UUID sourceTaskId, UUID sourceImageId,
+                                           UUID targetTaskId, UUID targetImageId,
+                                           int targetOrdinal, String targetFileName) {
+        try {
+            Map<UUID, UUID> assetIdMap = new LinkedHashMap<>();
+            Instant now = Instant.now();
+            for (LearnExamRepository.AssetRow asset : examRepository.findAssetsByImage(sourceTaskId, sourceImageId)) {
+                try {
+                    byte[] bytes = Files.readAllBytes(uploadStore.resolve(asset.storagePath()));
+                    UUID newAssetId = UUID.randomUUID();
+                    String relative = uploadStore.saveAsset(targetTaskId, targetImageId, newAssetId, bytes);
+                    examRepository.insertAsset(newAssetId, targetTaskId, targetImageId, relative,
+                            asset.x(), asset.y(), asset.w(), asset.h(), asset.caption(), now);
+                    assetIdMap.put(asset.id(), newAssetId);
+                } catch (Exception e) {
+                    log.warn("action=learn_exam_asset_copy_failed taskId={} assetId={} reason={}",
+                            targetTaskId, asset.id(), e.getClass().getSimpleName());
+                }
+            }
+            Optional<LearnExamRepository.DocumentRow> source = examRepository.findDocument(sourceTaskId, sourceImageId);
+            if (source.isPresent()) {
+                ExamDocument doc = objectMapper.readValue(source.get().documentJson(), ExamDocument.class);
+                List<ExamDocument.ExamPage> pages = new ArrayList<>();
+                for (ExamDocument.ExamPage page : doc.pages()) {
+                    pages.add(new ExamDocument.ExamPage(targetImageId, targetOrdinal, targetFileName,
+                            remapBlocks(page.decorations(), assetIdMap),
+                            remapBlocks(page.intro(), assetIdMap),
+                            remapSections(page.sections(), assetIdMap)));
+                }
+                examRepository.saveDocument(targetTaskId, targetImageId,
+                        objectMapper.writeValueAsString(new ExamDocument(doc.version(), pages)), now);
+            }
+        } catch (Exception e) {
+            log.warn("action=learn_exam_document_copy_failed taskId={} imageId={} reason={}",
+                    targetTaskId, targetImageId, e.getClass().getSimpleName());
+        }
+    }
+
+    private static List<ExamDocument.ExamBlock> remapBlocks(List<ExamDocument.ExamBlock> blocks,
+                                                            Map<UUID, UUID> assetIdMap) {
+        if (blocks == null) {
+            return List.of();
+        }
+        List<ExamDocument.ExamBlock> result = new ArrayList<>(blocks.size());
+        for (ExamDocument.ExamBlock block : blocks) {
+            UUID mapped = block.assetId() == null ? null : assetIdMap.get(block.assetId());
+            result.add(new ExamDocument.ExamBlock(block.kind(), block.type(), block.text(),
+                    block.x(), block.y(), block.w(), block.h(), mapped));
+        }
+        return result;
+    }
+
+    private static List<ExamDocument.ExamSection> remapSections(List<ExamDocument.ExamSection> sections,
+                                                                 Map<UUID, UUID> assetIdMap) {
+        if (sections == null) {
+            return List.of();
+        }
+        List<ExamDocument.ExamSection> result = new ArrayList<>(sections.size());
+        for (ExamDocument.ExamSection section : sections) {
+            List<ExamDocument.ExamQuestion> questions = new ArrayList<>();
+            for (ExamDocument.ExamQuestion question : section.questions()) {
+                questions.add(new ExamDocument.ExamQuestion(question.number(),
+                        remapBlocks(question.blocks(), assetIdMap)));
+            }
+            result.add(new ExamDocument.ExamSection(section.title(),
+                    remapBlocks(section.shared(), assetIdMap), questions));
+        }
+        return result;
+    }
+
+    /** 旧任务没有保存文档时：从已存诊断 ocr_blocks_json 回建（旧数据没有图片块/类型则降级）。 */
+    public void backfillDocument(UUID taskId, UUID imageId, int ordinal, String fileName,
+                                 List<OcrMarkupParser.Block> blocks) {
+        try {
+            Instant now = Instant.now();
+            ExamDocument document = ExamStructureBuilder.build(imageId, ordinal, fileName, blocks, Map.of());
+            examRepository.saveDocument(taskId, imageId, objectMapper.writeValueAsString(document), now);
+        } catch (Exception e) {
+            log.warn("action=learn_exam_document_backfill_failed taskId={} imageId={} reason={}",
+                    taskId, imageId, e.getClass().getSimpleName());
+        }
+    }
+
+    public LearnExamRepository.AssetRow requireAsset(UUID taskId, UUID assetId) {
+        return examRepository.findAsset(taskId, assetId)
+                .orElseThrow(() -> new IllegalArgumentException("asset not found"));
+    }
+
+    private static String captionFor(OcrMarkupParser.Block image, List<OcrMarkupParser.Block> blocks) {
+        String best = "";
+        double bestDistance = Double.MAX_VALUE;
+        double imageCenterX = image.x() + image.w() / 2.0;
+        for (OcrMarkupParser.Block block : blocks) {
+            if (!"image_caption".equalsIgnoreCase(block.type())
+                    && !"caption".equalsIgnoreCase(block.type())) {
+                continue;
+            }
+            String text = block.text() == null ? "" : block.text().strip();
+            if (text.isEmpty()) {
+                continue;
+            }
+            double centerX = block.x() + block.w() / 2.0;
+            if (Math.abs(centerX - imageCenterX) > Math.max(image.w(), block.w()) * 0.8) {
+                continue;
+            }
+            double distance = Math.abs((block.y() + block.h() / 2.0)
+                    - (image.y() + image.h() / 2.0));
+            if (distance < bestDistance) {
+                bestDistance = distance;
+                best = text;
+            }
+        }
+        return best.length() > 500 ? best.substring(0, 500) : best;
+    }
+}

@@ -123,6 +123,38 @@ class QuestionBlockGrouperTest {
         assertThat(QuestionBlockGrouper.group(List.of(block("  ", 0, 0, 0, 0)))).isEmpty();
     }
 
+
+    @Test
+    void should_split_listening_questions_with_handwritten_letter_prefix() {
+        List<OcrMarkupParser.Block> blocks = List.of(
+                block("一、听句子,选择正确答语。", 0.05, 0.05, 0.90, 0.02),
+                block("(A) 1. A. Let's go. B. I want it. C. That's all.", 0.05, 0.10, 0.90, 0.02),
+                block("(B) 2. A. Yes, I am. B. Sure. C. You're right.", 0.05, 0.12, 0.90, 0.02),
+                block("(C) 3. A. Have fun. B. I think so. C. She is friendly.", 0.05, 0.14, 0.90, 0.02));
+
+        var grouped = QuestionBlockGrouper.group(blocks);
+
+        assertThat(grouped).hasSize(3);
+        assertThat(grouped.get(0).text()).contains("1. A. Let's go.");
+        assertThat(grouped.get(1).text()).contains("2. A. Yes, I am.");
+        assertThat(grouped.get(2).text()).contains("3. A. Have fun.");
+    }
+
+    @Test
+    void should_keep_table_html_inside_question() {
+        List<OcrMarkupParser.Block> blocks = List.of(
+                block("四、听短文,完成图表。", 0.05, 0.05, 0.90, 0.02),
+                block("(21) The two friends", 0.05, 0.10, 0.90, 0.02),
+                block("<table><tr><td>Name</td><td>Age</td></tr></table>", 0.05, 0.20, 0.90, 0.10),
+                block("(22) Age", 0.05, 0.40, 0.90, 0.02));
+
+        var grouped = QuestionBlockGrouper.group(blocks);
+
+        assertThat(grouped).hasSize(2);
+        assertThat(grouped.get(0).text()).contains("(21) The two friends").contains("<table>");
+        assertThat(grouped.get(1).text()).contains("(22) Age");
+    }
+
     private static OcrMarkupParser.Block block(String text, double x, double y, double w, double h) {
         return new OcrMarkupParser.Block(text, x, y, w, h);
     }

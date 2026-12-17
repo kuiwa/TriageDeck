@@ -27,6 +27,9 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.triagedeck.learn.api.LearnAnnotationRequest;
 import com.triagedeck.learn.api.LearnAnnotationView;
+import com.triagedeck.learn.api.LearnBoxOverrideRequest;
+import com.triagedeck.learn.api.LearnBoxRecognizeRequest;
+import com.triagedeck.learn.api.LearnBoxRecognizeView;
 import com.triagedeck.learn.api.LearnImageDiagnosticsView;
 import com.triagedeck.learn.api.LearnChapterView;
 import com.triagedeck.learn.api.LearnGradeView;
@@ -80,6 +83,7 @@ public class LearnTaskService {
     private final LearnProfileService profileService;
     private final LearnUploadStore uploadStore;
     private final LearnAnalysisService analysisService;
+    private final LearnExamService examService;
     private final LearnRetrievalService retrievalService;
     private final ModelGateway modelGateway;
     private final LearnProperties properties;
@@ -92,6 +96,7 @@ public class LearnTaskService {
                             LearnProfileService profileService,
                             LearnUploadStore uploadStore,
                             LearnAnalysisService analysisService,
+                            LearnExamService examService,
                             LearnRetrievalService retrievalService,
                             ModelGateway modelGateway,
                             LearnProperties properties,
@@ -102,6 +107,7 @@ public class LearnTaskService {
         this.profileService = profileService;
         this.uploadStore = uploadStore;
         this.analysisService = analysisService;
+        this.examService = examService;
         this.retrievalService = retrievalService;
         this.modelGateway = modelGateway;
         this.properties = properties;
@@ -268,8 +274,11 @@ public class LearnTaskService {
                 continue;
             }
             String relative = uploadStore.save(newId, image.ordinal(), image.contentType(), bytes);
-            taskRepository.insertImage(UUID.randomUUID(), newId, image.ordinal(), image.fileName(),
+            UUID newImageId = UUID.randomUUID();
+            taskRepository.insertImage(newImageId, newId, image.ordinal(), image.fileName(),
                     image.contentType(), bytes.length, relative, now);
+            examService.copyImageAssetsAndDocument(taskId, image.id(), newId, newImageId,
+                    image.ordinal(), image.fileName());
             copied++;
         }
         if (copied > 0) {
@@ -393,7 +402,9 @@ public class LearnTaskService {
             result.add(new LearnAnnotationView(a.id(), a.imageId(), a.x(), a.y(), a.w(), a.h(),
                     a.label(), a.errorType(), a.questionType(), a.status(), a.stem(),
                     a.chapterId(), a.chapterPath(), a.knowledgePointId(), a.knowledgePointName(),
-                    a.confidence(), a.source(), a.autoStatus(), text));
+                    a.confidence(), a.source(), a.autoStatus(), text,
+                    a.editedQuestionText(), a.activeVersion(), a.mergedInto(), a.sortOrder(),
+                    a.boxEdited()));
         }
         return result;
     }
@@ -410,7 +421,9 @@ public class LearnTaskService {
                                 json, new TypeReference<List<LearnImageDiagnosticsView.DiagnosticsBox>>() { });
                         List<OcrMarkupParser.Block> raw = new ArrayList<>(boxes.size());
                         for (LearnImageDiagnosticsView.DiagnosticsBox box : boxes) {
-                            raw.add(new OcrMarkupParser.Block(box.text(), box.x(), box.y(), box.w(), box.h()));
+                            raw.add(new OcrMarkupParser.Block(box.text() == null ? "" : box.text(),
+                                    box.x(), box.y(), box.w(), box.h(),
+                                    box.type() == null || box.type().isBlank() ? "text" : box.type()));
                         }
                         return QuestionBlockGrouper.group(raw);
                     } catch (Exception e) {
@@ -453,6 +466,9 @@ public class LearnTaskService {
         int fn = 0;
         int fp = 0;
         for (LearnAnnotationView annotation : annotations) {
+            if (annotation.mergedInto() != null) {
+                continue;
+            }
             boolean finalWrong = "WRONG".equals(annotation.status());
             boolean autoWrong = "WRONG".equals(annotation.autoStatus());
             if (autoWrong && finalWrong) {
@@ -527,6 +543,65 @@ public class LearnTaskService {
         }
         return new LearnImageView(imageId, ordinal, safeFileName(file.getOriginalFilename()),
                 contentType, bytes.length, false);
+    }
+
+    /** 结构化试卷文档（ADR-0082 / 任务 159）：旧任务没有文档时尝试从诊断块回建。 */
+    @Transactional
+    public com.triagedeck.learn.api.ExamDocument examDocument(CurrentActor actor, UUID taskId) {
+        LearnTaskRepository.TaskRow task = requireTask(actor, taskId);
+        com.triagedeck.learn.api.ExamDocument document = examService.loadDocument(taskId);
+        if (document.pages() != null && !document.pages().isEmpty()) {
+            return document;
+        }
+        boolean backfilled = false;
+        for (LearnTaskRepository.ImageRow image : taskRepository.findImages(taskId)) {
+            List<OcrMarkupParser.Block> blocks = parseStoredBlocks(taskId, image.id());
+            if (blocks.isEmpty()) {
+                continue;
+            }
+            examService.backfillDocument(taskId, image.id(), image.ordinal(), image.fileName(), blocks);
+            backfilled = true;
+        }
+        return backfilled ? examService.loadDocument(taskId) : document;
+    }
+
+    private List<OcrMarkupParser.Block> parseStoredBlocks(UUID taskId, UUID imageId) {
+        return taskRepository.findImageDiagnostics(taskId, imageId)
+                .map(row -> {
+                    String json = row.ocrBlocksJson();
+                    if (json == null || json.isBlank()) {
+                        return List.<OcrMarkupParser.Block>of();
+                    }
+                    try {
+                        List<LearnImageDiagnosticsView.DiagnosticsBox> boxes = objectMapper.readValue(
+                                json, new TypeReference<List<LearnImageDiagnosticsView.DiagnosticsBox>>() { });
+                        List<OcrMarkupParser.Block> result = new ArrayList<>(boxes.size());
+                        for (LearnImageDiagnosticsView.DiagnosticsBox box : boxes) {
+                            result.add(new OcrMarkupParser.Block(
+                                    box.text() == null ? "" : box.text(),
+                                    box.x(), box.y(), box.w(), box.h(),
+                                    box.type() == null || box.type().isBlank() ? "text" : box.type()));
+                        }
+                        return result;
+                    } catch (Exception e) {
+                        log.warn("action=learn_diagnostics_block_parse_failed imageId={} reason={}",
+                                imageId, e.getClass().getSimpleName());
+                        return List.<OcrMarkupParser.Block>of();
+                    }
+                })
+                .orElse(List.of());
+    }
+
+    /** 读取 OCR 图片裁剪资产（ADR-0082 / 任务 159）。 */
+    @Transactional(readOnly = true)
+    public ImageContent examAsset(CurrentActor actor, UUID taskId, UUID assetId) {
+        requireTask(actor, taskId);
+        try {
+            LearnExamService.AssetContent asset = examService.openAsset(taskId, assetId);
+            return new ImageContent(asset.bytes(), asset.contentType(), asset.fileName(), null);
+        } catch (IllegalArgumentException e) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
     }
 
     /** 鉴权后返回图片文件：调用方负责把内容写回响应。 */
@@ -632,6 +707,7 @@ public class LearnTaskService {
         if (!taskRepository.deleteImage(taskId, imageId)) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
+        examService.deleteImageAssets(taskId, imageId);
         taskRepository.incrementImageCount(taskId, -1, Instant.now());
         taskRepository.updateState(taskId, LearnTaskStatus.PENDING.name(), 0, "", Instant.now());
     }
@@ -866,22 +942,203 @@ public class LearnTaskService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
     }
 
+    /**
+     * 单框重新识别（ADR-0078 #149）：按当前（或未保存的）框裁剪后只用 OCR 识别题目全文，
+     * 写入修改版本并保留原始版本；识别不到时抛 400 由用户手动修改。
+     */
+    public LearnAnnotationView recognizeBox(CurrentActor actor, UUID taskId, UUID annotationId,
+                                            LearnBoxOverrideRequest override, String purpose) {
+        requireTask(actor, taskId);
+        LearnAnnotationView existing = requireAnnotation(taskId, annotationId);
+        double[] box = override != null && override.x() != null && override.y() != null
+                && override.w() != null && override.h() != null
+                ? validatedBox(override.x(), override.y(), override.w(), override.h())
+                : new double[] { existing.x(), existing.y(), existing.w(), existing.h() };
+        List<LearnAnalysisService.BoxRecognition> results = analysisService.recognizeBoxes(
+                taskId,
+                List.of(new LearnAnalysisService.BoxTarget(annotationId, existing.imageId(),
+                        box[0], box[1], box[2], box[3])),
+                normalizePurpose(purpose));
+        LearnAnalysisService.BoxRecognition result = results.get(0);
+        if (!result.success()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, result.message());
+        }
+        taskRepository.updateAnnotationRecognizedText(taskId, annotationId, result.text(), Instant.now());
+        return requireAnnotation(taskId, annotationId);
+    }
+
+    /** 批量重新识别（ADR-0078 #149）：多个框拼成一张图一次 OCR，失败项保持原文本。 */
+    public LearnBoxRecognizeView recognizeBoxes(CurrentActor actor, UUID taskId,
+                                                LearnBoxRecognizeRequest request, String purpose) {
+        requireTask(actor, taskId);
+        List<LearnAnnotationView> annotations = taskRepository.findAnnotations(taskId);
+        Map<UUID, LearnAnnotationView> byId = new HashMap<>();
+        for (LearnAnnotationView annotation : annotations) {
+            byId.put(annotation.id(), annotation);
+        }
+        Map<UUID, double[]> overrides = new HashMap<>();
+        if (request.boxes() != null) {
+            for (LearnBoxRecognizeRequest.Box box : request.boxes()) {
+                overrides.put(box.annotationId(),
+                        validatedBox(box.x(), box.y(), box.w(), box.h()));
+            }
+        }
+        List<UUID> ids = request.annotationIds().stream().distinct().toList();
+        Map<UUID, LearnBoxRecognizeView.Item> items = new HashMap<>();
+        List<LearnAnalysisService.BoxTarget> targets = new ArrayList<>();
+        for (UUID id : ids) {
+            LearnAnnotationView annotation = byId.get(id);
+            if (annotation == null) {
+                items.put(id, new LearnBoxRecognizeView.Item(id, false, "", "未找到该题目"));
+                continue;
+            }
+            double[] box = overrides.get(id);
+            if (box == null) {
+                box = new double[] { annotation.x(), annotation.y(), annotation.w(), annotation.h() };
+            }
+            targets.add(new LearnAnalysisService.BoxTarget(id, annotation.imageId(),
+                    box[0], box[1], box[2], box[3]));
+        }
+        List<LearnAnalysisService.BoxRecognition> results = analysisService.recognizeBoxes(
+                taskId, targets, normalizePurpose(purpose));
+        Instant now = Instant.now();
+        for (LearnAnalysisService.BoxRecognition result : results) {
+            if (result.success()) {
+                taskRepository.updateAnnotationRecognizedText(taskId, result.annotationId(), result.text(), now);
+                items.put(result.annotationId(), new LearnBoxRecognizeView.Item(
+                        result.annotationId(), true, result.text(), ""));
+            } else {
+                items.put(result.annotationId(), new LearnBoxRecognizeView.Item(
+                        result.annotationId(), false, "", result.message()));
+            }
+        }
+        List<LearnBoxRecognizeView.Item> ordered = new ArrayList<>(ids.size());
+        for (UUID id : ids) {
+            ordered.add(items.getOrDefault(id,
+                    new LearnBoxRecognizeView.Item(id, false, "", "未处理")));
+        }
+        return new LearnBoxRecognizeView(ordered);
+    }
+
+    /**
+     * 删除标记框（ADR-0073 #128）：题目记录不删除，改为标记为正确；
+     * 模型标注的 auto_status 保留，统计口径仍把自动判错但最终正确计为 FP。
+     */
     @Transactional
     public void deleteAnnotation(CurrentActor actor, UUID taskId, UUID annotationId) {
         requireTask(actor, taskId);
-        LearnAnnotationView existing = taskRepository.findAnnotations(taskId).stream()
+        taskRepository.findAnnotations(taskId).stream()
                 .filter(a -> a.id().equals(annotationId))
                 .findFirst()
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
-        if (existing.autoStatus() != null) {
-            if (!taskRepository.markAnnotationDeleted(taskId, annotationId, Instant.now())) {
-                throw new ResponseStatusException(HttpStatus.NOT_FOUND);
-            }
-            return;
-        }
-        if (!taskRepository.deleteAnnotation(taskId, annotationId)) {
+        if (!taskRepository.markAnnotationCorrect(taskId, annotationId, Instant.now())) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
+    }
+
+    /** 保存题目修改版本或切换原始/修改版本（ADR-0074 #142）。 */
+    @Transactional
+    public LearnAnnotationView updateQuestion(CurrentActor actor, UUID taskId, UUID annotationId,
+                                              com.triagedeck.learn.api.LearnQuestionEditRequest request) {
+        requireTask(actor, taskId);
+        LearnAnnotationView existing = requireAnnotation(taskId, annotationId);
+        String editedText = existing.editedQuestionText() == null ? "" : existing.editedQuestionText();
+        if (request.questionText() != null) {
+            editedText = request.questionText().strip();
+        }
+        String activeVersion = existing.activeVersion() == null ? "ORIGINAL" : existing.activeVersion();
+        if (request.activeVersion() != null && !request.activeVersion().isBlank()) {
+            activeVersion = request.activeVersion().strip().toUpperCase(Locale.ROOT);
+        } else if (request.questionText() != null) {
+            activeVersion = "EDITED";
+        }
+        if (!"ORIGINAL".equals(activeVersion) && !"EDITED".equals(activeVersion)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        }
+        if ("EDITED".equals(activeVersion) && editedText.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        }
+        if (!taskRepository.updateAnnotationQuestion(taskId, annotationId, editedText,
+                activeVersion, Instant.now())) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+        return requireAnnotation(taskId, annotationId);
+    }
+
+    /** 多题合并为一题：合并文本写入首题修改版本，其余源题目保留并标记 merged_into（ADR-0074 #142）。 */
+    @Transactional
+    public LearnTaskView mergeQuestions(CurrentActor actor, UUID taskId,
+                                        com.triagedeck.learn.api.LearnQuestionMergeRequest request) {
+        requireTask(actor, taskId);
+        List<UUID> ids = request.annotationIds().stream().distinct().toList();
+        if (ids.size() < 2) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        }
+        List<LearnAnnotationView> all = taskRepository.findAnnotations(taskId);
+        Map<UUID, LearnAnnotationView> byId = new HashMap<>();
+        for (LearnAnnotationView annotation : all) {
+            byId.put(annotation.id(), annotation);
+        }
+        List<LearnAnnotationView> selected = new ArrayList<>();
+        for (UUID id : ids) {
+            LearnAnnotationView annotation = byId.get(id);
+            if (annotation == null || annotation.mergedInto() != null) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+            }
+            selected.add(annotation);
+        }
+        UUID targetId = selected.get(0).id();
+        List<String> texts = new ArrayList<>();
+        for (LearnAnnotationView annotation : selected) {
+            String text = displayedQuestionText(annotation);
+            if (!text.isBlank()) {
+                texts.add(text);
+            }
+        }
+        String mergedText = truncate(String.join("\n", texts), 20000);
+        if (mergedText.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        }
+        Instant now = Instant.now();
+        taskRepository.updateAnnotationQuestion(taskId, targetId, mergedText, "EDITED", now);
+        taskRepository.markAnnotationsMerged(taskId, ids.subList(1, ids.size()), targetId, now);
+        log.info("action=learn_questions_merged taskId={} targetId={} sources={}",
+                taskId, targetId, ids.size() - 1);
+        return detail(actor, taskId);
+    }
+
+    /** 题集拖拽排序（ADR-0074 #142）。 */
+    @Transactional
+    public LearnTaskView reorderQuestions(CurrentActor actor, UUID taskId,
+                                          com.triagedeck.learn.api.LearnQuestionOrderRequest request) {
+        requireTask(actor, taskId);
+        Set<UUID> owned = new java.util.HashSet<>();
+        for (LearnAnnotationView annotation : taskRepository.findAnnotations(taskId)) {
+            owned.add(annotation.id());
+        }
+        List<UUID> ids = request.annotationIds().stream().distinct().toList();
+        if (!owned.containsAll(ids)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        }
+        taskRepository.updateAnnotationOrder(taskId, ids, Instant.now());
+        return detail(actor, taskId);
+    }
+
+    private LearnAnnotationView requireAnnotation(UUID taskId, UUID annotationId) {
+        return taskRepository.findAnnotations(taskId).stream()
+                .filter(a -> a.id().equals(annotationId))
+                .findFirst()
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+    }
+
+    /** 当前展示文本：优先修改版本（activeVersion=EDITED 且修改版本非空），否则原始题目。 */
+    private static String displayedQuestionText(LearnAnnotationView annotation) {
+        String edited = annotation.editedQuestionText() == null ? "" : annotation.editedQuestionText();
+        if ("EDITED".equals(annotation.activeVersion()) && !edited.isBlank()) {
+            return edited;
+        }
+        String original = annotation.questionText() == null ? "" : annotation.questionText();
+        return original.isBlank() ? (annotation.stem() == null ? "" : annotation.stem()) : original;
     }
 
     public LearnTaskRepository.TaskRow requireTask(CurrentActor actor, UUID taskId) {

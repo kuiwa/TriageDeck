@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # 把服务器运行目录 /opt/triagedeck 的 git 工作树对齐到 origin/main。
+# 国内托管迁移后服务器应配置 origin -> https://gitee.com/altitude2021/TriageDeck.git，
+# GitHub 仅保留为备用远端 github。
 #
 #   ./scripts/sync-server-repo.sh            # 默认 /opt/triagedeck
 #   ./scripts/sync-server-repo.sh /some/dir

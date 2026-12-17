@@ -710,7 +710,7 @@ paths:
     delete:
       tags: [learn]
       operationId: deleteLearnTextbook
-      summary: 删除导入的教材（#35，权限 learn:curate；BUILTIN 不可删；有孩子档案引用需 force=true）
+      summary: 删除教材（#35，权限 learn:curate；含内置示例；有孩子档案引用需 force=true）
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
         - { name: force, in: query, required: false, schema: { type: boolean, default: false } }
@@ -1075,6 +1075,40 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /api/learn/tasks/{taskId}/document:
+    get:
+      tags: [learn]
+      operationId: getLearnTaskDocument
+      summary: 结构化完整试卷（#64，权限 learn:read）
+      parameters:
+        - { name: taskId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: 结构化试卷文档
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ExamDocument' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/learn/tasks/{taskId}/assets/{assetId}:
+    get:
+      tags: [learn]
+      operationId: getLearnExamAsset
+      summary: OCR 图片块裁剪资产（#65，权限 learn:read）
+      parameters:
+        - { name: taskId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: assetId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: JPEG 图片二进制
+          content:
+            image/jpeg: { schema: { type: string, format: binary } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   /api/learn/tasks/{taskId}/images/{imageId}:
     get:
       tags: [learn]
@@ -1227,7 +1261,126 @@ paths:
         - { name: taskId, in: path, required: true, schema: { type: string, format: uuid } }
         - { name: annotationId, in: path, required: true, schema: { type: string, format: uuid } }
       responses:
-        '204': { description: 已删除 }
+        '204': { description: 已标记为正确（保留题目） }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/learn/tasks/{taskId}/annotations/{annotationId}/question:
+    patch:
+      tags: [learn]
+      operationId: updateLearnQuestion
+      summary: 编辑题目版本/切换原始与修改版本（ADR-0074 #142，权限 learn:write）
+      parameters:
+        - { name: taskId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: annotationId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LearnQuestionEditRequest' }
+      responses:
+        '200':
+          description: 已更新题目版本
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LearnAnnotationView' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/learn/tasks/{taskId}/annotations/{annotationId}/recognize-box:
+    post:
+      tags: [learn]
+      operationId: recognizeLearnBox
+      summary: 单框 OCR 重新识别题目文字（ADR-0078 #149，权限 learn:write）
+      parameters:
+        - { name: taskId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: annotationId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: purpose, in: query, required: false, schema: { type: string } }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LearnBoxOverrideRequest' }
+      responses:
+        '200':
+          description: 已写入修改版本
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LearnAnnotationView' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/learn/tasks/{taskId}/annotations/recognize-boxes:
+    post:
+      tags: [learn]
+      operationId: recognizeLearnBoxes
+      summary: 批量 OCR 重新识别标记框文字（ADR-0078 #149，单次最多 8 个，权限 learn:write）
+      parameters:
+        - { name: taskId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: purpose, in: query, required: false, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LearnBoxRecognizeRequest' }
+      responses:
+        '200':
+          description: 逐框识别结果
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LearnBoxRecognizeView' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/learn/tasks/{taskId}/annotations/merge:
+    post:
+      tags: [learn]
+      operationId: mergeLearnQuestions
+      summary: 多题合并为一题（ADR-0074 #142，权限 learn:write）
+      parameters:
+        - { name: taskId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LearnQuestionMergeRequest' }
+      responses:
+        '200':
+          description: 合并后的任务详情
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LearnTaskView' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/learn/tasks/{taskId}/annotations/order:
+    patch:
+      tags: [learn]
+      operationId: reorderLearnQuestions
+      summary: 题集拖拽排序（ADR-0074 #142，权限 learn:write）
+      parameters:
+        - { name: taskId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LearnQuestionOrderRequest' }
+      responses:
+        '200':
+          description: 排序后的任务详情
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LearnTaskView' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -1918,7 +2071,7 @@ components:
 
     LearnChapterView:
       type: object
-      required: [id, ordinal, title, path, charCount, preview, knowledgePoints]
+      required: [id, ordinal, title, path, charCount, preview, content, knowledgePoints]
       properties:
         id: { type: string, format: uuid }
         parentId: { type: string, format: uuid, nullable: true }
@@ -1927,6 +2080,7 @@ components:
         path: { type: string }
         charCount: { type: integer, description: 本章切片总字数 }
         preview: { type: string, description: 首个切片前 120 字 }
+        content: { type: string, description: 本章完整正文（ADR-0076） }
         pageFrom: { type: integer, nullable: true }
         pageTo: { type: integer, nullable: true }
         knowledgePoints:
@@ -2122,6 +2276,79 @@ components:
         source: { type: string, enum: [MODEL, MANUAL] }
         autoStatus: { type: string, enum: [WRONG, CORRECT], nullable: true, description: 模型原始判定（ADR-0056） }
         questionText: { type: string, description: "完整题目原文（OCR 题块，含选项；ADR-0062；旧数据服务端按 OCR 诊断回推）" }
+        editedQuestionText: { type: string, description: "题目修改版本；重复编辑覆盖此字段（ADR-0074 #142）" }
+        activeVersion: { type: string, enum: [ORIGINAL, EDITED], description: 当前展示版本 }
+        mergedInto: { type: string, format: uuid, nullable: true, description: 合并目标题目 id }
+        sortOrder: { type: integer, nullable: true, description: 题集自定义排序 }
+        boxEdited: { type: boolean, description: "标记框被手动调整过（ADR-0078 #149）" }
+
+    LearnBoxOverrideRequest:
+      type: object
+      properties:
+        x: { type: number, minimum: 0, maximum: 1 }
+        y: { type: number, minimum: 0, maximum: 1 }
+        w: { type: number, exclusiveMinimum: 0, maximum: 1 }
+        h: { type: number, exclusiveMinimum: 0, maximum: 1 }
+
+    LearnBoxRecognizeRequest:
+      type: object
+      required: [annotationIds]
+      properties:
+        annotationIds:
+          type: array
+          minItems: 1
+          maxItems: 8
+          items: { type: string, format: uuid }
+        boxes:
+          type: array
+          maxItems: 8
+          items:
+            type: object
+            required: [annotationId, x, y, w, h]
+            properties:
+              annotationId: { type: string, format: uuid }
+              x: { type: number, minimum: 0, maximum: 1 }
+              y: { type: number, minimum: 0, maximum: 1 }
+              w: { type: number, exclusiveMinimum: 0, maximum: 1 }
+              h: { type: number, exclusiveMinimum: 0, maximum: 1 }
+
+    LearnBoxRecognizeView:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            required: [annotationId, success, questionText, message]
+            properties:
+              annotationId: { type: string, format: uuid }
+              success: { type: boolean }
+              questionText: { type: string }
+              message: { type: string }
+
+    LearnQuestionEditRequest:
+      type: object
+      properties:
+        questionText: { type: string, maxLength: 20000 }
+        activeVersion: { type: string, enum: [ORIGINAL, EDITED] }
+
+    LearnQuestionMergeRequest:
+      type: object
+      required: [annotationIds]
+      properties:
+        annotationIds:
+          type: array
+          minItems: 2
+          items: { type: string, format: uuid }
+
+    LearnQuestionOrderRequest:
+      type: object
+      required: [annotationIds]
+      properties:
+        annotationIds:
+          type: array
+          items: { type: string, format: uuid }
 
     LearnAnnotationRequest:
       type: object
@@ -2257,6 +2484,67 @@ components:
         w: { type: number }
         h: { type: number }
         text: { type: string }
+        type: { type: string }
+
+    ExamDocument:
+      type: object
+      required: [version, pages]
+      properties:
+        version: { type: integer }
+        pages:
+          type: array
+          items: { $ref: '#/components/schemas/ExamPage' }
+
+    ExamPage:
+      type: object
+      required: [imageId, ordinal, fileName, decorations, intro, sections]
+      properties:
+        imageId: { type: string, format: uuid }
+        ordinal: { type: integer }
+        fileName: { type: string }
+        decorations:
+          type: array
+          items: { $ref: '#/components/schemas/ExamBlock' }
+        intro:
+          type: array
+          items: { $ref: '#/components/schemas/ExamBlock' }
+        sections:
+          type: array
+          items: { $ref: '#/components/schemas/ExamSection' }
+
+    ExamSection:
+      type: object
+      required: [title, shared, questions]
+      properties:
+        title: { type: string }
+        shared:
+          type: array
+          items: { $ref: '#/components/schemas/ExamBlock' }
+        questions:
+          type: array
+          items: { $ref: '#/components/schemas/ExamQuestion' }
+
+    ExamQuestion:
+      type: object
+      required: [number, blocks]
+      properties:
+        number: { type: string }
+        blocks:
+          type: array
+          items: { $ref: '#/components/schemas/ExamBlock' }
+
+    ExamBlock:
+      type: object
+      required: [kind, type, text, x, y, w, h]
+      properties:
+        kind: { type: string }
+        type: { type: string }
+        text: { type: string }
+        x: { type: number }
+        y: { type: number }
+        w: { type: number }
+        h: { type: number }
+        assetId: { type: string, format: uuid, nullable: true }
 
     LearnTaskSummaryView:
       type: object

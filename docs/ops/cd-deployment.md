@@ -1,10 +1,20 @@
 # CD 自动部署（当前实现与执行清单）
 
-> 范围：**覆盖 GitHub Actions 对服务器的自动部署**，以及部署后浏览器可用的公网入口。
+> 范围：覆盖 **Gitee Go 日常自动部署 + GitHub Actions 手动备用部署**，以及部署后浏览器可用的公网入口。
 > 公网入口现在是 `https://app.kevivian.com`（nginx 统一反代），见 §0.1 与
 > [`reverse-proxy.md`](./reverse-proxy.md)。
 > 本文替代 `docs/ops/github-cd-deployment-checklist.md`（旧文档已停用，仅留作历史记录）。
-> 更新时间：2026-12-03。
+> 更新时间：2026-12-16。
+
+## 0.0 2026-12-16 国内托管迁移（ADR-0072）
+
+- **日常发布**：推 Gitee `main` → Gitee Go `.workflow/MasterPipeline.yml` → 测试 → 构建镜像并推送腾讯云 TCR → `triagedeck-deploy` / `deploy-server.sh`。
+- **备用发布**：GitHub Actions `.github/workflows/cd.yml` 仅 `workflow_dispatch` 手动触发，测试复用 `ci.yml`，同样推 TCR 并调用 `triagedeck-deploy`。
+- **代码同步**：`.github/workflows/sync-from-gitee.yml` 定时/手动从 Gitee `main` 快进同步到 GitHub `main`（使用 `GITHUB_TOKEN`，不会触发其他 GitHub workflow）。
+- **镜像仓库**：`compose.server.yml` 的 `TRIAGEDECK_IMAGE_REPOSITORY` 为必填变量，例如 `ccr.ccs.tencentyun.com/<namespace>/triagedeck`；服务器不再默认使用 GHCR。
+- **环境变量**：`TRIAGEDECK_CANONICAL_REGISTRY` 可选，仅在使用第三方 GHCR 代理时设为 `ghcr.io`；TCR 直连留空。
+- 完整方案、Gitee Go/TCR 前置步骤与额度切换流程见 [`git-hosting-failover.md`](./git-hosting-failover.md)。
+- 以下 §0.1 之后的 GHCR 代理、旧 CD-5/CD-14 记录为 2026-12-03 历史实现；新部署以本节与 `git-hosting-failover.md` 为准。
 
 ## 0.1 公网入口（2026-12-03 起，2026-12-07 增加官网）
 
@@ -88,7 +98,7 @@ curl -fsS \
 ## 0.3 服务器手动启动（与 CD 同一条命令）
 
 服务器上不要用 `docker compose up -d --build`：服务器没有源码构建步骤，`compose.server.yml`
-已把 app 固定为 GHCR 镜像（`build: !reset null`）。手动启动与 `scripts/deploy-server.sh`
+已把 app 固定为 TCR 已发布镜像（`build: !reset null`）。手动启动与 `scripts/deploy-server.sh`
 第 8 步使用同一组命令：
 
 ```bash
@@ -234,10 +244,12 @@ app 版本只由 `/opt/triagedeck/.env` 的两个变量决定，`compose.server.
 `image: <TRIAGEDECK_IMAGE_REPOSITORY>:<TRIAGEDECK_IMAGE_TAG>`：
 
 ```dotenv
+# 必填，镜像仓库（腾讯云 TCR 个人版）
+TRIAGEDECK_IMAGE_REPOSITORY=ccr.ccs.tencentyun.com/<namespace>/triagedeck
 # 必填，镜像 tag。CD 每次部署自动改写为当次 main 的 40 位 commit SHA
 TRIAGEDECK_IMAGE_TAG=4c2372e5d5402a90e63d526bc515d34eac580ec4
-# 可选，默认 ghcr.dockerproxy.net/kuiwa/triagedeck
-TRIAGEDECK_IMAGE_REPOSITORY=ghcr.dockerproxy.net/kuiwa/triagedeck
+# 可选，仅在使用第三方 GHCR 代理时设置为 ghcr.io；TCR 直连请留空或不设置
+# TRIAGEDECK_CANONICAL_REGISTRY=ghcr.io
 ```
 
 手动切换版本：
@@ -246,7 +258,7 @@ TRIAGEDECK_IMAGE_REPOSITORY=ghcr.dockerproxy.net/kuiwa/triagedeck
 cd /opt/triagedeck
 tag=COMMIT_SHA_HERE
 repo="$(sed -n 's/^TRIAGEDECK_IMAGE_REPOSITORY=//p' .env)"
-repo="${repo:-ghcr.dockerproxy.net/kuiwa/triagedeck}"
+: "${repo:?set TRIAGEDECK_IMAGE_REPOSITORY in .env}"
 sed -i "s/^TRIAGEDECK_IMAGE_TAG=.*/TRIAGEDECK_IMAGE_TAG=$tag/" .env
 docker pull "$repo:$tag"
 docker compose -f docker-compose.yml -f compose.server.yml up -d --wait --wait-timeout 420 app
@@ -334,8 +346,7 @@ docker pull ghcr.dockerproxy.net/kuiwa/triagedeck:397831e21c175951353a35421f530d
 - `ps -q app` 无输出说明当前没有运行中的 app，脚本会以
   「An existing app container is required so a failed deployment can be rolled back.」退出；
   先按 §0.3 起栈再执行部署脚本。
-- 脚本只在本地没有该 tag 时才拉取；镜像仓库不是 `ghcr.io` 时会与 `ghcr.io` 比对 manifest digest，
-  取不到只告警、不阻断。
+- 脚本只在本地没有该 tag 时才拉取；仅当配置了 `TRIAGEDECK_CANONICAL_REGISTRY`（如 GHCR 代理设为 `ghcr.io`）时才会与可信源比对 manifest digest，取不到只告警、不阻断；TCR 直连时不做该项校验。
 
 #### 成功判据
 
@@ -360,14 +371,21 @@ curl -fsS http://127.0.0.1:8080/actuator/health
 ## 1. 部署链路
 
 ```text
-push / merge to main
-  → CI(frontend build + test) success
-  → CD(workflow_run)
-      → publish：Dockerfile 构建前端并打入应用镜像，再推送 ghcr.io/kuiwa/triagedeck:<commit-sha> 与 :latest
-      → deploy ：Actions runner 通过 SSH（BatchMode + 固定 host key）
-                 上传 docker-compose.yml、compose.server.yml、
-                      scripts/deploy-server.sh 到 /tmp/triagedeck-deploy-<sha>
-                 执行 deploy-server.sh <sha> <stage_dir>
+[日常] push / merge to Gitee main
+  → Gitee Go .workflow/MasterPipeline.yml
+      → 测试（JDK 21，./gradlew test --no-daemon）
+      → build@docker：Dockerfile 构建前端并打入应用镜像，推送 TCR/<namespace>/triagedeck:<commit-sha>
+      → shell@agent（服务器主机组）：暂存文件到 /tmp/triagedeck-deploy-<sha>
+          → triagedeck-deploy <sha> <stage_dir>（flock + 权威 SHA + 当前 tag 仲裁）
+          → deploy-server.sh <sha> <stage_dir>
+
+[备用] Gitee Go 额度耗尽时 GitHub Actions 手动触发 workflow_dispatch
+  → test（复用 ci.yml）
+  → publish：构建并推送同一个 TCR 仓库
+  → deploy ：Actions runner 通过 SSH 上传文件并执行 triagedeck-deploy <sha> <stage_dir>
+
+[代码备份] GitHub Actions sync-from-gitee（cron 30 分钟 + 手动）
+  → fetch Gitee main → fast-forward GitHub main（GITHUB_TOKEN，不触发其他 workflow）
 ```
 
 PR（目标为 `main`）仍运行现有 Compose 校验和后端测试，但跳过前端构建；任何 push 到 `main`（包括 PR 合并和直接 push）都会在 CI 中运行 `npm ci` 和 `npm run build`。发布镜像构建时也会从同一提交的 `frontend/` 源码重新生成前端静态资源并打入 Boot JAR；构建产物不需要提交到仓库。
@@ -381,7 +399,7 @@ PR（目标为 `main`）仍运行现有 Compose 校验和后端测试，但跳�
 5. 天气规则：创建服务器配置目录 `/opt/triagedeck/weather/`，把旧的单文件布局（`.env` 的 `WEATHER_RULES_HOST_FILE` 或部署目录根部同名文件）迁移进来，并确保 `.env` 有 `WEATHER_RULES_HOST_DIR`。**不下发规则文件**：目录为空时由应用用默认配置生成。该目录存在但不是目录、或规则文件存在但不是普通文件时直接报错退出；
 6. 用 `docker compose config --quiet` 校验配置；
 7. 把 `.env` 的 tag 改为本次 SHA；
-8. 镜像就绪：本地已有 `<repository>:<sha>` 则跳过拉取；否则经 `compose.server.yml` 配置的镜像仓库拉取（单次 `timeout 900`，最多 3 次）。仓库不是 `ghcr.io` 时，先用 `ghcr.io` 的 manifest digest 校验镜像代理返回的是同一镜像；
+8. 镜像就绪：本地已有 `<repository>:<sha>` 则跳过拉取；否则经 `compose.server.yml` 配置的镜像仓库拉取（单次 `timeout 180`，最多 4 次）。TCR 直连时跳过 digest 校验；仅当配置了 `TRIAGEDECK_CANONICAL_REGISTRY`（例如 GHCR 代理设为 `ghcr.io`）时才做跨仓库 manifest digest 校验与回退；
 9. `compose up -d --wait`（postgres/keycloak/kafka/redis/app）→ `compose run --rm kafka-init`；
 10. **健康判据（方案甲）**：
    - 硬判据：`http://127.0.0.1:8080/actuator/health` 返回 `UP`；
@@ -407,6 +425,7 @@ PR（目标为 `main`）仍运行现有 Compose 校验和后端测试，但跳�
 | CD-12 | 端口绑定 | 已完成 | `compose.server.yml`：app `${TRIAGEDECK_APP_HOST_BIND:-127.0.0.1}:8080:8080`、keycloak `${TRIAGEDECK_KEYCLOAK_HOST_BIND:-127.0.0.1}:8081:8080`；postgres/kafka/redis 不发布宿主端口。默认只留 loopback 给 nginx（ADR-0024），排障时才在 `.env` 改回 `0.0.0.0` |
 | CD-14 | 镜像拉取加固 | 已完成 | 单次 `docker pull` 限时 180s、最多 4 次（挂死时逼出新连接），代理失败回退直连 `ghcr.io`。run 47127002381（merge `4c2372e5`）deploy 97s 全绿 |
 | CD-13 | Compose 文件收敛为两个 | 已完成 | 删除 `docker-compose.public.yml`、`compose.debug.yml`；`compose.server.yml` 用 `include:` 引用 `docker-compose.yml` 并只覆盖服务器差异；公网地址统一走 `KEYCLOAK_PUBLIC_URL`；两个文件都去掉 profiles（`up -d` = 全栈）。用法见 §0 |
+| CD-15 | 国内托管迁移（Gitee Go + TCR + GitHub 备用） | 仓库侧已完成，云端待配置 | ADR-0072：Gitee Go 自动发布、GitHub `cd.yml` 手动备用、`sync-from-gitee` 同步、`triagedeck-deploy` 仲裁；详见 [`git-hosting-failover.md`](./git-hosting-failover.md) |
 
 ### 2.1 最近一次部署尝试（2026-12-03 17:16–17:31）
 
@@ -514,16 +533,15 @@ postgres/kafka/redis             healthy   无宿主端口
 
 ## 3. 必须由你做的事
 
-### 3.1 Actions Secrets（已完成，2026-12-03）
+### 3.1 Actions Secrets（2026-12-16 增补 TCR）
 
 GitHub 仓库 → **Settings → Secrets and variables → Actions → Repository secrets**，确认以下名称存在：
 
-- `DEPLOY_HOST`
-- `DEPLOY_USER`
-- `DEPLOY_SSH_PRIVATE_KEY`
-- `DEPLOY_KNOWN_HOSTS`
+- 部署：`DEPLOY_HOST`、`DEPLOY_USER`、`DEPLOY_SSH_PRIVATE_KEY`、`DEPLOY_KNOWN_HOSTS`、`DEPLOY_PORT`（建议显式写 `22`）
+- 腾讯云 TCR（2026-12-16 新增，仅 GitHub 备用发布使用）：`TCR_REGISTRY`、`TCR_NAMESPACE`、`TCR_USERNAME`、`TCR_PASSWORD`；Gitee Go 日常发布改用「凭证管理」中的 Docker Registry 凭据（`build@docker` 的 `type: cert` + `certificate`）
+- 可选：`GITEE_REPO_URL`（仅 Gitee 仓库改为私有时使用）
 
-`DEPLOY_PORT` 建议显式写 `22`（工作流允许缺省，显式设置更清晰）。**不要把任何值发到聊天或提交到仓库。**
+`sync-from-gitee.yml` 使用 `GITHUB_TOKEN`，无需额外 Secret；`cd.yml` 仅 `workflow_dispatch` 手动触发。**不要把任何值发到聊天或提交到仓库。**
 
 各 Secret 的取值来源：
 

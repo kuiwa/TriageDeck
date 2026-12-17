@@ -86,6 +86,23 @@ public class LearnUploadStore {
         deleteDirectory("previews/" + taskId);
     }
 
+    /** 保存从原图裁剪出的 OCR 图片块（ADR-0082 / 任务 159）。 */
+    public String saveAsset(UUID taskId, UUID imageId, UUID assetId, byte[] bytes) {
+        String relative = taskId + "/assets/" + imageId + "/" + assetId + ".jpg";
+        Path target = resolveInternal(relative);
+        try {
+            Files.createDirectories(target.getParent());
+            Files.write(target, bytes, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
+        } catch (IOException e) {
+            throw new UncheckedIOException("Cannot write asset " + relative, e);
+        }
+        return relative;
+    }
+
+    public void deleteImageAssets(UUID taskId, UUID imageId) {
+        deleteDirectory(taskId + "/assets/" + imageId);
+    }
+
     /** 预览图（ADR-0056 #88）：按需生成并缓存到预览目录，不改变原图存储路径。 */
     public Path previewPath(UUID taskId, UUID imageId) {
         return resolveInternal("previews/" + taskId + "/" + imageId + ".jpg");

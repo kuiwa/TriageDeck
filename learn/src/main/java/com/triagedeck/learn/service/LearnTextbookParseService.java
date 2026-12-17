@@ -244,7 +244,7 @@ public class LearnTextbookParseService {
         List<LearnTextbookImportRequest.Chapter> chapters =
                 KnowledgePointGenerator.apply(TextbookTreeBuilder.build(parsed.blocks()));
         List<String> warnings = new ArrayList<>(parsed.warnings());
-        warnings.add("请补全学科与年级：错题定位按「学科 + 年级」精确匹配孩子的生效年级");
+        warnings.add("请补全学科与年级：错题定位按「学科 + 年级」精确匹配学生的生效年级");
 
         TextbookStructureNormalizer.Report report = parsed.report() == null
                 ? TextbookStructureNormalizer.Report.empty() : parsed.report();

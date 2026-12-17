@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { imageObjectUrl, learnApi, type Annotation, type Chapter, type Task } from "../api";
 
 /**
@@ -12,8 +13,6 @@ import { imageObjectUrl, learnApi, type Annotation, type Chapter, type Task } fr
 const ERROR_TYPES = ["计算错误", "概念错误", "审题错误", "书写错误", "其他"];
 const QUESTION_TYPES = ["选择", "填空", "计算", "解答", "阅读", "写作", "听力", "实验", "其他", "未分类"];
 
-type Mode = "view" | "edit";
-type Filter = "wrong" | "deleted" | "hidden";
 type Corner = "nw" | "ne" | "sw" | "se";
 
 interface Draft {
@@ -41,17 +40,21 @@ export function AnnotationCanvas(props: {
   task: Task;
   modelId?: string;
   purpose?: string;
+  /** 顶部「更多操作」卡片里的挂载点：图片缩放/隐藏等按钮合并到该卡片（ADR-0076）。 */
+  moreActionsHost: HTMLElement | null;
   onChanged: () => Promise<void>;
   onError: (message: string) => void;
 }) {
   const { task } = props;
   const [imageIndex, setImageIndex] = useState(0);
   const [imageUrl, setImageUrl] = useState<string | null>(null);
-  const [mode, setMode] = useState<Mode>("view");
   const [zoom, setZoom] = useState(1);
-  const [filter, setFilter] = useState<Filter>("wrong");
   const [hideImage, setHideImage] = useState(false);
+  const [hideMarkers, setHideMarkers] = useState(false);
+  const [hidePage, setHidePage] = useState(false);
   const [singleBusy, setSingleBusy] = useState(false);
+  const [recognizing, setRecognizing] = useState(false);
+  const [batchRecognizing, setBatchRecognizing] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [pendingById, setPendingById] = useState<Record<string, Draft>>({});
@@ -61,11 +64,25 @@ export function AnnotationCanvas(props: {
   const [questionType, setQuestionType] = useState(QUESTION_TYPES[QUESTION_TYPES.length - 1]);
   const [chapterId, setChapterId] = useState("");
   const [chapters, setChapters] = useState<Chapter[]>([]);
+  const [formOffset, setFormOffset] = useState({ x: 0, y: 0 });
+  const [formDragging, setFormDragging] = useState(false);
   const surfaceRef = useRef<HTMLDivElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
+  const formRef = useRef<HTMLDivElement>(null);
+  const stemRef = useRef<HTMLTextAreaElement>(null);
   const dragStart = useRef<{ x: number; y: number } | null>(null);
   const interaction = useRef<BoxInteraction | null>(null);
   const pendingRef = useRef<Record<string, Draft>>({});
+  const formDragRef = useRef<{
+    timer: number | null;
+    active: boolean;
+    startX: number;
+    startY: number;
+    originX: number;
+    originY: number;
+    pointerId: number;
+  }>({ timer: null, active: false, startX: 0, startY: 0, originX: 0, originY: 0, pointerId: -1 });
+  const formDragCleanupRef = useRef<(() => void) | null>(null);
   const panRef = useRef<{
     timer: number | null;
     active: boolean;
@@ -93,12 +110,17 @@ export function AnnotationCanvas(props: {
     setErrorType(ERROR_TYPES[0]);
     setQuestionType(QUESTION_TYPES[QUESTION_TYPES.length - 1]);
     setChapterId("");
+    setFormOffset({ x: 0, y: 0 });
+    setFormDragging(false);
   };
 
   useEffect(() => {
-    setMode("view");
     setZoom(1);
     setImageIndex(0);
+    setHideMarkers(false);
+    setHidePage(false);
+    setRecognizing(false);
+    setBatchRecognizing(false);
     resetEditingState();
   }, [task.id]);
 
@@ -160,32 +182,77 @@ export function AnnotationCanvas(props: {
 
   const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
 
-  const exitEdit = () => {
-    setMode("view");
-    resetEditingState();
+  const restoreFields = (annotation: Annotation) => {
+    setLabel(annotation.label);
+    setStem(annotation.stem ?? "");
+    setErrorType(annotation.errorType || ERROR_TYPES[0]);
+    setQuestionType(annotation.questionType || "未分类");
+    setChapterId(annotation.chapterId ?? "");
+  };
+
+  const boxChanged = selected
+    ? (() => {
+        const pending = pendingById[selected.id];
+        return !!pending && (pending.x !== selected.x || pending.y !== selected.y
+          || pending.w !== selected.w || pending.h !== selected.h);
+      })()
+    : false;
+  const fieldsChanged = selected
+    ? label !== selected.label
+      || stem !== (selected.stem ?? "")
+      || errorType !== (selected.errorType || ERROR_TYPES[0])
+      || questionType !== (selected.questionType || "未分类")
+      || chapterId !== (selected.chapterId ?? "")
+    : false;
+  const isDirty = draft !== null || boxChanged || fieldsChanged;
+
+  const discardDirty = () => {
+    if (draft) {
+      setDraft(null);
+      if (!selected) {
+        setLabel("");
+        setStem("");
+        setErrorType(ERROR_TYPES[0]);
+        setQuestionType(QUESTION_TYPES[QUESTION_TYPES.length - 1]);
+        setChapterId("");
+      }
+    }
+    if (selected) {
+      updatePending(selected.id, null);
+      restoreFields(selected);
+    }
   };
 
   const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
     if (!image) return;
-    if (mode !== "edit") {
-      // 图片查看模式：左键长按后拖动平移图片（ADR-0069 #124）
-      if (panRef.current.timer !== null) window.clearTimeout(panRef.current.timer);
-      panRef.current = {
-        timer: window.setTimeout(() => {
-          panRef.current.active = true;
-        }, 250),
-        active: false,
-        startX: event.clientX,
-        startY: event.clientY,
-        scrollLeft: viewportRef.current?.scrollLeft ?? 0,
-        scrollTop: viewportRef.current?.scrollTop ?? 0,
-      };
+    if (event.button !== undefined && event.button !== 0) return;
+    if (isDirty) {
+      event.preventDefault();
+      const shouldSave = window.confirm("当前修改未保存，是否保存？");
+      void (async () => {
+        if (shouldSave) {
+          await saveCurrent();
+        } else {
+          discardDirty();
+        }
+      })();
       return;
     }
-    const point = ratio(event.clientX, event.clientY);
-    dragStart.current = point;
-    setDraft({ x: point.x, y: point.y, w: 0, h: 0 });
-    setSelectedId(null);
+    if (panRef.current.timer !== null) window.clearTimeout(panRef.current.timer);
+    panRef.current = {
+      timer: window.setTimeout(() => {
+        panRef.current.active = true;
+        dragStart.current = null;
+        setDraft(null);
+      }, 250),
+      active: false,
+      startX: event.clientX,
+      startY: event.clientY,
+      scrollLeft: viewportRef.current?.scrollLeft ?? 0,
+      scrollTop: viewportRef.current?.scrollTop ?? 0,
+    };
+    dragStart.current = ratio(event.clientX, event.clientY);
+    setDraft(null);
     event.currentTarget.setPointerCapture(event.pointerId);
   };
 
@@ -206,9 +273,9 @@ export function AnnotationCanvas(props: {
   };
 
   const onPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (mode !== "edit") {
-      const pan = panRef.current;
-      if (pan.active && viewportRef.current) {
+    const pan = panRef.current;
+    if (pan.active) {
+      if (viewportRef.current) {
         viewportRef.current.scrollLeft = pan.scrollLeft - (event.clientX - pan.startX);
         viewportRef.current.scrollTop = pan.scrollTop - (event.clientY - pan.startY);
       }
@@ -233,6 +300,22 @@ export function AnnotationCanvas(props: {
     }
     const start = dragStart.current;
     if (!start) return;
+    const movedEnough = Math.abs(event.clientX - pan.startX) > 4
+      || Math.abs(event.clientY - pan.startY) > 4;
+    if (!movedEnough) return;
+    if (pan.timer !== null) {
+      window.clearTimeout(pan.timer);
+      pan.timer = null;
+    }
+    if (!draft) {
+      setSelectedId(null);
+      setLabel("");
+      setStem("");
+      setErrorType(ERROR_TYPES[0]);
+      setQuestionType(QUESTION_TYPES[QUESTION_TYPES.length - 1]);
+      setChapterId("");
+      setFormOffset({ x: 0, y: 0 });
+    }
     setDraft({
       x: Math.min(start.x, point.x),
       y: Math.min(start.y, point.y),
@@ -247,7 +330,6 @@ export function AnnotationCanvas(props: {
       panRef.current.timer = null;
     }
     panRef.current.active = false;
-    if (mode !== "edit") return;
     const active = interaction.current;
     interaction.current = null;
     if (active) {
@@ -266,10 +348,10 @@ export function AnnotationCanvas(props: {
     }
   };
 
-  const saveDraft = async () => {
+  const saveDraft = async (): Promise<boolean> => {
     if (!image || !draft || !label.trim()) {
       props.onError("请先框选区域并填写错题描述");
-      return;
+      return false;
     }
     try {
       const point = chapters.find(chapter => chapter.id === chapterId)?.knowledgePoints[0]?.id ?? null;
@@ -291,14 +373,20 @@ export function AnnotationCanvas(props: {
       setLabel("");
       setStem("");
       setQuestionType(QUESTION_TYPES[QUESTION_TYPES.length - 1]);
+      setFormOffset({ x: 0, y: 0 });
       await props.onChanged();
+      return true;
     } catch (e) {
       props.onError(e instanceof Error ? e.message : String(e));
+      return false;
     }
   };
 
-  const saveSelected = async () => {
-    if (!selected || !label.trim()) return;
+  const saveSelected = async (): Promise<boolean> => {
+    if (!selected || !label.trim()) {
+      props.onError("请填写错题描述");
+      return false;
+    }
     try {
       const box = pendingById[selected.id]
         ?? { x: selected.x, y: selected.y, w: selected.w, h: selected.h };
@@ -319,35 +407,19 @@ export function AnnotationCanvas(props: {
       });
       updatePending(selected.id, null);
       setSelectedId(null);
+      setFormOffset({ x: 0, y: 0 });
       await props.onChanged();
+      return true;
     } catch (e) {
       props.onError(e instanceof Error ? e.message : String(e));
+      return false;
     }
   };
 
-  const toggleWrong = async () => {
-    if (!selected) return;
-    const nextStatus: "WRONG" | "CORRECT" = selected.status === "WRONG" ? "CORRECT" : "WRONG";
-    const nextLabel = nextStatus === "WRONG" && selected.label === "题目" ? "错题" : selected.label;
-    try {
-      await learnApi.updateAnnotation(task.id, selected.id, {
-        imageId: selected.imageId,
-        x: selected.x,
-        y: selected.y,
-        w: selected.w,
-        h: selected.h,
-        label: nextLabel,
-        errorType: selected.errorType,
-        questionType: selected.questionType,
-        status: nextStatus,
-        stem: selected.stem ?? "",
-        chapterId: selected.chapterId,
-        knowledgePointId: selected.knowledgePointId,
-      });
-      await props.onChanged();
-    } catch (e) {
-      props.onError(e instanceof Error ? e.message : String(e));
-    }
+  const saveCurrent = async (): Promise<boolean> => {
+    if (draft) return saveDraft();
+    if (selected) return saveSelected();
+    return true;
   };
 
   const removeSelected = async () => {
@@ -356,6 +428,7 @@ export function AnnotationCanvas(props: {
       await learnApi.deleteAnnotation(task.id, selected.id);
       updatePending(selected.id, null);
       setSelectedId(null);
+      setFormOffset({ x: 0, y: 0 });
       await props.onChanged();
     } catch (e) {
       props.onError(e instanceof Error ? e.message : String(e));
@@ -363,14 +436,11 @@ export function AnnotationCanvas(props: {
   };
 
   const pick = (annotation: Annotation) => {
-    if (mode !== "edit" || annotation.status === "DELETED") return;
+    if (annotation.status === "DELETED") return;
     setSelectedId(annotation.id);
     setDraft(null);
-    setLabel(annotation.label);
-    setStem(annotation.stem ?? "");
-    setErrorType(annotation.errorType || ERROR_TYPES[0]);
-    setQuestionType(annotation.questionType || "未分类");
-    setChapterId(annotation.chapterId ?? "");
+    setFormOffset({ x: 0, y: 0 });
+    restoreFields(annotation);
     // 选中错题标签后自动滚动到图片中该题的位置（ADR-0069 #124）
     window.requestAnimationFrame(() => {
       const target = surfaceRef.current?.querySelector(
@@ -386,7 +456,6 @@ export function AnnotationCanvas(props: {
     kind: "move" | "resize",
     corner?: Corner,
   ) => {
-    if (mode !== "edit") return;
     event.stopPropagation();
     const origin = pendingById[annotation.id]
       ?? { x: annotation.x, y: annotation.y, w: annotation.w, h: annotation.h };
@@ -402,19 +471,156 @@ export function AnnotationCanvas(props: {
     event.currentTarget.setPointerCapture(event.pointerId);
   };
 
+  const stopFormDragSession = () => {
+    const drag = formDragRef.current;
+    if (drag.timer !== null) {
+      window.clearTimeout(drag.timer);
+      drag.timer = null;
+    }
+    if (drag.active) {
+      drag.active = false;
+      setFormDragging(false);
+    }
+    formDragCleanupRef.current?.();
+    formDragCleanupRef.current = null;
+  };
+
+  const onFormPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    const target = event.target as HTMLElement;
+    if (target.closest("button, a, option")) return;
+    if (formDragRef.current.timer !== null) window.clearTimeout(formDragRef.current.timer);
+    formDragCleanupRef.current?.();
+    const formEl = formRef.current;
+    const pointerId = event.pointerId;
+    const drag = formDragRef.current;
+    drag.active = false;
+    drag.startX = event.clientX;
+    drag.startY = event.clientY;
+    drag.originX = formOffset.x;
+    drag.originY = formOffset.y;
+    drag.pointerId = pointerId;
+    drag.timer = window.setTimeout(() => {
+      drag.timer = null;
+      drag.active = true;
+      setFormDragging(true);
+      try {
+        formEl?.setPointerCapture(pointerId);
+      } catch {
+        // 浏览器不支持 pointer capture 时仍按普通拖动处理
+      }
+    }, 350);
+
+    const onMove = (moveEvent: PointerEvent) => {
+      if (moveEvent.pointerId !== pointerId) return;
+      if (!drag.active) {
+        if (Math.abs(moveEvent.clientX - drag.startX) > 8 || Math.abs(moveEvent.clientY - drag.startY) > 8) {
+          if (drag.timer !== null) {
+            window.clearTimeout(drag.timer);
+            drag.timer = null;
+          }
+        }
+        return;
+      }
+      moveEvent.preventDefault();
+      setFormOffset({
+        x: drag.originX + moveEvent.clientX - drag.startX,
+        y: drag.originY + moveEvent.clientY - drag.startY,
+      });
+    };
+    const finish = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", finish);
+      window.removeEventListener("pointercancel", finish);
+      if (formDragCleanupRef.current === finish) formDragCleanupRef.current = null;
+      if (drag.timer !== null) {
+        window.clearTimeout(drag.timer);
+        drag.timer = null;
+      }
+      if (drag.active) {
+        drag.active = false;
+        setFormDragging(false);
+      }
+    };
+    window.addEventListener("pointermove", onMove, { passive: false });
+    window.addEventListener("pointerup", finish);
+    window.addEventListener("pointercancel", finish);
+    formDragCleanupRef.current = finish;
+  };
+
+  const closeEditor = () => {
+    stopFormDragSession();
+    resetEditingState();
+  };
+
+  useEffect(() => {
+    const handlePointerDown = (event: PointerEvent) => {
+      if (!draft && !selected) return;
+      const target = event.target;
+      if (target instanceof Node && formRef.current?.contains(target)) return;
+      // 标记框及其缩放手柄由自身的 pointerdown 处理拖拽/缩放，不能当作“点击编辑框外”而关闭编辑框
+      const boxEl = target instanceof Element ? target.closest(".box[data-annotation-id]") : null;
+      if (boxEl && !draft) {
+        const boxId = boxEl.getAttribute("data-annotation-id");
+        if (boxId === selectedId) return;
+        if (!isDirty) return;
+      }
+      if (isDirty) {
+        event.preventDefault();
+        event.stopPropagation();
+        const shouldSave = window.confirm("当前修改未保存，是否保存？");
+        if (shouldSave) {
+          void saveCurrent().then(saved => {
+            if (saved) closeEditor();
+          });
+        } else {
+          discardDirty();
+          closeEditor();
+        }
+        return;
+      }
+      closeEditor();
+    };
+    document.addEventListener("pointerdown", handlePointerDown, true);
+    return () => document.removeEventListener("pointerdown", handlePointerDown, true);
+  });
+
+  const recognizeSelected = async () => {
+    if (!selected || recognizing) return;
+    const box = pendingById[selected.id]
+      ?? { x: selected.x, y: selected.y, w: selected.w, h: selected.h };
+    setRecognizing(true);
+    try {
+      await learnApi.recognizeBox(task.id, selected.id, box, props.purpose);
+      updatePending(selected.id, null);
+      await props.onChanged();
+    } catch (e) {
+      props.onError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setRecognizing(false);
+    }
+  };
+
+  useEffect(() => {
+    const el = stemRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.max(el.scrollHeight, 44)}px`;
+  }, [stem, selectedId, draft]);
+
+  useEffect(() => stopFormDragSession, []);
+
   if (task.images.length === 0) {
     return <p className="empty">还没有图片，先上传已批改的试卷或作业照片。</p>;
   }
 
   const activeImageAnnotations = task.annotations.filter(
-    annotation => annotation.imageId === image?.id
-      && (annotation.status === "WRONG" || annotation.status === "DELETED"),
+    annotation => annotation.imageId === image?.id && annotation.status === "WRONG",
   );
-  const wrongAnnotations = activeImageAnnotations.filter(annotation => annotation.status === "WRONG");
-  const deletedAnnotations = activeImageAnnotations.filter(annotation => annotation.status === "DELETED");
-  const visibleAnnotations = filter === "hidden" ? []
-    : filter === "deleted" ? deletedAnnotations
-    : wrongAnnotations;
+  const visibleAnnotations = hideMarkers ? [] : activeImageAnnotations;
+  const editedBoxAnnotations = task.annotations.filter(
+    annotation => annotation.boxEdited && annotation.imageId === image?.id
+      && annotation.status !== "DELETED" && !annotation.mergedInto,
+  );
   const zoomIn = () => setZoom(prev => Math.min(MAX_ZOOM, Number((prev + ZOOM_STEP).toFixed(2))));
   const zoomOut = () => setZoom(prev => Math.max(MIN_ZOOM, Number((prev - ZOOM_STEP).toFixed(2))));
 
@@ -431,6 +637,27 @@ export function AnnotationCanvas(props: {
     }
   };
 
+  const recognizeEditedBoxes = async () => {
+    if (editedBoxAnnotations.length === 0 || batchRecognizing) return;
+    setBatchRecognizing(true);
+    try {
+      const ids = editedBoxAnnotations.map(annotation => annotation.id);
+      let failedCount = 0;
+      for (let i = 0; i < ids.length; i += 8) {
+        const result = await learnApi.recognizeBoxes(task.id, ids.slice(i, i + 8), props.purpose);
+        failedCount += result.items.filter(item => !item.success).length;
+      }
+      await props.onChanged();
+      if (failedCount > 0) {
+        props.onError(`有 ${failedCount} 个框未能识别文字，请手动修改题目`);
+      }
+    } catch (e) {
+      props.onError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBatchRecognizing(false);
+    }
+  };
+
   const formAnchor = draft
     ?? (selected ? (pendingById[selected.id] ?? selected) : null);
   const formStyle: React.CSSProperties | undefined = formAnchor
@@ -439,6 +666,7 @@ export function AnnotationCanvas(props: {
         top: formAnchor.y + formAnchor.h < 0.52
           ? `${(formAnchor.y + formAnchor.h) * 100}%`
           : `${Math.max(0, formAnchor.y - 0.32) * 100}%`,
+        transform: `translate(${formOffset.x}px, ${formOffset.y}px)`,
       }
     : undefined;
 
@@ -449,9 +677,15 @@ export function AnnotationCanvas(props: {
           <button
             key={item.id}
             className={index === imageIndex ? "active" : ""}
+            title={index === imageIndex ? "点击显示/隐藏图片与错题标签" : `切换到第 ${item.ordinal} 页`}
             onClick={() => {
+              if (index === imageIndex) {
+                setHidePage(prev => !prev);
+                return;
+              }
               setImageIndex(index);
               setZoom(1);
+              setHidePage(false);
               setSelectedId(null);
               setDraft(null);
               setPendingById({});
@@ -471,20 +705,8 @@ export function AnnotationCanvas(props: {
         ))}
       </div>
 
-      <div className="annotator-toolbar">
-        <div className="annotator-zoom">
-          <button onClick={zoomOut} disabled={zoom <= MIN_ZOOM} title="缩小">
-            －
-          </button>
-          <span>{Math.round(zoom * 100)}%</span>
-          <button onClick={zoomIn} disabled={zoom >= MAX_ZOOM} title="放大">
-            ＋
-          </button>
-          <button onClick={() => setZoom(1)} disabled={zoom === 1}>
-            适应宽度
-          </button>
-        </div>
-        <div className="annotator-mode">
+      {props.moreActionsHost && createPortal(
+        <div className="annotator-more-actions-body">
           <button
             className="learn-secondary"
             disabled={singleBusy || task.status === "ANALYZING" || !image || image.analyzed}
@@ -495,62 +717,72 @@ export function AnnotationCanvas(props: {
           </button>
           <button
             className="learn-secondary"
+            disabled={batchRecognizing || editedBoxAnnotations.length === 0}
+            onClick={() => void recognizeEditedBoxes()}
+            title="把手动调整过大小的标记框拼成一张图，一次 OCR 重新识别题目文字"
+          >
+            {batchRecognizing ? "重新识别中…" : `重新识别手动修改框（${editedBoxAnnotations.length}）`}
+          </button>
+          <button
+            className="learn-secondary"
             onClick={() => setHideImage(prev => !prev)}
             title={hideImage ? "显示图片与标注框" : "隐藏图片区域，保留标注列表与编辑"}
           >
             {hideImage ? "显示图片" : "隐藏图片"}
           </button>
-          {mode === "view" ? (
-            <>
-              <button className="learn-primary" onClick={() => setMode("edit")}>
-                编辑标注
-              </button>
-            </>
-          ) : (
-            <>
-              <span className="learn-hint">编辑模式：拖拽新建/移动/四角缩放框，保存后才会生效。</span>
-              <button className="learn-secondary" onClick={exitEdit}>
-                退出编辑
-              </button>
-            </>
-          )}
-        </div>
-      </div>
-
-      <div className="annotator-filters">
-        {(
-          [
-            ["wrong", "只看错题"],
-            ["deleted", "只看删除"],
-            ["hidden", "隐藏标记"],
-          ] as [Filter, string][]
-        ).map(([value, text]) => (
           <button
-            key={value}
-            className={filter === value ? "active" : ""}
-            onClick={() => setFilter(value)}
+            className="learn-secondary"
+            onClick={() => setHideMarkers(prev => !prev)}
           >
-            {text}
+            {hideMarkers ? "显示标记" : "隐藏标记"}
           </button>
-        ))}
-      </div>
-
-      <div className="annotator-legend">
-        <span className="legend-item legend-model">AI 高置信</span>
-        <span className="legend-item legend-low">AI 低置信</span>
-        <span className="legend-item legend-manual">手工</span>
-        <span className="legend-item legend-deleted">已删除</span>
-      </div>
-
-      {mode === "edit" && !draft && !selected && (
-        <p className="learn-hint">在图片上拖拽框选错题，或点选已有标记后编辑。</p>
+          <div className="annotator-zoom">
+            <button onClick={zoomOut} disabled={zoom <= MIN_ZOOM} title="缩小">
+              －
+            </button>
+            <span>{Math.round(zoom * 100)}%</span>
+            <button onClick={zoomIn} disabled={zoom >= MAX_ZOOM} title="放大">
+              ＋
+            </button>
+            <button onClick={() => setZoom(1)} disabled={zoom === 1}>
+              适应宽度
+            </button>
+          </div>
+        </div>,
+        props.moreActionsHost,
       )}
 
-      {!hideImage && (
+      {!hidePage && activeImageAnnotations.length > 0 && (
+        <ul className="annotator-list">
+          {activeImageAnnotations.map(annotation => (
+            <li
+              key={annotation.id}
+              className={`${annotation.source === "MODEL" ? "source-model" : "source-manual"}${annotation.id === selectedId ? " active" : ""}`}
+            >
+              <button onClick={() => pick(annotation)}>
+                <strong>{annotation.label}</strong>
+                <small>
+                  {annotation.status === "DELETED" ? "已删除（计 FP）" : annotation.status === "CORRECT" ? "正确题" : annotation.status === "UNSURE" ? "待确认" : "错题"}
+                  {annotation.errorType ? ` · ${annotation.errorType}` : ""}
+                  {annotation.questionType ? ` · ${annotation.questionType}` : ""}
+                  {annotation.chapterPath ? ` · ${annotation.chapterPath}` : ""}
+                  {annotation.source === "MODEL"
+                    ? ` · 自动识别 ${Math.round(annotation.confidence * 100)}%`
+                    : " · 手工"}
+                  {annotation.knowledgePointName ? ` · ${annotation.knowledgePointName}` : ""}
+                  {annotation.stem ? " · 含题干" : ""}
+                </small>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {!hidePage && !hideImage && (
         <div className="annotator-viewport" ref={viewportRef}>
           <div
             ref={surfaceRef}
-            className={`annotator-surface ${mode === "edit" ? "editing" : "viewing"}`}
+            className="annotator-surface"
             style={{ width: `${zoom * 100}%` }}
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}
@@ -561,16 +793,16 @@ export function AnnotationCanvas(props: {
             {visibleAnnotations.map(annotation => {
               const box = pendingById[annotation.id] ?? annotation;
               const selectedBox = annotation.id === selectedId;
-              const deleted = annotation.status === "DELETED";
               const lowConfidence = annotation.source === "MODEL" && annotation.confidence < LOW_CONFIDENCE;
-              const sourceClass = deleted ? "deleted" : annotation.source === "MODEL" ? "model" : "manual";
-              const badge = deleted ? "已删除"
-                : annotation.source === "MODEL" ? (lowConfidence ? "AI·待确认" : "AI") : "手工";
+              const sourceClass = annotation.source === "MODEL" ? "model" : "manual";
+              const badge = annotation.source === "MODEL"
+                ? (lowConfidence ? "AI 低置信" : "AI 高置信")
+                : "手工";
               return (
                 <div
                   key={annotation.id}
                   data-annotation-id={annotation.id}
-                  className={`box ${sourceClass}${selectedBox ? " selected" : ""}${lowConfidence && !deleted ? " low" : ""}`}
+                  className={`box ${sourceClass}${selectedBox ? " selected" : ""}${lowConfidence ? " low" : ""}`}
                   style={{
                     left: `${box.x * 100}%`,
                     top: `${box.y * 100}%`,
@@ -581,7 +813,7 @@ export function AnnotationCanvas(props: {
                 >
                   <span>{annotation.label}</span>
                   <em className="box-badge">{badge}</em>
-                  {selectedBox && mode === "edit" && (
+                  {selectedBox && (
                     <>
                       {(["nw", "ne", "sw", "se"] as Corner[]).map(corner => (
                         <i
@@ -595,7 +827,7 @@ export function AnnotationCanvas(props: {
                 </div>
               );
             })}
-            {draft && mode === "edit" && (
+            {draft && (
               <div
                 className="box draft"
                 style={{
@@ -606,13 +838,16 @@ export function AnnotationCanvas(props: {
                 }}
               />
             )}
-            {mode === "edit" && (draft || selected) && (
+            {(draft || selected) && (
               <div
-                className="annotator-form floating"
+                ref={formRef}
+                className={`annotator-form floating${formDragging ? " dragging" : ""}`}
                 style={formStyle}
-                onPointerDown={event => event.stopPropagation()}
-                onPointerMove={event => event.stopPropagation()}
-                onPointerUp={event => event.stopPropagation()}
+                onPointerDown={event => {
+                  event.stopPropagation();
+                  onFormPointerDown(event);
+                }}
+                onContextMenu={event => event.preventDefault()}
               >
                 <label>
                   错题描述
@@ -625,9 +860,10 @@ export function AnnotationCanvas(props: {
                 <label>
                   题干（可选，参与教材匹配）
                   <textarea
+                    ref={stemRef}
                     value={stem}
                     onChange={e => setStem(e.target.value)}
-                    rows={2}
+                    rows={1}
                     maxLength={500}
                     placeholder="抄写题目原文，比「第3题错了」更容易定位到章节"
                   />
@@ -664,26 +900,34 @@ export function AnnotationCanvas(props: {
                   </select>
                 </label>
                 {draft ? (
-                  <button className="learn-primary" onClick={() => void saveDraft()}>
-                    保存新标注
-                  </button>
+                  <div className="annotator-form-actions">
+                    <button className="learn-primary" onClick={() => void saveDraft()}>
+                      保存新标注
+                    </button>
+                  </div>
                 ) : selected ? (
-                  <>
+                  <div className="annotator-form-actions">
+                    <button
+                      type="button"
+                      className="annotator-delete"
+                      onClick={() => void removeSelected()}
+                    >
+                      删除
+                    </button>
+                    {(selected.boxEdited || boxChanged) && (
+                      <button
+                        type="button"
+                        className="learn-secondary"
+                        disabled={recognizing}
+                        onClick={() => void recognizeSelected()}
+                      >
+                        {recognizing ? "识别中…" : "重新识别此框"}
+                      </button>
+                    )}
                     <button className="learn-primary" onClick={() => void saveSelected()}>
                       保存修改
                     </button>
-                    {selected.status !== "WRONG" && selected.status !== "DELETED" && (
-                      <button className="learn-secondary" onClick={() => void toggleWrong()}>
-                        标记为错题
-                      </button>
-                    )}
-                    {selected.status !== "DELETED" && (
-                      <button className="learn-danger" onClick={() => void removeSelected()}>
-                        删除标注
-                      </button>
-                    )}
-                    <span className="learn-hint">拖动框移动、拖四角手柄缩放；未保存前不会写入。</span>
-                  </>
+                  </div>
                 ) : null}
               </div>
             )}
@@ -691,35 +935,7 @@ export function AnnotationCanvas(props: {
         </div>
       )}
 
-      {activeImageAnnotations.length > 0 && (
-        <ul className="annotator-list">
-          {activeImageAnnotations.map(annotation => (
-            <li
-              key={annotation.id}
-              className={`${annotation.status === "DELETED" ? "source-deleted" : annotation.source === "MODEL" ? "source-model" : "source-manual"}${annotation.status === "CORRECT" ? " source-correct" : ""}${annotation.id === selectedId ? " active" : ""}`}
-            >
-              <button
-                onClick={() => pick(annotation)}
-                disabled={annotation.status === "DELETED"}
-                title={annotation.status === "DELETED" ? "已删除的题目不可选择" : undefined}
-              >
-                <strong>{annotation.label}</strong>
-                <small>
-                  {annotation.status === "DELETED" ? "已删除（计 FP）" : annotation.status === "CORRECT" ? "正确题" : annotation.status === "UNSURE" ? "待确认" : "错题"}
-                  {annotation.errorType ? ` · ${annotation.errorType}` : ""}
-                  {annotation.questionType ? ` · ${annotation.questionType}` : ""}
-                  {annotation.chapterPath ? ` · ${annotation.chapterPath}` : ""}
-                  {annotation.source === "MODEL"
-                    ? ` · 自动识别 ${Math.round(annotation.confidence * 100)}%`
-                    : " · 手工"}
-                  {annotation.knowledgePointName ? ` · ${annotation.knowledgePointName}` : ""}
-                  {annotation.stem ? " · 含题干" : ""}
-                </small>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
+
     </div>
   );
 }

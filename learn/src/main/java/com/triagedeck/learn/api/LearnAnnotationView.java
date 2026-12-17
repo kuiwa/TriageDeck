@@ -29,5 +29,21 @@ public record LearnAnnotationView(
         double confidence,
         String source,
         String autoStatus,
-        String questionText) {
+        String questionText,
+        String editedQuestionText,
+        String activeVersion,
+        UUID mergedInto,
+        Integer sortOrder,
+        boolean boxEdited) {
+
+    /** 兼容旧调用方（测试/历史代码）：无版本、未合并、无自定义排序。 */
+    public LearnAnnotationView(UUID id, UUID imageId, double x, double y, double w, double h,
+                               String label, String errorType, String questionType, String status,
+                               String stem, UUID chapterId, String chapterPath, UUID knowledgePointId,
+                               String knowledgePointName, double confidence, String source,
+                               String autoStatus, String questionText) {
+        this(id, imageId, x, y, w, h, label, errorType, questionType, status, stem,
+                chapterId, chapterPath, knowledgePointId, knowledgePointName, confidence,
+                source, autoStatus, questionText, "", "ORIGINAL", null, null, false);
+    }
 }

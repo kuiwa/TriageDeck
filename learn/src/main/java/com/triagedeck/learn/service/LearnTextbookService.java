@@ -100,16 +100,14 @@ public class LearnTextbookService {
     }
 
     /**
-     * 删除教材（ADR-0069 #48）：若仍有孩子档案引用该教材，必须显式确认（force=true）才删除；
+     * 删除教材（ADR-0069 #48 / ADR-0076）：内置示例与导入教材都允许删除；
+     * 若仍有孩子档案引用该教材，必须显式确认（force=true）才删除；
      * 删除后这些孩子档案的对应年级会标记为教材失效，提示用户修改或删除后重新添加。
      */
     @Transactional
     public void delete(UUID id, boolean force) {
-        LearnTextbookDetailView existing = repository.findTextbook(id)
+        repository.findTextbook(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
-        if (TextbookSource.BUILTIN.name().equals(existing.source())) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
-        }
         List<LearnLinkedChildView> linked = repository.findLinkedChildren(id);
         if (!force && !linked.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,

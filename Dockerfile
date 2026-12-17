@@ -1,12 +1,12 @@
-# syntax=docker/dockerfile:1
-FROM node:22-alpine AS frontend
+ARG BASE_REGISTRY=docker.io/library
+FROM ${BASE_REGISTRY}/node:22-alpine AS frontend
 WORKDIR /frontend
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci
 COPY frontend/ ./
 RUN npm run build
 
-FROM gradle:8.14.1-jdk21 AS build
+FROM ${BASE_REGISTRY}/gradle:8.14.1-jdk21 AS build
 WORKDIR /home/gradle/src
 COPY --chown=gradle:gradle gradle gradle
 COPY --chown=gradle:gradle gradlew build.gradle.kts gradle.properties settings.gradle.kts ./
@@ -25,7 +25,7 @@ RUN rm -rf app/src/main/resources/static && mkdir -p app/src/main/resources/stat
 COPY --from=frontend /frontend/dist/ app/src/main/resources/static/
 RUN --mount=type=cache,target=/home/gradle/.gradle gradle :app:bootJar --no-daemon
 
-FROM eclipse-temurin:21-jre
+FROM ${BASE_REGISTRY}/eclipse-temurin:21-jre
 WORKDIR /app
 COPY --from=build /home/gradle/src/app/build/libs/*.jar app.jar
 EXPOSE 8080

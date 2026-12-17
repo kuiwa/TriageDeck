@@ -32,9 +32,12 @@
 - 若未来转为私有：Linux ×1、Windows ×2、macOS ×10，每个 job 向上取整；超出按分钟计费。
 - 真正增长的是 GHCR 镜像：每次 main 推送都会新增 `:<sha>` 镜像（约 400–600MB）。已加入自动清理（§5）。
 
-## 5. GHCR 镜像清理
+## 5. GHCR 镜像清理（2026-12-16 起为历史/备用）
 
-`scripts/cleanup-ghcr-images.sh` 在 CD 的 `publish` job 中推送镜像后自动执行（`continue-on-error: true`）：
+> 2026-12-16 起镜像改推腾讯云 TCR 个人版（ADR-0072），日常 Gitee Go 与备用 GitHub `cd.yml` 均不再使用 GHCR；
+> TCR 版本保留/清理请在腾讯云 TCR 控制台处理。以下 GHCR 清理脚本仅保留为手动/历史用途（当前 `cd.yml` 已不再调用）。
+
+`scripts/cleanup-ghcr-images.sh` 在旧版 CD 的 `publish` job 中推送镜像后自动执行（`continue-on-error: true`）：
 
 - 保留：带 `latest` 的版本、当前部署的 `:<sha>`、按 `created_at` 倒序最近 `KEEP_TAG_COUNT`（默认 10）个带 tag 的版本；
 - 删除其余版本；失败只告警，不阻断部署；

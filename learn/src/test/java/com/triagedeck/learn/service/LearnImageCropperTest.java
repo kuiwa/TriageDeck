@@ -6,6 +6,8 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.util.List;
+import java.util.UUID;
 
 import javax.imageio.ImageIO;
 
@@ -33,6 +35,28 @@ class LearnImageCropperTest {
         assertThat(cropper.crop(new byte[0], 0.1, 0.1, 0.2, 0.2)).isEmpty();
         assertThat(cropper.crop(new byte[] {1, 2, 3}, 0.1, 0.1, 0.2, 0.2)).isEmpty();
         assertThat(cropper.crop(new byte[] {1, 2, 3}, 0.9, 0.9, 0.5, 0.5)).isEmpty();
+    }
+
+    @Test
+    void should_compose_multiple_crops_vertically_with_separators() throws IOException {
+        byte[] source = png(1600, 800);
+        UUID firstId = UUID.randomUUID();
+        UUID secondId = UUID.randomUUID();
+        byte[] first = cropper.crop(source, 0.05, 0.05, 0.4, 0.3).orElseThrow();
+        byte[] second = cropper.crop(source, 0.1, 0.5, 0.5, 0.4).orElseThrow();
+        var composite = cropper.compose(List.of(
+                new LearnImageCropper.Piece(firstId, first),
+                new LearnImageCropper.Piece(secondId, second)));
+        assertThat(composite).isPresent();
+        var image = composite.get();
+        assertThat(image.regions()).hasSize(2);
+        assertThat(image.regions().get(0).annotationId()).isEqualTo(firstId);
+        assertThat(image.regions().get(1).annotationId()).isEqualTo(secondId);
+        assertThat(image.regions().get(1).top()).isGreaterThan(image.regions().get(0).bottom());
+        BufferedImage decoded = ImageIO.read(new ByteArrayInputStream(image.jpeg()));
+        assertThat(decoded).isNotNull();
+        assertThat(decoded.getWidth()).isEqualTo(image.width());
+        assertThat(decoded.getHeight()).isEqualTo(image.height());
     }
 
     private static byte[] png(int width, int height) throws IOException {

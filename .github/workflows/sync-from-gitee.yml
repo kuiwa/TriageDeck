@@ -1,0 +1,44 @@
+name: Sync main from Gitee
+
+on:
+  schedule:
+    # GitHub cron 可能有延迟；需要立即同步时手动触发 workflow_dispatch。
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-from-gitee
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out GitHub main
+        uses: actions/checkout@v5
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: true
+
+      - name: Fast-forward GitHub main from Gitee
+        env:
+          GITEE_REPO_URL: ${{ secrets.GITEE_REPO_URL }}
+        run: |
+          set -euo pipefail
+          repo="${GITEE_REPO_URL:-https://gitee.com/altitude2021/TriageDeck.git}"
+          git config user.name "triagedeck-sync[bot]"
+          git config user.email "triagedeck-sync@users.noreply.github.com"
+          git remote add gitee "$repo"
+          git fetch --no-tags gitee main
+          if ! git merge-base --is-ancestor HEAD FETCH_HEAD; then
+            echo "Gitee main is not a fast-forward of GitHub main; refusing to overwrite GitHub main." >&2
+            echo "Reconcile manually, then re-run this workflow." >&2
+            exit 1
+          fi
+          git merge --ff-only FETCH_HEAD
+          # 通过 actions/checkout 持久化的 GITHUB_TOKEN 推送：GitHub 不会因此触发其他 workflow。
+          git push origin HEAD:main

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # 清理 GHCR 上的旧镜像版本（ADR-0050 §0.3）：保留 latest、当前部署的 sha、最近 KEEP_TAG_COUNT 个 sha。
+# 2026-12-16（ADR-0072）起镜像主链路改推腾讯云 TCR，本脚本仅保留为手动/历史备用，CD 不再调用。
 #
 # 用法：
 #   GITHUB_TOKEN=... GITHUB_REPOSITORY_OWNER=kuiwa IMAGE_TAG=<sha> ./scripts/cleanup-ghcr-images.sh [--dry-run]
