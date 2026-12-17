@@ -40,7 +40,7 @@ TriageDeck：一个告警分诊台 + 统一审计的控制台。单进程 Spring
 ### 2.1 不许做的事
 
 1. **不许直接新增依赖**。需要的部分库已在 §4 列全；如果确实需要添加的话，要先通过我的批准后可以添加，并且更新在这个文档里。
-2. **不许改 DDL 字段名/类型**。表结构以 `02b-contract.md §2` 为准（`02-design.md §2` 只描述不变量）；改字段必须先改契约、再补 ADR。
+2. **不许改 DDL 字段名/类型**。表结构以 `02b-contract.md §2` 为准（`02-design.md §2` 只描述不变量）；改字段必须先改契约、再补 ADR，确实需要修改DDL时需要得到我的确认再开始。
 3. **不许跨模块 import**。`alert` 不能 import `audit`，`audit` 不能 import `alert`，谁都不能 import 别人的 Repository。
 4. **不许在 Controller 里写业务逻辑**，不许在 Controller 里开事务。
 5. **不许"先 select 再 insert"做去重**。必须用 `insert ... on conflict (fingerprint) do update`。
@@ -63,21 +63,22 @@ TriageDeck：一个告警分诊台 + 统一审计的控制台。单进程 Spring
 8. **写新代码前先搜一遍仓库**：已有同类实现就复用或改造，不要重写一份。重复的行为第 2 次出现就抽取，见 §5.1。
 9. **抽象只在消除重复时引入**，不许为"将来可能复用"提前设计。判据见 §5.1。
 10. **每次新增或优化功能前，必须在 `docs/adr/` 生成一份 ADR 决策记录文档**，文件名按 `00NN-<短描述>.md` 顺延，内容至少包含：背景、决策、契约/代码改动清单、测试计划、替代方案、后果、提交记录。功能提交完成后，在该 ADR 底部追加 **commit-id** 和提交信息，作为本次变更的可复盘记录，供后期复盘及其他 agent 阅读。先写需求功能测试用例，再写代码，确保满足需求。
-11. **提交代码前要运行CI阶段会跑的测试**， 确保所有CI测试通过，避免推送后CI报错，保证每次推送都是有效的。
+11. **提交代码前要运行CI阶段会跑的测试**， 确保所有CI测试通过，避免推送后CI报错，保证每次推送都是有效的。**每次推送 Gitee 或 GitHub 前必须运行 `local-pipeline-test` skill**（`.github/skills/local-pipeline-test/SKILL.md`），本地执行 `.workflow/MasterPipeline.yml` 的 test 阶段（`python3 .github/skills/local-pipeline-test/scripts/run_master_pipeline_test.py`，等价 `./gradlew test --no-daemon`）；失败不得推送，修复后重跑直到通过。即使后续从 MasterPipeline 移除 test 阶段节省 Gitee Go 额度，推送前本地测试门禁仍保留。
 11. **Github**：连接失败时多次重试。
 12. **Github**：除非任务特殊说明，同一批次任务一律基于最新主分支创建一个新branch分次提交，统一推送，减少CI和CD的次数。
-13. **Github**：完成代码与文档后提交、与最新主分支 rebase 并推送；推送失败可多次重试。
-13. **Github**：推送完成后去github上做merge，并监控merge状态
-    - 如果merge成功并部署成功，则进行测试，看功能是否正常，如果有bug，则进行修复，并提交推送合并监控测试，直到一切正常
-    - 如果CI失败，或merge失败，或部署失败，则进行修复，并提交推送合并监控测试，直到正常
-    - 如果有问题始终无法解决可以，或者需要手动解决，待所有自动任务完成，可以写出步骤供我操作。
-    - 如果已经进入CD部署阶段，但是在检测CD状态时，github连接失败，可以同时连接服务器查看当前启动的容器是否是这次的镜像，如果符合，则说明已经成功。
+13. **Github**：提交、推送、PR、合并、触发并监控 CI/CD 直到成功，**统一使用 `github-ci-cd-release` skill**（`.github/skills/github-ci-cd-release/SKILL.md`）：
+    - 按 skill 流程推送功能分支 → 创建/更新 PR → 等待检查通过 → squash merge 到 `github/main`（`main` 受保护不可直推）；
+    - `cd.yml` 仅支持手动触发：merge 后用 skill 脚本 `trigger-cd` 触发并 `wait-run` 监控，直到部署成功；
+    - CI 失败、merge 失败或部署失败：修复后重新走 skill 流程，直到全部成功；
+    - 始终无法自动解决或需要人工操作时，写出具体步骤供我操作；
+    - 判断部署成功优先看 CD 状态；GitHub 连接失败时可 SSH 服务器核对运行容器镜像 tag 是否为本次提交，并检查健康端点。
 
 14. **Gitee / Gitee Go**：
     - 主仓库为 `origin=https://gitee.com/altitude2021/TriageDeck.git`，日常推送 `main` 后由 Gitee Go 自动构建部署。
     - 推送 Gitee `main` 后**必须**使用 `gitee-pipeline-monitor` skill（`.github/skills/gitee-pipeline-monitor/SKILL.md`）监控 Gitee Go 流水线状态与失败日志，直到 `SUCCESS`/`FAILED`/`CANCELED` 并确认部署结果；不要只看服务器或臆测。
     - 监控优先运行 `python3 .github/skills/gitee-pipeline-monitor/scripts/gitee_pipeline_status.py`；若 Cookie 过期（返回 401/请先登录），按 skill 文档用本机调试 Chrome（`--remote-debugging-port=9222 --user-data-dir="$HOME/.triagedeck-gitee-chrome"`）重新导出 `.local/gitee-cookie.txt`。
     - 禁止把 Gitee Cookie、Token、私钥写入仓库、文档或聊天；`.local/` 已被 Git 忽略。
+    - 推送 Gitee 前先按 §2.2 #11 运行 `local-pipeline-test` skill 本地测试通过。
 
 ### 2.3 复用与抽象的分线（重要，两个方向都算违规）
 
