@@ -116,4 +116,9 @@
 ## 提交记录
 
 - 仓库侧改动：`d0d5a3a0eabc516a9bc28cbda392237f7ebc2cbc` — `T35(gitee): 国内托管与双 CI/CD 备用链路`。
-- 云端配置与线上验证结果待补充（Gitee Go/TCR/GitHub Secrets/服务器 `.env` 按 `docs/ops/git-hosting-failover.md` 完成后回填）。
+- 云端配置补齐记录（2026-12-16 ~ 2026-12-17）：
+  - `7336afa` — `fix(ops): Gitee Go 推 TCR 改用凭据模式`：`build@docker` 改为凭据模式并更新凭据/排障文档。
+  - `cea13f4` — `docs(ops): 补充 Gitee Go 主机组 agent 安装与 systemd 托管`：主机组 `triagedeck-deploy`、agent 安装重连命令、systemd 自启。
+  - `78cc57a`、`b135d09` — `fix(ops): 修正 shell@agent 主机组 YAML 结构为 hostGroupID 映射`：`hostGroupID.ID` + `hostGroupID.hostID` 绑定主机组与主机。
+  - `3e1f61c` — `fix(ops): shell@agent 部署脚本改为 POSIX sh 兼容`：主机 agent 使用 `/bin/sh` 执行脚本。
+- 线上验证（2026-12-17）：Gitee Go 流水线 #28（提交 `3e1f61c`）测试、镜像推送 TCR、服务器部署全部成功；服务器 `TRIAGEDECK_IMAGE_TAG=3e1f61c...`，`triagedeck-app-1` healthy，`https://app.kevivian.com/actuator/health` 返回 `{"status":"UP"}`；`gitee-go-runner.service` 通过 systemd 托管并开机自启。
