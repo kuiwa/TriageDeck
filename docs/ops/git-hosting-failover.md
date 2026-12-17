@@ -124,6 +124,8 @@ GitHub Actions sync-from-gitee (cron/手动, GITHUB_TOKEN)
 5. 验证：`systemctl status gitee-go-runner.service` 为 active (running)，
    `tail ~deploy/.agent/<AGENT_UUID>.log` 能看到 `heartbeat sent successfully`；
    Gitee Go 主机管理里主机状态为「健康」。
+   注意：主机 agent 用 `/bin/sh`（Ubuntu 上是 dash）执行 `shell@agent` 的 `script`，
+   脚本需保持 POSIX sh 兼容（不要用 `set -o pipefail`、`[[ ]]` 等 bash 语法）；需要 bash 时在脚本里显式 `bash <file>`。
 6. 回到流水线编辑器，确认「服务器仲裁与部署」步骤的「执行主机组」选中 `triagedeck-deploy` 并保存；
    或直接改 `.workflow/MasterPipeline.yml` 的 `deploy_server` 步骤：
    ```yaml

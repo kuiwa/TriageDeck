@@ -117,6 +117,8 @@ python3 .github/skills/gitee-pipeline-monitor/scripts/gitee_pipeline_status.py -
 - 推送私服报 `push access denied ... insufficient_scope`，且日志里 BuildKit 的 `[auth]` 拿到的 token
   没有 push 权限：`build@docker` 的 `type: account` 下 `${TCR_USERNAME}`/`${TCR_PASSWORD}` 未被替换，
   等同于匿名认证。改用「凭证管理」的 Docker Registry 凭据（`type: cert` + `certificate` 填凭据标识/UID）。
+- 主机部署日志报 `set: Illegal option -o pipefail`：agent 用 `/bin/sh`（dash）执行脚本，
+  `shell@agent` 的 `script` 不能使用 bash 专属语法（pipefail、`[[ ]]` 等）。
 - 部署阶段失败且 job message 为 `agents not available`、没有日志：主机组 `triagedeck-deploy`
   没有在线 agent。在 Gitee Go 主机管理确认主机状态为「健康」，并在服务器检查
   `systemctl status gitee-go-runner` 与 `tail ~deploy/.agent/<AGENT_UUID>.log`；

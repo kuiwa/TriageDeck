@@ -76,8 +76,9 @@ stages:
           ID: triagedeck-deploy
           hostID:
             - 2838c22d-bfbd-4b90-8ef2-b97fdf76104f
+        # 主机 agent 用 /bin/sh（dash）执行脚本，必须保持 POSIX sh 兼容，不能用 pipefail 和 [[ ]]。
         script: |
-          set -euo pipefail
+          set -eu
           tag="${GITEE_COMMIT}"
           stage="/tmp/triagedeck-deploy-${tag}"
           repo="${DEPLOY_REPO_URL:-https://gitee.com/altitude2021/TriageDeck.git}"
@@ -87,7 +88,7 @@ stages:
           git -C "$work" remote add origin "$repo"
           GIT_TERMINAL_PROMPT=0 git -C "$work" fetch --depth=1 origin main
           actual="$(git -C "$work" rev-parse FETCH_HEAD)"
-          if [[ "$actual" != "$tag" ]]; then
+          if [ "$actual" != "$tag" ]; then
             echo "Authoritative Gitee main is $actual; refusing to deploy $tag." >&2
             exit 1
           fi
