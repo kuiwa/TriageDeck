@@ -79,6 +79,7 @@ TriageDeck：一个告警分诊台 + 统一审计的控制台。单进程 Spring
     - 监控优先运行 `python3 .github/skills/gitee-pipeline-monitor/scripts/gitee_pipeline_status.py`；若 Cookie 过期（返回 401/请先登录），按 skill 文档用本机调试 Chrome（`--remote-debugging-port=9222 --user-data-dir="$HOME/.triagedeck-gitee-chrome"`）重新导出 `.local/gitee-cookie.txt`。
     - 禁止把 Gitee Cookie、Token、私钥写入仓库、文档或聊天；`.local/` 已被 Git 忽略。
     - 推送 Gitee 前先按 §2.2 #11 运行 `local-pipeline-test` skill 本地测试通过。
+    - GitHub 备用发布：推送 Gitee `main` 后，可触发 GitHub `Sync main from Gitee` 工作流（`workflow_dispatch` 可传 `deploy=true`）同步到 GitHub 并按需触发 CI/CD（ADR-0083、`docs/ops/git-hosting-failover.md`）。
 
 ### 2.3 复用与抽象的分线（重要，两个方向都算违规）
 
