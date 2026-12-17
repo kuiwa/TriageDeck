@@ -17,7 +17,7 @@
 2. **同步工作流改造**：`sync-from-gitee.yml`
    - 拉取 Gitee `main`，若内容与 GitHub `main` 一致则跳过；
    - 否则在 GitHub `main` 上生成一个内容等于 Gitee `main` 的同步提交，推送到 `sync/gitee-main-*` 分支并创建 PR；
-   - 显式 dispatch `ci.yml` 到该分支，轮询该提交的 `test` 检查直到通过；失败则保留 PR 并失败退出；
+   - 显式 dispatch `ci.yml` 到该分支，轮询该提交的 `test` 检查直到通过（PR 事件产生的 `action_required` 运行会被自动审批）；失败则保留 PR 并失败退出；
    - squash merge PR 并删除分支；
    - 显式 dispatch `main` 的 `ci.yml`；
    - `workflow_dispatch` 输入 `deploy=true` 时再 dispatch `cd.yml` 触发 GitHub CD；cron/默认 `deploy=false` 不自动部署，避免与 Gitee Go 重复。
