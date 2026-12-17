@@ -498,7 +498,7 @@
 
 索引 `idx_learn_chapter_textbook (textbook_id, ordinal)`。
 
-章节视图另带 `charCount`（本章切片总字数）与 `preview`（首个切片前 120 字），用于确认正文确实入库（ADR-0045 §4）。
+章节视图另带 `charCount`（本章切片总字数）、`preview`（首个切片前 120 字）与 `content`（本章完整正文，按切片顺序拼回并去掉「章节：<path>」前缀），用于确认正文确实入库并完整展示（ADR-0045 §4 / ADR-0076）。
 
 ### 2.17 `learn_knowledge_point`（知识点）
 
@@ -1086,7 +1086,7 @@ V11 诊断列由识别流程每图必写，仅用于排查 OCR/解析/分组/红
 
 ### #33 `GET /api/learn/textbooks/{id}`
 
-权限 `learn:curate`（仅 admin，ADR-0069 #118）。返回教材元数据 + 章节树（`chapters` 含 `parentId`、`path`、`pageFrom/pageTo`、`charCount`、`preview` 与 `knowledgePoints`）。错误：404。
+权限 `learn:curate`（仅 admin，ADR-0069 #118）。返回教材元数据 + 章节树（`chapters` 含 `parentId`、`path`、`pageFrom/pageTo`、`charCount`、`preview`、`content` 与 `knowledgePoints`）。错误：404（ADR-0076 增加 `content`）。
 
 ### #34 `POST /api/learn/textbooks/import`
 
@@ -1107,8 +1107,8 @@ V11 诊断列由识别流程每图必写，仅用于排查 OCR/解析/分组/红
 
 ### #35 `DELETE /api/learn/textbooks/{id}`
 
-权限 `learn:curate`。内置示例教材不可删除；有孩子档案引用该教材时需 `?force=true` 确认（ADR-0069 #48），否则 409。删除后这些档案年级的 `textbookMissing=true`。
-错误：400（BUILTIN）、401、403、404、409。
+权限 `learn:curate`。内置示例教材与导入教材均可删除（ADR-0076）；有孩子档案引用该教材时需 `?force=true` 确认（ADR-0069 #48），否则 409。删除后这些档案年级的 `textbookMissing=true`。
+错误：401、403、404、409。
 
 ### #35b `GET /api/learn/textbooks/{id}/linked-children`
 

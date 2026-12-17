@@ -205,6 +205,18 @@ public class LearnTextbookRepository {
                         .addValue("now", Timestamp.from(now)));
     }
 
+    /** 章节完整正文：按切片顺序拼回；去掉入库时自动加的「章节：<path>」前缀行。 */
+    private static String fullContent(String content) {
+        if (content == null) {
+            return "";
+        }
+        if (content.startsWith("章节：")) {
+            int newline = content.indexOf('\n');
+            return newline < 0 ? "" : content.substring(newline + 1);
+        }
+        return content;
+    }
+
     /** 章节正文预览：首个切片的前 120 字；跳过自动加的「章节：…」前缀行。 */
     private static String preview(String content) {
         if (content == null) {
@@ -264,7 +276,9 @@ public class LearnTextbookRepository {
                         + "  (select coalesce(sum(ch.char_count), 0) from learn_textbook_chunk ch "
                         + "    where ch.chapter_id = c.id) as char_count, "
                         + "  (select ch.content from learn_textbook_chunk ch "
-                        + "    where ch.chapter_id = c.id order by ch.ordinal limit 1) as preview_source "
+                        + "    where ch.chapter_id = c.id order by ch.ordinal limit 1) as preview_source, "
+                        + "  (select string_agg(ch.content, E'\n' order by ch.ordinal) from learn_textbook_chunk ch "
+                        + "    where ch.chapter_id = c.id) as content_source "
                         + "from learn_textbook_chapter c "
                         + "where c.textbook_id = :textbookId order by c.ordinal, c.id",
                 new MapSqlParameterSource("textbookId", textbookId),
@@ -276,6 +290,7 @@ public class LearnTextbookRepository {
                         rs.getString("path"),
                         rs.getInt("char_count"),
                         preview(rs.getString("preview_source")),
+                        fullContent(rs.getString("content_source")),
                         (Integer) rs.getObject("page_from"),
                         (Integer) rs.getObject("page_to"),
                         List.of()));
@@ -307,7 +322,7 @@ public class LearnTextbookRepository {
             }
             result.add(new LearnChapterView(chapter.id(), chapter.parentId(), chapter.ordinal(),
                     chapter.title(), chapter.path(), chapter.charCount(), chapter.preview(),
-                    chapter.pageFrom(), chapter.pageTo(), own));
+                    chapter.content(), chapter.pageFrom(), chapter.pageTo(), own));
         }
         return sortTree(result);
     }

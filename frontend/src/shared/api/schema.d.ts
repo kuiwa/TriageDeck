@@ -531,7 +531,7 @@ export interface paths {
         get: operations["getLearnTextbook"];
         put?: never;
         post?: never;
-        /** 删除导入的教材（#35，权限 learn:curate；BUILTIN 不可删；有孩子档案引用需 force=true） */
+        /** 删除教材（#35，权限 learn:curate；含内置示例；有孩子档案引用需 force=true） */
         delete: operations["deleteLearnTextbook"];
         options?: never;
         head?: never;
@@ -1397,6 +1397,8 @@ export interface components {
             charCount: number;
             /** @description 首个切片前 120 字 */
             preview: string;
+            /** @description 本章完整正文（ADR-0076） */
+            content: string;
             pageFrom?: number | null;
             pageTo?: number | null;
             knowledgePoints: components["schemas"]["LearnKnowledgePointView"][];

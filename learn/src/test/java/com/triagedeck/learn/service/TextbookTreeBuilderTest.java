@@ -50,9 +50,9 @@ class TextbookTreeBuilderTest {
         UUID root = UUID.randomUUID();
         UUID child = UUID.randomUUID();
         List<LearnChapterView> flat = List.of(
-                new LearnChapterView(root, null, 1, "第一单元", "第一单元", 16, "单元正文", null, null,
+                new LearnChapterView(root, null, 1, "第一单元", "第一单元", 16, "单元正文", "单元正文", null, null,
                         List.of(new LearnKnowledgePointView(UUID.randomUUID(), "M3-1", "小数乘法", "说明"))),
-                new LearnChapterView(child, root, 1, "1.1 小节", "第一单元 / 1.1 小节", 12, "小节正文",
+                new LearnChapterView(child, root, 1, "1.1 小节", "第一单元 / 1.1 小节", 12, "小节正文", "小节正文",
                         null, null, List.of()));
 
         List<LearnTextbookImportRequest.Chapter> chapters = TextbookTreeBuilder.nest(

@@ -772,6 +772,7 @@
 
 .annotator-form.floating {
   position: absolute;
+  touch-action: none;
   z-index: 6;
   margin-top: 0;
   padding: 10px;
@@ -787,6 +788,7 @@
 .annotator-form.floating.dragging {
   user-select: none;
   cursor: grabbing;
+  touch-action: none;
 }
 
 .annotator-form.floating label {
@@ -826,7 +828,7 @@
 .annotator-list {
   list-style: none;
   padding: 0;
-  margin: 12px 0 0;
+  margin: 0 0 10px;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -1504,9 +1506,7 @@
 }
 
 .wrong-book-space {
-  min-height: 110px;
-  margin-top: 8px;
-  border-bottom: 1px dashed #d1d5db;
+  display: none;
 }
 
 .stage-report-meta {
@@ -1686,8 +1686,27 @@
 .learn-more-actions-body {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
   margin-top: 10px;
+}
+
+.learn-more-actions-extra {
+  display: contents;
+}
+
+.learn-more-actions-body .learn-stats {
+  width: 100%;
+  margin: 0;
+}
+
+.learn-more-actions-body .annotator-more-actions-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  margin-top: 0;
 }
 
 .learn-secondary {
@@ -1698,6 +1717,26 @@
   padding: 7px 12px;
   font-size: 13px;
   cursor: pointer;
+}
+
+.learn-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.learn-card-head h2 {
+  margin: 0;
+}
+
+.learn-chapter-content {
+  margin: 6px 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  line-height: 1.6;
+  color: #374151;
 }
 
 .learn-child-summary {
@@ -1731,6 +1770,12 @@
 
 .learn-dialog {
   width: min(420px, 100vw);
+  max-height: 88vh;
+  overflow-y: auto;
+}
+
+.learn-dialog.learn-dialog-wide {
+  width: min(560px, 100vw);
   box-sizing: border-box;
   padding: 16px 18px;
   border-radius: 14px;
@@ -1929,6 +1974,13 @@
     margin: 0;
     padding: 0;
     border: none;
+  }
+
+  .learn-print-root .wrong-book-space {
+    display: block;
+    min-height: 110px;
+    margin-top: 8px;
+    border-bottom: 1px dashed #d1d5db;
   }
 
   .wrong-book .no-print {

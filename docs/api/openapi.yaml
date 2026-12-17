@@ -710,7 +710,7 @@ paths:
     delete:
       tags: [learn]
       operationId: deleteLearnTextbook
-      summary: 删除导入的教材（#35，权限 learn:curate；BUILTIN 不可删；有孩子档案引用需 force=true）
+      summary: 删除教材（#35，权限 learn:curate；含内置示例；有孩子档案引用需 force=true）
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
         - { name: force, in: query, required: false, schema: { type: boolean, default: false } }
@@ -1988,7 +1988,7 @@ components:
 
     LearnChapterView:
       type: object
-      required: [id, ordinal, title, path, charCount, preview, knowledgePoints]
+      required: [id, ordinal, title, path, charCount, preview, content, knowledgePoints]
       properties:
         id: { type: string, format: uuid }
         parentId: { type: string, format: uuid, nullable: true }
@@ -1997,6 +1997,7 @@ components:
         path: { type: string }
         charCount: { type: integer, description: 本章切片总字数 }
         preview: { type: string, description: 首个切片前 120 字 }
+        content: { type: string, description: 本章完整正文（ADR-0076） }
         pageFrom: { type: integer, nullable: true }
         pageTo: { type: integer, nullable: true }
         knowledgePoints:

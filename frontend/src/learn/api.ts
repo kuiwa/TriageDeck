@@ -128,6 +128,8 @@ export interface Chapter {
   charCount: number;
   /** 首个切片的前 120 字。 */
   preview: string;
+  /** 本章完整正文（ADR-0076）。 */
+  content: string;
   pageFrom: number | null;
   pageTo: number | null;
   knowledgePoints: KnowledgePoint[];
@@ -439,20 +441,12 @@ export const learnApi = {
     learnFetch("/api/learn/capabilities").then(r => json<LearnCapabilities>(r, "CAPABILITIES_FAILED")),
 
   /** 建教材解析任务（202）：文件先落盘，解析在后台，前端按任务查进度。 */
-  createTextbookJob: (file: File, reference?: File | null) => {
+  createTextbookJob: (file: File) => {
     const form = new FormData();
     form.append("file", file);
-    if (reference) form.append("reference", reference);
     return learnFetch("/api/learn/textbook-jobs", { method: "POST", body: form }).then(r =>
       json<TextbookJob>(r, "JOB_FAILED"),
     );
-  },
-
-  /** 校对参考 Markdown 原文；未上传时后端 404。 */
-  textbookJobReference: async (id: string): Promise<string> => {
-    const response = await learnFetch(`/api/learn/textbook-jobs/${id}/reference`);
-    if (!response.ok) throw new ApiRequestError("JOB_FAILED", `HTTP ${response.status}`);
-    return response.text();
   },
 
   textbookJob: (id: string) =>

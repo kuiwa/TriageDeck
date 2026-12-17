@@ -348,7 +348,6 @@ export function LearnApp() {
 
       {view === "profile" && (
         <ProfilePanel
-          firstName={firstName || actorName}
           children={children}
           onChanged={async () => {
             await refreshChildren();
@@ -433,7 +432,6 @@ export function LearnApp() {
 }
 
 function ProfilePanel(props: {
-  firstName: string;
   children: Child[];
   onChanged: () => Promise<void>;
   onError: (message: string) => void;
@@ -444,12 +442,7 @@ function ProfilePanel(props: {
     Record<string, { grade: string; subject: string; publisher: string; edition: string }>
   >({});
   const [editingGrade, setEditingGrade] = useState<{ childId: string; gradeId: string } | null>(null);
-  const [userId, setUserId] = useState("");
   const [textbooks, setTextbooks] = useState<TextbookOption[]>([]);
-
-  useEffect(() => {
-    void learnApi.profile().then(p => setUserId(p.userId || "")).catch(() => undefined);
-  }, []);
 
   useEffect(() => {
     void learnApi.textbookOptions().then(setTextbooks).catch(() => undefined);
@@ -480,20 +473,7 @@ function ProfilePanel(props: {
   return (
     <main className="learn-main">
       <Section
-        title="学生档案"
-        subtitle={`当前用户：${props.firstName || "未登录"}`}
-        defaultOpen
-        storageKey="triagedeck.learn.section.profile"
-      >
-        {userId && (
-          <p className="learn-hint">
-            <IdLine label="用户 ID" value={userId} />
-          </p>
-        )}
-      </Section>
-
-      <Section
-        title="档案"
+        title="档案信息"
         subtitle="每个学生可以添加多个学科；每个学科只有一个生效年级（带上/下学期），错题默认按生效年级匹配教材。"
         defaultOpen
         storageKey="triagedeck.learn.section.children"
@@ -547,13 +527,15 @@ function ProfilePanel(props: {
                     const effective = child.grades.find(g => g.subject === subject && g.effective) ?? null;
                     const base = effective ? baseGrade(effective.grade) : "";
                     const semesterChoices = base
-                      ? ["上", "下"].map(sem => {
-                          const targetGrade = `${base}${sem}`;
-                          const found = child.grades.find(
-                            g => g.subject === subject && baseGrade(g.grade) === base && g.grade.endsWith(sem),
-                          );
-                          return { sem, targetGrade, found };
-                        })
+                      ? ["上", "下"]
+                          .map(sem => {
+                            const targetGrade = `${base}${sem}`;
+                            const found = child.grades.find(
+                              g => g.subject === subject && baseGrade(g.grade) === base && g.grade.endsWith(sem),
+                            );
+                            return { sem, targetGrade, found };
+                          })
+                          .filter(choice => choice.found)
                       : [];
                     const subjectMissing = child.grades.filter(
                       g => g.subject === subject && g.textbookMissing,
@@ -1146,6 +1128,8 @@ function TasksPanel(props: {
   onError: (message: string) => void;
 }) {
   const [title, setTitle] = useState("");
+  const [newTaskOpen, setNewTaskOpen] = useState(false);
+  const [moreActionsHost, setMoreActionsHost] = useState<HTMLDivElement | null>(null);
   const [showStats, setShowStats] = useState<boolean>(
     () => window.localStorage.getItem("triagedeck.learn.showStats") === "true",
   );
@@ -1176,6 +1160,18 @@ function TasksPanel(props: {
   const today = new Date();
   const todayText = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
   const [examDate, setExamDate] = useState(todayText);
+
+  const resetNewTaskForm = () => {
+    const base = effectiveGrade ?? child?.grades[0] ?? null;
+    setPickGrade(base?.grade ?? "");
+    setPickSubject(base?.subject ?? "");
+    setPickPublisher(base?.publisher ?? "");
+    setPickEdition(base?.edition ?? "");
+    setUnitChoice("");
+    setCustomUnit("");
+    setTitle("");
+    setExamDate(todayText);
+  };
 
   const allGrades = child?.grades ?? [];
   const gradeValues = sortGrades(distinctValues(allGrades.map(g => g.grade)));
@@ -1417,7 +1413,19 @@ function TasksPanel(props: {
   return (
     <main className="learn-main">
       <section className="learn-card">
-        <h2>选择学生</h2>
+        <div className="learn-card-head">
+          <h2>选择学生</h2>
+          <button
+            className="learn-primary"
+            disabled={!child}
+            onClick={() => {
+              resetNewTaskForm();
+              setNewTaskOpen(true);
+            }}
+          >
+            新建作业
+          </button>
+        </div>
         <div className="learn-chips">
           {props.children.map(c => (
             <button
@@ -1435,181 +1443,6 @@ function TasksPanel(props: {
         </div>
         {child && !effectiveGrade && <p className="learn-warn">该学生还没有生效年级，请先在「学生档案」里设置。</p>}
       </section>
-
-      <Section
-        title="新建作业任务"
-        subtitle="年级、学科、出版社、版本从学生档案里选择，单元必须选；选择后错题会优先按该单元定位。"
-        defaultOpen={false}
-        storageKey="triagedeck.learn.section.newTask"
-      >
-        <div className="learn-form">
-          <label>
-            年级
-            <select
-              value={pickGrade}
-              onChange={e => {
-                const nextGrade = e.target.value;
-                const nextSubjects = distinctValues(
-                  allGrades.filter(g => g.grade === nextGrade).map(g => g.subject),
-                );
-                const nextSubject = nextSubjects.includes(pickSubject) ? pickSubject : (nextSubjects[0] ?? "");
-                const nextPublishers = distinctValues(
-                  allGrades.filter(g => g.grade === nextGrade && g.subject === nextSubject).map(g => g.publisher),
-                );
-                const nextPublisher = nextPublishers.includes(pickPublisher) ? pickPublisher : (nextPublishers[0] ?? "");
-                const nextEditions = distinctValues(
-                  allGrades
-                    .filter(g => g.grade === nextGrade && g.subject === nextSubject && g.publisher === nextPublisher)
-                    .map(g => g.edition),
-                );
-                const nextEdition = nextEditions.includes(pickEdition) ? pickEdition : (nextEditions[0] ?? "");
-                setPickGrade(nextGrade);
-                setPickSubject(nextSubject);
-                setPickPublisher(nextPublisher);
-                setPickEdition(nextEdition);
-              }}
-            >
-              {gradeValues.map(value => (
-                <option key={value} value={value}>
-                  {value}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            学科
-            <select
-              value={pickSubject}
-              disabled={!gradeValues.includes(pickGrade)}
-              onChange={e => {
-                const nextSubject = e.target.value;
-                const nextPublishers = distinctValues(
-                  allGrades.filter(g => g.grade === pickGrade && g.subject === nextSubject).map(g => g.publisher),
-                );
-                const nextPublisher = nextPublishers.includes(pickPublisher) ? pickPublisher : (nextPublishers[0] ?? "");
-                const nextEditions = distinctValues(
-                  allGrades
-                    .filter(g => g.grade === pickGrade && g.subject === nextSubject && g.publisher === nextPublisher)
-                    .map(g => g.edition),
-                );
-                setPickSubject(nextSubject);
-                setPickPublisher(nextPublisher);
-                setPickEdition(nextEditions[0] ?? "");
-              }}
-            >
-              {subjectValues.map(value => (
-                <option key={value} value={value}>
-                  {value}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            出版社
-            <select
-              value={pickPublisher}
-              disabled={!subjectValues.includes(pickSubject)}
-              onChange={e => {
-                const nextPublisher = e.target.value;
-                const nextEditions = distinctValues(
-                  allGrades
-                    .filter(g => g.grade === pickGrade && g.subject === pickSubject && g.publisher === nextPublisher)
-                    .map(g => g.edition),
-                );
-                setPickPublisher(nextPublisher);
-                setPickEdition(nextEditions[0] ?? "");
-              }}
-            >
-              {publisherValues.map(value => (
-                <option key={value} value={value}>
-                  {value || "未标注出版社"}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            版本
-            <select
-              value={pickEdition}
-              disabled={!publisherValues.includes(pickPublisher)}
-              onChange={e => setPickEdition(e.target.value)}
-            >
-              {editionValues.map(value => (
-                <option key={value} value={value}>
-                  {value || "未标注版本"}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            单元
-            <select value={unitChoice} onChange={e => setUnitChoice(e.target.value)}>
-              <option value="">请选择单元</option>
-              {units.map(unit => (
-                <option key={`${unit.unitNo}-${unit.label}`} value={String(unit.unitNo)}>
-                  {unit.label}
-                </option>
-              ))}
-              <option value="midterm">期中</option>
-              <option value="final">期末</option>
-              <option value="custom">自定义</option>
-              <option value="unknown">未知（试卷没写）</option>
-            </select>
-          </label>
-          {unitChoice === "custom" && (
-            <label>
-              自定义单元/范围
-              <input
-                value={customUnit}
-                maxLength={32}
-                onChange={e => setCustomUnit(e.target.value)}
-                placeholder="例如：期中复习 或 专题三"
-              />
-            </label>
-          )}
-          <label>
-            做题日期
-            <input type="date" value={examDate} max={todayText} onChange={e => setExamDate(e.target.value)} />
-          </label>
-          <label>
-            任务名称
-            <input value={title} onChange={e => setTitle(e.target.value)} placeholder="例如：第三单元测验" />
-          </label>
-          <button
-            className="learn-primary"
-            disabled={!child || !chosenGrade || unitChoice === ""
-              || (unitChoice === "custom" && !customUnit.trim())}
-            onClick={() =>
-              run(async () => {
-                if (!child || !chosenGrade) return;
-                let unitNo: number | null = null;
-                let unitLabel = "";
-                if (unitChoice === "midterm") {
-                  unitLabel = "期中";
-                } else if (unitChoice === "final") {
-                  unitLabel = "期末";
-                } else if (unitChoice === "custom") {
-                  unitLabel = customUnit.trim();
-                } else if (unitChoice !== "unknown") {
-                  unitNo = Number(unitChoice);
-                }
-                const task = await learnApi.createTask(child.id, chosenGrade.id, title.trim(), unitNo, unitLabel, examDate);
-                await props.onReload(child.id, task.id);
-                props.onSelectTask(task.id);
-                setTitle("");
-                setUnitChoice("");
-                setCustomUnit("");
-              })
-            }
-          >
-            创建任务
-          </button>
-        </div>
-        {units.length === 0 && chosenGrade && (
-          <p className="learn-hint">该教材没有解析出单元，可先选「未知」。</p>
-        )}
-        {child && !effectiveGrade && <p className="learn-warn">该学生还没有生效年级，请先在「学生档案」里设置。</p>}
-      </Section>
 
       <Section
         title="历史作业"
@@ -1811,6 +1644,33 @@ function TasksPanel(props: {
                       彻底删除任务
                     </button>
                   )}
+                  {props.activeTask.stats && (
+                    <div className="learn-stats">
+                      <label className="learn-stats-toggle">
+                        <input
+                          type="checkbox"
+                          checked={showStats}
+                          onChange={e => {
+                            setShowStats(e.target.checked);
+                            window.localStorage.setItem("triagedeck.learn.showStats", String(e.target.checked));
+                          }}
+                        />
+                        <span>识别统计</span>
+                      </label>
+                      {showStats && (
+                        <div className="learn-stats-grid" title="按最终人工结果统计">
+                          <span>TP {props.activeTask.stats.tp}</span>
+                          <span>FN {props.activeTask.stats.fn}</span>
+                          <span>FP {props.activeTask.stats.fp}</span>
+                          <span>Total {props.activeTask.stats.total}</span>
+                          <span>Recall {Math.round(props.activeTask.stats.recall * 100)}%</span>
+                          <span>Precision {Math.round(props.activeTask.stats.precision * 100)}%</span>
+                          <span>Accuracy {Math.round(props.activeTask.stats.accuracy * 100)}%</span>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                  <div ref={setMoreActionsHost} className="learn-more-actions-extra" />
                 </div>
               </details>
               {editingMeta && (
@@ -1888,32 +1748,6 @@ function TasksPanel(props: {
                 </div>
               )}
               {props.activeTask.errorMessage && <p className="learn-warn">{props.activeTask.errorMessage}</p>}
-              {props.activeTask.stats && (
-                <div className="learn-stats">
-                  <label className="learn-stats-toggle">
-                    <input
-                      type="checkbox"
-                      checked={showStats}
-                      onChange={e => {
-                        setShowStats(e.target.checked);
-                        window.localStorage.setItem("triagedeck.learn.showStats", String(e.target.checked));
-                      }}
-                    />
-                    <span>识别统计</span>
-                  </label>
-                  {showStats && (
-                    <div className="learn-stats-grid" title="按最终人工结果统计">
-                      <span>TP {props.activeTask.stats.tp}</span>
-                      <span>FN {props.activeTask.stats.fn}</span>
-                      <span>FP {props.activeTask.stats.fp}</span>
-                      <span>Total {props.activeTask.stats.total}</span>
-                      <span>Recall {Math.round(props.activeTask.stats.recall * 100)}%</span>
-                      <span>Precision {Math.round(props.activeTask.stats.precision * 100)}%</span>
-                      <span>Accuracy {Math.round(props.activeTask.stats.accuracy * 100)}%</span>
-                    </div>
-                  )}
-                </div>
-              )}
               {!allImagesAnalyzed && unanalyzedCount > 0 && (
                 <p className="learn-warn">还有 {unanalyzedCount} 页尚未识别，全部识别后才能生成总结。</p>
               )}
@@ -1936,6 +1770,7 @@ function TasksPanel(props: {
                 task={props.activeTask}
                 modelId={props.modelId}
                 purpose={props.ocrPurpose}
+                moreActionsHost={moreActionsHost}
                 onChanged={() => props.onReload(props.activeChildId)}
                 onError={props.onError}
               />
@@ -1960,6 +1795,191 @@ function TasksPanel(props: {
         </div>
       )}
 
+      {newTaskOpen && (
+        <Modal
+          title="新建作业"
+          ariaLabel="新建作业"
+          closeLabel="关闭"
+          onClose={() => setNewTaskOpen(false)}
+          overlayClassName="learn-dialog-overlay"
+          dialogClassName="learn-dialog learn-dialog-wide"
+          headerClassName="learn-dialog-header"
+        >
+          <div className="learn-dialog-body">
+            <div className="learn-form">
+          <label>
+            年级
+            <select
+              value={pickGrade}
+              onChange={e => {
+                const nextGrade = e.target.value;
+                const nextSubjects = distinctValues(
+                  allGrades.filter(g => g.grade === nextGrade).map(g => g.subject),
+                );
+                const nextSubject = nextSubjects.includes(pickSubject) ? pickSubject : (nextSubjects[0] ?? "");
+                const nextPublishers = distinctValues(
+                  allGrades.filter(g => g.grade === nextGrade && g.subject === nextSubject).map(g => g.publisher),
+                );
+                const nextPublisher = nextPublishers.includes(pickPublisher) ? pickPublisher : (nextPublishers[0] ?? "");
+                const nextEditions = distinctValues(
+                  allGrades
+                    .filter(g => g.grade === nextGrade && g.subject === nextSubject && g.publisher === nextPublisher)
+                    .map(g => g.edition),
+                );
+                const nextEdition = nextEditions.includes(pickEdition) ? pickEdition : (nextEditions[0] ?? "");
+                setPickGrade(nextGrade);
+                setPickSubject(nextSubject);
+                setPickPublisher(nextPublisher);
+                setPickEdition(nextEdition);
+              }}
+            >
+              {gradeValues.map(value => (
+                <option key={value} value={value}>
+                  {value}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            学科
+            <select
+              value={pickSubject}
+              disabled={!gradeValues.includes(pickGrade)}
+              onChange={e => {
+                const nextSubject = e.target.value;
+                const nextPublishers = distinctValues(
+                  allGrades.filter(g => g.grade === pickGrade && g.subject === nextSubject).map(g => g.publisher),
+                );
+                const nextPublisher = nextPublishers.includes(pickPublisher) ? pickPublisher : (nextPublishers[0] ?? "");
+                const nextEditions = distinctValues(
+                  allGrades
+                    .filter(g => g.grade === pickGrade && g.subject === nextSubject && g.publisher === nextPublisher)
+                    .map(g => g.edition),
+                );
+                setPickSubject(nextSubject);
+                setPickPublisher(nextPublisher);
+                setPickEdition(nextEditions[0] ?? "");
+              }}
+            >
+              {subjectValues.map(value => (
+                <option key={value} value={value}>
+                  {value}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            出版社
+            <select
+              value={pickPublisher}
+              disabled={!subjectValues.includes(pickSubject)}
+              onChange={e => {
+                const nextPublisher = e.target.value;
+                const nextEditions = distinctValues(
+                  allGrades
+                    .filter(g => g.grade === pickGrade && g.subject === pickSubject && g.publisher === nextPublisher)
+                    .map(g => g.edition),
+                );
+                setPickPublisher(nextPublisher);
+                setPickEdition(nextEditions[0] ?? "");
+              }}
+            >
+              {publisherValues.map(value => (
+                <option key={value} value={value}>
+                  {value || "未标注出版社"}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            版本
+            <select
+              value={pickEdition}
+              disabled={!publisherValues.includes(pickPublisher)}
+              onChange={e => setPickEdition(e.target.value)}
+            >
+              {editionValues.map(value => (
+                <option key={value} value={value}>
+                  {value || "未标注版本"}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            单元
+            <select value={unitChoice} onChange={e => setUnitChoice(e.target.value)}>
+              <option value="">请选择单元</option>
+              {units.map(unit => (
+                <option key={`${unit.unitNo}-${unit.label}`} value={String(unit.unitNo)}>
+                  {unit.label}
+                </option>
+              ))}
+              <option value="midterm">期中</option>
+              <option value="final">期末</option>
+              <option value="custom">自定义</option>
+              <option value="unknown">未知（试卷没写）</option>
+            </select>
+          </label>
+          {unitChoice === "custom" && (
+            <label>
+              自定义单元/范围
+              <input
+                value={customUnit}
+                maxLength={32}
+                onChange={e => setCustomUnit(e.target.value)}
+                placeholder="例如：期中复习 或 专题三"
+              />
+            </label>
+          )}
+          <label>
+            做题日期
+            <input type="date" value={examDate} max={todayText} onChange={e => setExamDate(e.target.value)} />
+          </label>
+          <label>
+            任务名称
+            <input value={title} onChange={e => setTitle(e.target.value)} placeholder="例如：第三单元测验" />
+          </label>
+          <button
+            className="learn-primary"
+            disabled={!child || !chosenGrade || unitChoice === ""
+              || (unitChoice === "custom" && !customUnit.trim())}
+            onClick={() =>
+              run(async () => {
+                if (!child || !chosenGrade) return;
+                let unitNo: number | null = null;
+                let unitLabel = "";
+                if (unitChoice === "midterm") {
+                  unitLabel = "期中";
+                } else if (unitChoice === "final") {
+                  unitLabel = "期末";
+                } else if (unitChoice === "custom") {
+                  unitLabel = customUnit.trim();
+                } else if (unitChoice !== "unknown") {
+                  unitNo = Number(unitChoice);
+                }
+                const task = await learnApi.createTask(child.id, chosenGrade.id, title.trim(), unitNo, unitLabel, examDate);
+                await props.onReload(child.id, task.id);
+                props.onSelectTask(task.id);
+                setNewTaskOpen(false);
+                setTitle("");
+                setUnitChoice("");
+                setCustomUnit("");
+              })
+            }
+          >
+            创建任务
+          </button>
+        </div>
+            <p className="learn-hint">年级、学科、出版社、版本从学生档案里选择，单元必须选；选择后错题会优先按该单元定位。</p>
+        {units.length === 0 && chosenGrade && (
+          <p className="learn-hint">该教材没有解析出单元，可先选「未知」。</p>
+        )}
+        {child && !effectiveGrade && (
+          <p className="learn-warn">该学生还没有生效年级，请先在「学生档案」里设置。</p>
+        )}
+          </div>
+        </Modal>
+      )}
     </main>
   );
 }
@@ -2193,6 +2213,23 @@ function downloadText(fileName: string, text: string, type = "text/markdown;char
 
 const MAX_DOCUMENT_MB = 100;
 
+/** 导入教材元数据下拉（ADR-0076）：小学一年级上～九年级下，语数英，常见出版社 + 自定义。 */
+const TEXTBOOK_GRADES = GRADE_ORDER.slice(0, 9).flatMap(grade => [`${grade}上`, `${grade}下`]);
+const TEXTBOOK_SUBJECTS = ["语文", "数学", "英语"];
+const TEXTBOOK_PUBLISHERS = [
+  "人民教育出版社",
+  "北京师范大学出版社",
+  "华东师范大学出版社",
+  "江苏凤凰教育出版社",
+  "上海教育出版社",
+  "浙江教育出版社",
+  "外语教学与研究出版社",
+  "译林出版社",
+  "青岛出版社",
+  "河北教育出版社",
+];
+const CUSTOM_PUBLISHER = "__custom__";
+
 const JOB_STATUS_LABEL: Record<string, string> = {
   PENDING: "排队中",
   PARSING: "解析中",
@@ -2217,8 +2254,31 @@ function TextbookPanel(props: {
   const [job, setJob] = useState<TextbookJob | null>(null);
   const [jobs, setJobs] = useState<TextbookJob[]>([]);
   const [pendingFile, setPendingFile] = useState<File | null>(null);
-  const [referenceFile, setReferenceFile] = useState<File | null>(null);
-  const [referenceText, setReferenceText] = useState("");
+  const [metaGrade, setMetaGrade] = useState("");
+  const [metaSubject, setMetaSubject] = useState("");
+  const [metaPublisher, setMetaPublisher] = useState(TEXTBOOK_PUBLISHERS[0]);
+  const [metaPublisherCustom, setMetaPublisherCustom] = useState("");
+  const [metaEdition, setMetaEdition] = useState("");
+
+  const publisherValue = metaPublisher === CUSTOM_PUBLISHER ? metaPublisherCustom.trim() : metaPublisher;
+  const generatedTitle =
+    metaGrade && metaSubject && publisherValue
+      ? `${metaGrade}${metaSubject}（${publisherValue}${metaEdition.trim() ? `·${metaEdition.trim()}` : ""}）`
+      : "";
+
+  const applyDraftMeta = (meta: TextbookDraft["textbook"]) => {
+    if (!metaGrade && TEXTBOOK_GRADES.includes(meta.grade)) setMetaGrade(meta.grade);
+    if (!metaSubject && TEXTBOOK_SUBJECTS.includes(meta.subject)) setMetaSubject(meta.subject);
+    if (metaPublisher === TEXTBOOK_PUBLISHERS[0] && meta.publisher) {
+      if (TEXTBOOK_PUBLISHERS.includes(meta.publisher)) {
+        setMetaPublisher(meta.publisher);
+      } else {
+        setMetaPublisher(CUSTOM_PUBLISHER);
+        setMetaPublisherCustom(meta.publisher);
+      }
+    }
+    if (!metaEdition && meta.edition) setMetaEdition(meta.edition);
+  };
 
   const reload = () =>
     learnApi.textbooks().then(setTextbooks).catch(e => props.onError(String(e)));
@@ -2250,12 +2310,7 @@ function TextbookPanel(props: {
             );
             setWarnings(next.draft.warnings ?? []);
             setStats(next.draft.stats ?? null);
-            if (next.referenceName) {
-              void learnApi
-                .textbookJobReference(next.id)
-                .then(setReferenceText)
-                .catch(() => undefined);
-            }
+            applyDraftMeta(next.draft.textbook);
           }
         })
         .catch(e => {
@@ -2270,11 +2325,7 @@ function TextbookPanel(props: {
 
   const startParse = async (file: File) => {
     if (!/\.(json|docx|pdf)$/i.test(file.name)) {
-      props.onError("主文件只支持 .json / .docx / .pdf；Markdown 请放在「校对参考」里");
-      return;
-    }
-    if (referenceFile && !referenceFile.name.toLowerCase().endsWith(".md")) {
-      props.onError("校对参考只支持 .md");
+      props.onError("主文件只支持 .json / .docx / .pdf");
       return;
     }
     if (file.size > MAX_DOCUMENT_MB * 1024 * 1024) {
@@ -2285,8 +2336,7 @@ function TextbookPanel(props: {
       setWarnings([]);
       setDraftText("");
       setStats(null);
-      setReferenceText("");
-      const created = await learnApi.createTextbookJob(file, referenceFile);
+      const created = await learnApi.createTextbookJob(file);
       setPendingFile(file);
       setJob(created);
       await reloadJobs();
@@ -2319,10 +2369,7 @@ function TextbookPanel(props: {
       );
       setWarnings(detail.draft?.warnings ?? []);
       setStats(detail.draft?.stats ?? null);
-      setReferenceText("");
-      if (detail.referenceName) {
-        void learnApi.textbookJobReference(detail.id).then(setReferenceText).catch(() => undefined);
-      }
+      if (detail.draft) applyDraftMeta(detail.draft.textbook);
     } catch (e) {
       fail(e);
     }
@@ -2340,10 +2387,24 @@ function TextbookPanel(props: {
   };
 
   const submitDraft = async () => {
+    if (!metaGrade || !metaSubject || !publisherValue) {
+      props.onError("请选择年级、学科与出版社");
+      return;
+    }
     try {
       setBusy(true);
       const payload = parseDraft(draftText);
-      const saved = await learnApi.importTextbook(payload);
+      const saved = await learnApi.importTextbook({
+        textbook: {
+          ...payload.textbook,
+          subject: metaSubject,
+          grade: metaGrade,
+          publisher: publisherValue,
+          edition: metaEdition.trim(),
+          title: generatedTitle,
+        },
+        chapters: payload.chapters,
+      });
       setDetail(saved);
       setDraftText("");
       setWarnings([]);
@@ -2433,10 +2494,66 @@ function TextbookPanel(props: {
             主文件用 MinerU 导出的 JSON（或 .docx / .pdf，≤{MAX_DOCUMENT_MB}MB）：会先建解析任务，
             进度可在下方查看，解析完成后再确认导入。JSON / docx / pdf 都是确定性规则解析，不调用大模型，
             所以几秒内完成；只有扫描版 PDF（没有文字层）会用视觉模型逐页 OCR，约数秒一页。
-            可选上传 MinerU 导出的 .md 作为「校对参考」：只用于预览与标题集合比对，不参与入库。
-            学科与年级必须与学生在「学生档案」里的年级写法完全一致，否则错题定位匹配不到。
+            学科与年级必须与学生在「档案信息」里的年级写法完全一致，否则错题定位匹配不到。
           </p>
           <div className="learn-form">
+            <label>
+              年级
+              <select value={metaGrade} onChange={e => setMetaGrade(e.target.value)}>
+                <option value="">请选择年级</option>
+                {TEXTBOOK_GRADES.map(grade => (
+                  <option key={grade} value={grade}>
+                    {grade}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              学科
+              <select value={metaSubject} onChange={e => setMetaSubject(e.target.value)}>
+                <option value="">请选择学科</option>
+                {TEXTBOOK_SUBJECTS.map(subject => (
+                  <option key={subject} value={subject}>
+                    {subject}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              出版社
+              <select value={metaPublisher} onChange={e => setMetaPublisher(e.target.value)}>
+                {TEXTBOOK_PUBLISHERS.map(publisher => (
+                  <option key={publisher} value={publisher}>
+                    {publisher}
+                  </option>
+                ))}
+                <option value={CUSTOM_PUBLISHER}>自定义</option>
+              </select>
+            </label>
+            {metaPublisher === CUSTOM_PUBLISHER && (
+              <label>
+                自定义出版社
+                <input
+                  value={metaPublisherCustom}
+                  maxLength={64}
+                  onChange={e => setMetaPublisherCustom(e.target.value)}
+                  placeholder="请输入出版社"
+                />
+              </label>
+            )}
+            <label>
+              版本
+              <input
+                value={metaEdition}
+                maxLength={32}
+                onChange={e => setMetaEdition(e.target.value)}
+                placeholder="例如：2024版 / 上册"
+              />
+            </label>
+            <label>
+              标题（自动生成）
+              <input value={generatedTitle} readOnly placeholder="选择年级、学科与出版社后自动生成" />
+            </label>
             <label>
               主文件（JSON / docx / pdf）
               <input
@@ -2446,35 +2563,18 @@ function TextbookPanel(props: {
                 onChange={e => void pickFile(e.target.files?.[0])}
               />
             </label>
-            <label>
-              校对参考（可选 .md）
-              <input
-                type="file"
-                accept=".md"
-                disabled={busy || parsing}
-                onChange={e => setReferenceFile(e.target.files?.[0] ?? null)}
-              />
-            </label>
           </div>
 
           {job && (
             <div className="learn-job">
               <div className="learn-job-head">
                 <strong>{job.fileName}</strong>
-                <small>
-                  {formatBytes(job.byteSize)}
-                  {job.referenceName ? ` · 参考 ${job.referenceName}` : ""}
-                </small>
+                <small>{formatBytes(job.byteSize)}</small>
               </div>
               <div className="learn-job-state">
                 {JOB_STATUS_LABEL[job.status] ?? job.status}
                 {parsing && ` ${job.progress}%`}
               </div>
-              {job.status === "READY" && !job.referenceName && (
-                <p className="learn-hint">
-                  本次未上传校对参考（.md）；如需核对 JSON 与 MD 是否同源，请重传主文件并同时选择 .md。
-                </p>
-              )}
               {parsing && (
                 <div className="learn-progress">
                   <div style={{ width: `${job.progress}%` }} />
@@ -2535,23 +2635,11 @@ function TextbookPanel(props: {
               </li>
             </ul>
           )}
-          {referenceText && (
-            <details className="learn-reference">
-              <summary>校对参考 Markdown（仅预览前 2 万字）</summary>
-              <button
-                className="learn-link"
-                onClick={() => downloadText(job?.referenceName || "reference.md", referenceText)}
-              >
-                下载 .md
-              </button>
-              <MarkdownView text={referenceText.slice(0, 20000)} />
-            </details>
-          )}
           <textarea
             className="learn-json"
             value={draftText}
             spellCheck={false}
-            placeholder='{"textbook": {"subject": "数学", "grade": "三年级", "title": "…"}, "chapters": [...]}'
+            placeholder='{"textbook": {"subject": "数学", "grade": "三年级上", "title": "…"}, "chapters": [...]}'
             onChange={e => setDraftText(e.target.value)}
           />
           <div className="learn-actions">
@@ -2575,17 +2663,12 @@ function TextbookPanel(props: {
               <button className="learn-secondary" onClick={() => void exportBook()}>
                 导出 JSON
               </button>
-              {detail.source !== "BUILTIN" && (
-                <button className="learn-danger" onClick={() => void removeBook()}>
-                  删除教材
-                </button>
-              )}
+              <button className="learn-danger" onClick={() => void removeBook()}>
+                删除教材
+              </button>
             </div>
           ) : undefined}
         >
-          <p className="learn-hint">
-            <IdLine label="教材 ID" value={detail.id} />
-          </p>
           <ul className="learn-chapters">
             {detail.chapters.map(chapter => (
               <li key={chapter.id} className={chapter.parentId ? "child" : ""}>
@@ -2593,23 +2676,17 @@ function TextbookPanel(props: {
                   {chapter.path}
                   {chapter.pageFrom ? `（第 ${chapter.pageFrom}${chapter.pageTo && chapter.pageTo !== chapter.pageFrom ? `–${chapter.pageTo}` : ""} 页）` : ""}
                 </span>
-                {chapter.charCount > 0 && (
-                  <small>
-                    {chapter.charCount} 字{chapter.preview ? ` · ${chapter.preview}` : ""}
-                  </small>
-                )}
-                <small>
-                  <IdLine label="章节 ID" value={chapter.id} />
-                </small>
+                {chapter.charCount > 0 && <small>{chapter.charCount} 字</small>}
                 {chapter.knowledgePoints.length > 0 && (
                   <small>
                     知识点：
                     {chapter.knowledgePoints.map(p => (
-                      <span key={p.id}>
-                        {p.name}（<IdLine label="ID" value={p.id} />）
-                      </span>
+                      <span key={p.id}>{p.name}</span>
                     ))}
                   </small>
+                )}
+                {(chapter.content || chapter.preview) && (
+                  <p className="learn-chapter-content">{chapter.content || chapter.preview}</p>
                 )}
               </li>
             ))}

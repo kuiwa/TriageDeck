@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { imageObjectUrl, learnApi, type Annotation, type Chapter, type Task } from "../api";
 
 /**
@@ -39,6 +40,8 @@ export function AnnotationCanvas(props: {
   task: Task;
   modelId?: string;
   purpose?: string;
+  /** 顶部「更多操作」卡片里的挂载点：图片缩放/隐藏等按钮合并到该卡片（ADR-0076）。 */
+  moreActionsHost: HTMLElement | null;
   onChanged: () => Promise<void>;
   onError: (message: string) => void;
 }) {
@@ -76,6 +79,7 @@ export function AnnotationCanvas(props: {
     originY: number;
     pointerId: number;
   }>({ timer: null, active: false, startX: 0, startY: 0, originX: 0, originY: 0, pointerId: -1 });
+  const formDragCleanupRef = useRef<(() => void) | null>(null);
   const panRef = useRef<{
     timer: number | null;
     active: boolean;
@@ -461,68 +465,67 @@ export function AnnotationCanvas(props: {
     event.currentTarget.setPointerCapture(event.pointerId);
   };
 
-  const onFormPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
-    const target = event.target as HTMLElement;
-    if (target.closest("input, textarea, select, button, a")) return;
-    if (formDragRef.current.timer !== null) window.clearTimeout(formDragRef.current.timer);
-    const formEl = formRef.current;
-    const pointerId = event.pointerId;
-    formDragRef.current = {
-      timer: window.setTimeout(() => {
-        formDragRef.current.active = true;
-        setFormDragging(true);
-        try {
-          formEl?.setPointerCapture(pointerId);
-        } catch {
-          // 浏览器不支持 pointer capture 时仍按普通拖动处理
-        }
-      }, 350),
-      active: false,
-      startX: event.clientX,
-      startY: event.clientY,
-      originX: formOffset.x,
-      originY: formOffset.y,
-      pointerId: event.pointerId,
-    };
-  };
-
-  const onFormPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
-    const drag = formDragRef.current;
-    if (!drag.active) {
-      if (drag.timer !== null
-        && (Math.abs(event.clientX - drag.startX) > 6 || Math.abs(event.clientY - drag.startY) > 6)) {
-        window.clearTimeout(drag.timer);
-        drag.timer = null;
-      }
-      return;
-    }
-    event.preventDefault();
-    setFormOffset({
-      x: drag.originX + event.clientX - drag.startX,
-      y: drag.originY + event.clientY - drag.startY,
-    });
-  };
-
-  const onFormPointerUp = () => {
+  const stopFormDragSession = () => {
     const drag = formDragRef.current;
     if (drag.timer !== null) {
       window.clearTimeout(drag.timer);
       drag.timer = null;
     }
-    drag.active = false;
-    setFormDragging(false);
+    if (drag.active) {
+      drag.active = false;
+      setFormDragging(false);
+    }
+    formDragCleanupRef.current?.();
+    formDragCleanupRef.current = null;
   };
 
-  useEffect(() => {
-    const el = stemRef.current;
-    if (!el) return;
-    el.style.height = "auto";
-    el.style.height = `${Math.max(el.scrollHeight, 44)}px`;
-  }, [stem, selectedId, draft]);
+  const onFormPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    const target = event.target as HTMLElement;
+    if (target.closest("button, a, option")) return;
+    if (formDragRef.current.timer !== null) window.clearTimeout(formDragRef.current.timer);
+    formDragCleanupRef.current?.();
+    const formEl = formRef.current;
+    const pointerId = event.pointerId;
+    const drag = formDragRef.current;
+    drag.active = false;
+    drag.startX = event.clientX;
+    drag.startY = event.clientY;
+    drag.originX = formOffset.x;
+    drag.originY = formOffset.y;
+    drag.pointerId = pointerId;
+    drag.timer = window.setTimeout(() => {
+      drag.timer = null;
+      drag.active = true;
+      setFormDragging(true);
+      try {
+        formEl?.setPointerCapture(pointerId);
+      } catch {
+        // 浏览器不支持 pointer capture 时仍按普通拖动处理
+      }
+    }, 350);
 
-  useEffect(() => {
-    const releaseFormDrag = () => {
-      const drag = formDragRef.current;
+    const onMove = (moveEvent: PointerEvent) => {
+      if (moveEvent.pointerId !== pointerId) return;
+      if (!drag.active) {
+        if (Math.abs(moveEvent.clientX - drag.startX) > 8 || Math.abs(moveEvent.clientY - drag.startY) > 8) {
+          if (drag.timer !== null) {
+            window.clearTimeout(drag.timer);
+            drag.timer = null;
+          }
+        }
+        return;
+      }
+      moveEvent.preventDefault();
+      setFormOffset({
+        x: drag.originX + moveEvent.clientX - drag.startX,
+        y: drag.originY + moveEvent.clientY - drag.startY,
+      });
+    };
+    const finish = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", finish);
+      window.removeEventListener("pointercancel", finish);
+      if (formDragCleanupRef.current === finish) formDragCleanupRef.current = null;
       if (drag.timer !== null) {
         window.clearTimeout(drag.timer);
         drag.timer = null;
@@ -532,13 +535,20 @@ export function AnnotationCanvas(props: {
         setFormDragging(false);
       }
     };
-    window.addEventListener("pointerup", releaseFormDrag);
-    window.addEventListener("pointercancel", releaseFormDrag);
-    return () => {
-      window.removeEventListener("pointerup", releaseFormDrag);
-      window.removeEventListener("pointercancel", releaseFormDrag);
-    };
-  }, []);
+    window.addEventListener("pointermove", onMove, { passive: false });
+    window.addEventListener("pointerup", finish);
+    window.addEventListener("pointercancel", finish);
+    formDragCleanupRef.current = finish;
+  };
+
+  useEffect(() => {
+    const el = stemRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.max(el.scrollHeight, 44)}px`;
+  }, [stem, selectedId, draft]);
+
+  useEffect(() => stopFormDragSession, []);
 
   if (task.images.length === 0) {
     return <p className="empty">还没有图片，先上传已批改的试卷或作业照片。</p>;
@@ -605,46 +615,70 @@ export function AnnotationCanvas(props: {
         ))}
       </div>
 
-      <div className="annotator-toolbar">
-        <details className="annotator-more-actions">
-          <summary>更多操作</summary>
-          <div className="annotator-more-actions-body">
-            <button
-              className="learn-secondary"
-              disabled={singleBusy || task.status === "ANALYZING" || !image || image.analyzed}
-              onClick={() => void analyzeCurrentImage()}
-              title={image?.analyzed ? "该页已识别过" : "只识别当前这一页，不影响其他图片"}
-            >
-              {singleBusy ? "识别本页中…" : "识别本页"}
+      {props.moreActionsHost && createPortal(
+        <div className="annotator-more-actions-body">
+          <button
+            className="learn-secondary"
+            disabled={singleBusy || task.status === "ANALYZING" || !image || image.analyzed}
+            onClick={() => void analyzeCurrentImage()}
+            title={image?.analyzed ? "该页已识别过" : "只识别当前这一页，不影响其他图片"}
+          >
+            {singleBusy ? "识别本页中…" : "识别本页"}
+          </button>
+          <button
+            className="learn-secondary"
+            onClick={() => setHideImage(prev => !prev)}
+            title={hideImage ? "显示图片与标注框" : "隐藏图片区域，保留标注列表与编辑"}
+          >
+            {hideImage ? "显示图片" : "隐藏图片"}
+          </button>
+          <button
+            className="learn-secondary"
+            onClick={() => setHideMarkers(prev => !prev)}
+          >
+            {hideMarkers ? "显示标记" : "隐藏标记"}
+          </button>
+          <div className="annotator-zoom">
+            <button onClick={zoomOut} disabled={zoom <= MIN_ZOOM} title="缩小">
+              －
             </button>
-            <button
-              className="learn-secondary"
-              onClick={() => setHideImage(prev => !prev)}
-              title={hideImage ? "显示图片与标注框" : "隐藏图片区域，保留标注列表与编辑"}
-            >
-              {hideImage ? "显示图片" : "隐藏图片"}
+            <span>{Math.round(zoom * 100)}%</span>
+            <button onClick={zoomIn} disabled={zoom >= MAX_ZOOM} title="放大">
+              ＋
             </button>
-            <button
-              className="learn-secondary"
-              onClick={() => setHideMarkers(prev => !prev)}
-            >
-              {hideMarkers ? "显示标记" : "隐藏标记"}
+            <button onClick={() => setZoom(1)} disabled={zoom === 1}>
+              适应宽度
             </button>
-            <div className="annotator-zoom">
-              <button onClick={zoomOut} disabled={zoom <= MIN_ZOOM} title="缩小">
-                －
-              </button>
-              <span>{Math.round(zoom * 100)}%</span>
-              <button onClick={zoomIn} disabled={zoom >= MAX_ZOOM} title="放大">
-                ＋
-              </button>
-              <button onClick={() => setZoom(1)} disabled={zoom === 1}>
-                适应宽度
-              </button>
-            </div>
           </div>
-        </details>
-      </div>
+        </div>,
+        props.moreActionsHost,
+      )}
+
+      {activeImageAnnotations.length > 0 && (
+        <ul className="annotator-list">
+          {activeImageAnnotations.map(annotation => (
+            <li
+              key={annotation.id}
+              className={`${annotation.source === "MODEL" ? "source-model" : "source-manual"}${annotation.id === selectedId ? " active" : ""}`}
+            >
+              <button onClick={() => pick(annotation)}>
+                <strong>{annotation.label}</strong>
+                <small>
+                  {annotation.status === "DELETED" ? "已删除（计 FP）" : annotation.status === "CORRECT" ? "正确题" : annotation.status === "UNSURE" ? "待确认" : "错题"}
+                  {annotation.errorType ? ` · ${annotation.errorType}` : ""}
+                  {annotation.questionType ? ` · ${annotation.questionType}` : ""}
+                  {annotation.chapterPath ? ` · ${annotation.chapterPath}` : ""}
+                  {annotation.source === "MODEL"
+                    ? ` · 自动识别 ${Math.round(annotation.confidence * 100)}%`
+                    : " · 手工"}
+                  {annotation.knowledgePointName ? ` · ${annotation.knowledgePointName}` : ""}
+                  {annotation.stem ? " · 含题干" : ""}
+                </small>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
 
       {!hideImage && (
         <div className="annotator-viewport" ref={viewportRef}>
@@ -715,18 +749,7 @@ export function AnnotationCanvas(props: {
                   event.stopPropagation();
                   onFormPointerDown(event);
                 }}
-                onPointerMove={event => {
-                  event.stopPropagation();
-                  onFormPointerMove(event);
-                }}
-                onPointerUp={event => {
-                  event.stopPropagation();
-                  onFormPointerUp();
-                }}
-                onPointerCancel={event => {
-                  event.stopPropagation();
-                  onFormPointerUp();
-                }}
+                onContextMenu={event => event.preventDefault()}
               >
                 <label>
                   错题描述
@@ -804,31 +827,7 @@ export function AnnotationCanvas(props: {
         </div>
       )}
 
-      {activeImageAnnotations.length > 0 && (
-        <ul className="annotator-list">
-          {activeImageAnnotations.map(annotation => (
-            <li
-              key={annotation.id}
-              className={`${annotation.source === "MODEL" ? "source-model" : "source-manual"}${annotation.id === selectedId ? " active" : ""}`}
-            >
-              <button onClick={() => pick(annotation)}>
-                <strong>{annotation.label}</strong>
-                <small>
-                  {annotation.status === "DELETED" ? "已删除（计 FP）" : annotation.status === "CORRECT" ? "正确题" : annotation.status === "UNSURE" ? "待确认" : "错题"}
-                  {annotation.errorType ? ` · ${annotation.errorType}` : ""}
-                  {annotation.questionType ? ` · ${annotation.questionType}` : ""}
-                  {annotation.chapterPath ? ` · ${annotation.chapterPath}` : ""}
-                  {annotation.source === "MODEL"
-                    ? ` · 自动识别 ${Math.round(annotation.confidence * 100)}%`
-                    : " · 手工"}
-                  {annotation.knowledgePointName ? ` · ${annotation.knowledgePointName}` : ""}
-                  {annotation.stem ? " · 含题干" : ""}
-                </small>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
+
     </div>
   );
 }
