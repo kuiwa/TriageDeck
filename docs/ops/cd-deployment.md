@@ -9,9 +9,9 @@
 ## 0.0 2026-12-16 国内托管迁移（ADR-0072）
 
 - **日常发布**：推 Gitee `main` → Gitee Go `.workflow/MasterPipeline.yml` → 测试 → 构建镜像并推送腾讯云 TCR → `triagedeck-deploy` / `deploy-server.sh`。
-- **备用发布**：GitHub Actions `.github/workflows/cd.yml` 仅 `workflow_dispatch` 手动触发，测试复用 `ci.yml`，同样推 TCR 并调用 `triagedeck-deploy`。
+- **备用发布**：GitHub Actions `.github/workflows/cd.yml` 在 CI 于 `main` push 成功后自动触发（也可 `workflow_dispatch` 手动触发），构建并推送 GHCR，随后 SSH 调用 `deploy-server.sh`（ADR-0084；Gitee Go 主链路仍推 TCR）。
 - **代码同步**：`.github/workflows/sync-from-gitee.yml` 定时/手动把 Gitee `main` 内容同步到 GitHub `main`：生成同步提交 → 分支 + PR → dispatch `ci.yml` 等 `test` 通过 → squash merge → dispatch `main` CI；手动触发可选 `deploy=true` 同时 dispatch `cd.yml`（ADR-0083）。
-- **镜像仓库**：`compose.server.yml` 的 `TRIAGEDECK_IMAGE_REPOSITORY` 为必填变量，例如 `ccr.ccs.tencentyun.com/<namespace>/triagedeck`；服务器不再默认使用 GHCR。
+- **镜像仓库**：Gitee Go 主链路推腾讯云 TCR；GitHub 备用 CD 推 GHCR（`ghcr.io/<owner>/triagedeck`），`compose.server.yml` 默认从 `ghcr.dockerproxy.net/kuiwa/triagedeck` 拉取并用 `ghcr.io` 校验 digest（ADR-0084）。服务器 `.env` 可用 `TRIAGEDECK_IMAGE_REPOSITORY` 覆盖。
 - **环境变量**：`TRIAGEDECK_CANONICAL_REGISTRY` 可选，仅在使用第三方 GHCR 代理时设为 `ghcr.io`；TCR 直连留空。
 - 完整方案、Gitee Go/TCR 前置步骤与额度切换流程见 [`git-hosting-failover.md`](./git-hosting-failover.md)。
 - 以下 §0.1 之后的 GHCR 代理、旧 CD-5/CD-14 记录为 2026-12-03 历史实现；新部署以本节与 `git-hosting-failover.md` 为准。
@@ -244,12 +244,12 @@ app 版本只由 `/opt/triagedeck/.env` 的两个变量决定，`compose.server.
 `image: <TRIAGEDECK_IMAGE_REPOSITORY>:<TRIAGEDECK_IMAGE_TAG>`：
 
 ```dotenv
-# 必填，镜像仓库（腾讯云 TCR 个人版）
-TRIAGEDECK_IMAGE_REPOSITORY=ccr.ccs.tencentyun.com/<namespace>/triagedeck
+# 可选，默认 ghcr.dockerproxy.net/kuiwa/triagedeck（GitHub 备用 CD 从 GHCR 推镜像）
+TRIAGEDECK_IMAGE_REPOSITORY=ghcr.dockerproxy.net/kuiwa/triagedeck
 # 必填，镜像 tag。CD 每次部署自动改写为当次 main 的 40 位 commit SHA
 TRIAGEDECK_IMAGE_TAG=4c2372e5d5402a90e63d526bc515d34eac580ec4
-# 可选，仅在使用第三方 GHCR 代理时设置为 ghcr.io；TCR 直连请留空或不设置
-# TRIAGEDECK_CANONICAL_REGISTRY=ghcr.io
+# 可选，代理镜像的可信源，默认 ghcr.io
+TRIAGEDECK_CANONICAL_REGISTRY=ghcr.io
 ```
 
 手动切换版本：
@@ -540,7 +540,7 @@ postgres/kafka/redis             healthy   无宿主端口
 GitHub 仓库 → **Settings → Secrets and variables → Actions → Repository secrets**，确认以下名称存在：
 
 - 部署：`DEPLOY_HOST`、`DEPLOY_USER`、`DEPLOY_SSH_PRIVATE_KEY`、`DEPLOY_KNOWN_HOSTS`、`DEPLOY_PORT`（建议显式写 `22`）
-- 腾讯云 TCR（2026-12-16 新增，仅 GitHub 备用发布使用）：`TCR_REGISTRY`、`TCR_NAMESPACE`、`TCR_USERNAME`、`TCR_PASSWORD`；Gitee Go 日常发布改用「凭证管理」中的 Docker Registry 凭据（`build@docker` 的 `type: cert` + `certificate`）
+- GitHub 备用 CD 使用 GHCR（`ghcr.io`，登录用 `GITHUB_TOKEN`）与既有 `DEPLOY_*` Secrets（ADR-0084）；Gitee Go 主链路使用「凭证管理」中的 TCR Docker Registry 凭据（`build@docker` 的 `type: cert` + `certificate`）
 - 可选：`GITEE_REPO_URL`（仅 Gitee 仓库改为私有时使用）
 
 `sync-from-gitee.yml` 使用 `GITHUB_TOKEN`，无需额外 Secret；`cd.yml` 仅 `workflow_dispatch` 手动触发。**不要把任何值发到聊天或提交到仓库。**

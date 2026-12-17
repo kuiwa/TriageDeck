@@ -1,63 +1,100 @@
 name: CD
 
 on:
-  # 日常发布由 Gitee Go 自动执行；本工作流仅在 Gitee Go 额度耗尽或故障时手动触发备用发布。
-  # 不在 push / workflow_run 上自动触发，避免 Gitee -> GitHub 同步产生重复部署。
+  # CI 在 main 上成功后自动发布（每日主链路仍可由 Gitee Go 承担；GitHub CD 作为 GHCR 备用发布）。
+  workflow_run:
+    workflows:
+      - CI
+    types:
+      - completed
+    branches:
+      - main
+  # 也支持手动触发（例如重新发布当前 main 或排查）。
   workflow_dispatch:
 
 permissions:
   contents: read
+  packages: write
 
 concurrency:
-  group: production-deploy-github
+  group: production-deploy
   cancel-in-progress: false
 
 jobs:
-  test:
-    uses: ./.github/workflows/ci.yml
-
   publish:
-    needs: test
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_branch == 'main')
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      image_tag: ${{ steps.freshness.outputs.image_tag }}
     steps:
       - name: Check out the tested commit
         uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
 
-      - name: Validate TCR secrets
+      - name: Skip stale main commits
+        id: freshness
         env:
-          TCR_REGISTRY: ${{ secrets.TCR_REGISTRY }}
-          TCR_NAMESPACE: ${{ secrets.TCR_NAMESPACE }}
-          TCR_USERNAME: ${{ secrets.TCR_USERNAME }}
-          TCR_PASSWORD: ${{ secrets.TCR_PASSWORD }}
+          SOURCE_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
         run: |
           set -euo pipefail
-          : "${TCR_REGISTRY:?Set the TCR_REGISTRY repository secret.}"
-          : "${TCR_NAMESPACE:?Set the TCR_NAMESPACE repository secret.}"
-          : "${TCR_USERNAME:?Set the TCR_USERNAME repository secret.}"
-          : "${TCR_PASSWORD:?Set the TCR_PASSWORD repository secret.}"
+          main_sha="$(git ls-remote origin refs/heads/main | cut -f1)"
+          if [[ -z "$main_sha" ]]; then
+            echo "Could not resolve the current main commit." >&2
+            exit 1
+          fi
+          if [[ "$main_sha" == "$SOURCE_SHA" ]]; then
+            echo "image_tag=$SOURCE_SHA" >> "$GITHUB_OUTPUT"
+          else
+            echo "CI completed for an older main commit; skipping its release."
+            echo "image_tag=" >> "$GITHUB_OUTPUT"
+          fi
 
-      - name: Log in to Tencent Container Registry
+      - name: Log in to GitHub Container Registry
+        if: steps.freshness.outputs.image_tag != ''
         uses: docker/login-action@v3
         with:
-          registry: ${{ secrets.TCR_REGISTRY }}
-          username: ${{ secrets.TCR_USERNAME }}
-          password: ${{ secrets.TCR_PASSWORD }}
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build and push image
+        if: steps.freshness.outputs.image_tag != ''
         uses: docker/build-push-action@v6
         with:
           context: .
           push: true
           tags: |
-            ${{ secrets.TCR_REGISTRY }}/${{ secrets.TCR_NAMESPACE }}/triagedeck:${{ github.sha }}
-            ${{ secrets.TCR_REGISTRY }}/${{ secrets.TCR_NAMESPACE }}/triagedeck:latest
+            ghcr.io/${{ github.repository_owner }}/triagedeck:${{ steps.freshness.outputs.image_tag }}
+            ghcr.io/${{ github.repository_owner }}/triagedeck:latest
+
+      - name: Prune old container image versions
+        if: steps.freshness.outputs.image_tag != ''
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GHCR_CLEANUP_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY_OWNER: ${{ github.repository_owner }}
+          IMAGE_NAME: triagedeck
+          IMAGE_TAG: ${{ steps.freshness.outputs.image_tag }}
+          KEEP_TAG_COUNT: "10"
+        run: bash scripts/cleanup-ghcr-images.sh
 
   deploy:
     needs: publish
+    if: needs.publish.outputs.image_tag != ''
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - name: Check out deployment files
         uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.publish.outputs.image_tag }}
 
       - name: Configure SSH
         env:
@@ -82,7 +119,7 @@ jobs:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
           DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
           DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
-          IMAGE_TAG: ${{ github.sha }}
+          IMAGE_TAG: ${{ needs.publish.outputs.image_tag }}
         run: |
           set -euo pipefail
           port="${DEPLOY_PORT:-22}"
@@ -103,7 +140,6 @@ jobs:
             docker-compose.yml \
             compose.server.yml \
             scripts/deploy-server.sh \
-            scripts/triagedeck-deploy \
             "$DEPLOY_USER@$DEPLOY_HOST:$remote_dir/"
           # Keycloak 客户端配置由 keycloak-init 幂等同步，必须与 Compose 一起下发。
           # guest 客户端与 guest 账号同样由 keycloak-init 幂等创建/更新。
@@ -112,4 +148,4 @@ jobs:
             keycloak/triagedeck-guest-client.patch.json \
             "$DEPLOY_USER@$DEPLOY_HOST:$remote_dir/keycloak/"
           ssh -p "$port" "${ssh_options[@]}" "$DEPLOY_USER@$DEPLOY_HOST" \
-            "bash '$remote_dir/triagedeck-deploy' '$IMAGE_TAG' '$remote_dir'"
+            "bash '$remote_dir/deploy-server.sh' '$IMAGE_TAG' '$remote_dir'"

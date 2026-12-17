@@ -6,7 +6,7 @@ stage_dir="${2:?staging directory is required}"
 deploy_dir="/opt/triagedeck"
 env_file="$deploy_dir/.env"
 # 可选：第三方镜像代理的可信源（例如 ghcr.io）。TCR 直连时留空，跳过跨仓库 digest 比对与回退。
-canonical_registry="${TRIAGEDECK_CANONICAL_REGISTRY:-}"
+canonical_registry="${TRIAGEDECK_CANONICAL_REGISTRY:-ghcr.io}"
 image_name=""
 rollback_tag="rollback"
 deployment_started=0
