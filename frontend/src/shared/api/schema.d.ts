@@ -891,6 +891,57 @@ export interface paths {
         patch: operations["updateLearnAnnotation"];
         trace?: never;
     };
+    "/api/learn/tasks/{taskId}/annotations/{annotationId}/question": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** 编辑题目版本/切换原始与修改版本（ADR-0074 */
+        patch: operations["updateLearnQuestion"];
+        trace?: never;
+    };
+    "/api/learn/tasks/{taskId}/annotations/merge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 多题合并为一题（ADR-0074 */
+        post: operations["mergeLearnQuestions"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/learn/tasks/{taskId}/annotations/order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** 题集拖拽排序（ADR-0074 */
+        patch: operations["reorderLearnQuestions"];
+        trace?: never;
+    };
     "/api/learn/tasks/{taskId}/summary": {
         parameters: {
             query?: never;
@@ -1513,6 +1564,31 @@ export interface components {
             autoStatus?: "WRONG" | "CORRECT" | null;
             /** @description 完整题目原文（OCR 题块，含选项；ADR-0062；旧数据服务端按 OCR 诊断回推） */
             questionText: string;
+            /** @description 题目修改版本；重复编辑覆盖此字段（ADR-0074 #142） */
+            editedQuestionText?: string;
+            /**
+             * @description 当前展示版本
+             * @enum {string}
+             */
+            activeVersion?: "ORIGINAL" | "EDITED";
+            /**
+             * Format: uuid
+             * @description 合并目标题目 id
+             */
+            mergedInto?: string | null;
+            /** @description 题集自定义排序 */
+            sortOrder?: number | null;
+        };
+        LearnQuestionEditRequest: {
+            questionText?: string;
+            /** @enum {string} */
+            activeVersion?: "ORIGINAL" | "EDITED";
+        };
+        LearnQuestionMergeRequest: {
+            annotationIds: string[];
+        };
+        LearnQuestionOrderRequest: {
+            annotationIds: string[];
         };
         LearnAnnotationRequest: {
             /** Format: uuid */
@@ -3522,7 +3598,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 已删除 */
+            /** @description 已标记为正确（保留题目） */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -3557,6 +3633,97 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LearnAnnotationView"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    updateLearnQuestion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                taskId: string;
+                annotationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LearnQuestionEditRequest"];
+            };
+        };
+        responses: {
+            /** @description 已更新题目版本 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearnAnnotationView"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    mergeLearnQuestions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                taskId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LearnQuestionMergeRequest"];
+            };
+        };
+        responses: {
+            /** @description 合并后的任务详情 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearnTaskView"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    reorderLearnQuestions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                taskId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LearnQuestionOrderRequest"];
+            };
+        };
+        responses: {
+            /** @description 排序后的任务详情 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearnTaskView"];
                 };
             };
             400: components["responses"]["ValidationFailed"];

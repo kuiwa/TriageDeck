@@ -584,9 +584,13 @@ V11 诊断列由识别流程每图必写，仅用于排查 OCR/解析/分组/红
 | `label` | `varchar(200)` | 否 | — | 错题描述 |
 | `error_type` | `varchar(32)` | 否 | `''` | 见 §1.6 |
 | `question_type` | `varchar(32)` | 否 | `'未分类'` | 题型字典见 §1.7（V8，ADR-0050） |
-| `status` | `varchar(16)` | 否 | `'WRONG'` | 题目状态 `WRONG/CORRECT/UNSURE/DELETED`（V10/V13，ADR-0052/ADR-0057） |
+| `status` | `varchar(16)` | 否 | `'WRONG'` | 题目状态 `WRONG/CORRECT/UNSURE/DELETED`（V10/V13，ADR-0052/ADR-0057）；ADR-0073 #128 起删除标记框改为 `CORRECT`，V17 将历史 `DELETED` 回填为 `CORRECT` |
 | `stem` | `varchar(500)` | 否 | `''` | 视觉模型抽出的题干；匹配教材时优先于 `label`（ADR-0045） |
 | `question_text` | `text` | 否 | `''` | OCR 完整题目原文（含选项），错题集展示/打印用；V15/ADR-0062，旧数据空时按 OCR 诊断回推 |
+| `edited_question_text` | `text` | 否 | `''` | 题目修改版本；多次编辑覆盖此字段，原始 `question_text` 保留（V17，ADR-0074 #142） |
+| `active_version` | `varchar(16)` | 否 | `'ORIGINAL'` | 当前展示版本 `ORIGINAL/EDITED`（V17，ADR-0074 #142） |
+| `merged_into` | `uuid` | 是 | — | 多题合并后的主题目 id；源题目保留，`on delete set null`（V17，ADR-0074 #142） |
+| `sort_order` | `int` | 是 | — | 题集拖拽排序序号；为空按图片顺序与坐标自然排序（V17，ADR-0074 #142） |
 | `chapter_id` | `uuid` | 是 | — | `on delete set null` |
 | `knowledge_point_id` | `uuid` | 是 | — | `on delete set null` |
 | `confidence` | `numeric(4,3)` | 否 | `0` | 0..1，手工标注为 1 |
@@ -1211,7 +1215,8 @@ V11 诊断列由识别流程每图必写，仅用于排查 OCR/解析/分组/红
                      "label": "积的小数点位置错误", "errorType": "计算错误", "questionType": "计算", "status": "WRONG",
                      "chapterId": "uuid", "chapterPath": "第一单元 小数乘法 / 1.1 小数乘整数",
                      "knowledgePointId": "uuid", "knowledgePointName": "积中小数点定位",
-                     "confidence": 0.8, "source": "MODEL", "questionText": "1. 3.5×4=?\nA. 10 B. 14" } ],
+                     "confidence": 0.8, "source": "MODEL", "questionText": "1. 3.5×4=?\nA. 10 B. 14",
+                     "editedQuestionText": "", "activeVersion": "ORIGINAL", "mergedInto": null, "sortOrder": null } ],
   "hasSummary": false,
   "analysisCount": 1, "canReanalyze": true, "deprecated": false,
   "stats": { "tp": 1, "fn": 0, "fp": 0, "total": 1,
@@ -1222,8 +1227,9 @@ V11 诊断列由识别流程每图必写，仅用于排查 OCR/解析/分组/红
 返回包含任务年级元信息 `grade/subject/publisher/edition`（ADR-0057 #93）。
 `images[].analyzed` 表示该页是否已识别；`annotations[].autoStatus` 为模型原始判定（手工新增为 null，ADR-0056）。
 `annotations[].questionText` 为完整题目原文（含选项；ADR-0062），旧数据为空时服务端按该图 OCR 诊断块回推，失败回退 `stem/label`。
-AI 标注被删除时不物理删除，置 `status=DELETED`（灰色显示、计入 FP，ADR-0057 #92）。
-`stats` 只返回 `tp/fn/fp/total/recall/precision/accuracy`（ADR-0056 #90）。
+`annotations[].editedQuestionText/activeVersion` 为题目修改版本与当前版本；`mergedInto` 非空表示已合并到其他题；`sortOrder` 为自定义排序（ADR-0074 #142）。
+删除标注不再物理删除或置 `DELETED`，改为 `status=CORRECT` 保留在数据库中（保留 `autoStatus` 计入 FP；ADR-0073 #128）。
+`stats` 只返回 `tp/fn/fp/total/recall/precision/accuracy`（ADR-0056 #90），已合并的源题目不计入统计。
 
 ### #39 `DELETE /api/learn/tasks/{taskId}`
 
@@ -1304,8 +1310,26 @@ OCR 默认 `app.learn.ocr.purpose=rich_layout_recognition`（ADR-0055）：返�
 
 ### #46 `DELETE /api/learn/tasks/{taskId}/annotations/{annotationId}`
 
-权限 `learn:write`。错误：401、403、404。若标注有 `auto_status`（AI 标注）则软删除为 `status=DELETED` 并保留行；
-手工标注仍物理删除（ADR-0057 #92）。
+权限 `learn:write`。删除标记框：标注记录不删除，统一标记为 `status=CORRECT`（保留 `auto_status` 以便统计 FP），
+题目仍保留在全题集中（ADR-0073 #128）。错误：401、403、404。
+
+### #68 `PATCH /api/learn/tasks/{taskId}/annotations/{annotationId}/question`
+
+权限 `learn:write`。请求体 `{ "questionText": "…（可选，≤20000）", "activeVersion": "ORIGINAL|EDITED（可选）" }`。
+`questionText` 写入修改版本并切换为 `EDITED`；重复编辑覆盖同一修改版本，原始 `question_text` 不删除；
+仅传 `activeVersion` 可在原始/修改版本间切换（无修改版本时切到 `EDITED` 返回 400）。
+返回 `LearnAnnotationView`。错误：400、401、403、404。
+
+### #69 `POST /api/learn/tasks/{taskId}/annotations/merge`
+
+权限 `learn:write`。请求体 `{ "annotationIds": ["uuid", "uuid"] }`（至少 2 个、均属当前任务且未合并）。
+按当前展示文本拼接写入首题修改版本，其余源题目保留并写入 `mergedInto=首题`；返回最新 Task 详情。
+错误：400、401、403、404。
+
+### #70 `PATCH /api/learn/tasks/{taskId}/annotations/order`
+
+权限 `learn:write`。请求体 `{ "annotationIds": ["uuid", "…"] }`，按数组顺序写 `sort_order`（1..n）；
+仅允许当前任务下的标注 id。返回最新 Task 详情。错误：400、401、403、404。
 
 ### #47 `POST /api/learn/tasks/{taskId}/summary?modelId`
 

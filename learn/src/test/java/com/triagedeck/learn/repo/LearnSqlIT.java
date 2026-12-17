@@ -157,6 +157,41 @@ class LearnSqlIT {
     }
 
     @Test
+    void should_store_question_versions_merge_and_sort_order() {
+        UUID taskId = UUID.randomUUID();
+        UUID imageId = UUID.randomUUID();
+        UUID first = UUID.randomUUID();
+        UUID second = UUID.randomUUID();
+        String owner = "subject-question-versions";
+        taskRepository.insertTask(taskId, owner, childA, null, null, "", LocalDate.now(), "题目版本", Instant.now());
+        taskRepository.insertImage(imageId, taskId, 1, "v.jpg", "image/jpeg", 100, "versions/v.jpg", Instant.now());
+        Instant now = Instant.now();
+        taskRepository.insertAnnotation(first, taskId, imageId, 0.1, 0.1, 0.2, 0.2,
+                "题目A", "计算错误", "选择", "WRONG", "1. 原始题A", "1. 原始题A",
+                null, null, 0.8, "MODEL", "WRONG", now);
+        taskRepository.insertAnnotation(second, taskId, imageId, 0.1, 0.4, 0.2, 0.2,
+                "题目B", "计算错误", "选择", "WRONG", "2. 原始题B", "2. 原始题B",
+                null, null, 0.8, "MODEL", "WRONG", now);
+
+        assertThat(taskRepository.updateAnnotationQuestion(taskId, first, "1. 修改题A", "EDITED", now)).isTrue();
+        assertThat(taskRepository.markAnnotationCorrect(taskId, second, now)).isTrue();
+        assertThat(taskRepository.markAnnotationsMerged(taskId, List.of(second), first, now)).isEqualTo(1);
+        assertThat(taskRepository.updateAnnotationOrder(taskId, List.of(second, first), now)).isEqualTo(2);
+
+        LearnAnnotationView edited = taskRepository.findAnnotations(taskId).stream()
+                .filter(item -> item.id().equals(first)).findFirst().orElseThrow();
+        LearnAnnotationView merged = taskRepository.findAnnotations(taskId).stream()
+                .filter(item -> item.id().equals(second)).findFirst().orElseThrow();
+        assertThat(edited.questionText()).isEqualTo("1. 原始题A");
+        assertThat(edited.editedQuestionText()).isEqualTo("1. 修改题A");
+        assertThat(edited.activeVersion()).isEqualTo("EDITED");
+        assertThat(edited.sortOrder()).isEqualTo(2);
+        assertThat(merged.status()).isEqualTo("CORRECT");
+        assertThat(merged.mergedInto()).isEqualTo(first);
+        assertThat(merged.sortOrder()).isEqualTo(1);
+    }
+
+    @Test
     void should_save_and_read_image_diagnostics() {
         UUID taskId = UUID.randomUUID();
         UUID imageId = UUID.randomUUID();

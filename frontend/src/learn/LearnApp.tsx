@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import {
   learnUserManager,
   LEARN_CALLBACK_PATH,
@@ -87,7 +88,38 @@ function semesterRank(value: string): number {
 }
 
 function wrongCountOf(task: Task): number {
-  return task.annotations.filter(annotation => annotation.status === "WRONG").length;
+  return task.annotations.filter(annotation => annotation.status === "WRONG" && !annotation.mergedInto).length;
+}
+
+/** 题目当前生效文本：修改版本优先（ADR-0074 #142）。 */
+function displayedQuestionText(annotation: Annotation): string {
+  const edited = annotation.editedQuestionText?.trim();
+  if (annotation.activeVersion === "EDITED" && edited) {
+    return annotation.editedQuestionText ?? "";
+  }
+  return annotation.questionText?.trim() || annotation.stem?.trim() || annotation.label;
+}
+
+/** 解析原试卷题号（1. / (1) / 第1题）；没有题号时返回 null，由调用方按顺序编号（ADR-0073 #130）。 */
+function originalQuestionNumber(annotation: Annotation): string | null {
+  const sources = [
+    annotation.questionText?.trim() ?? "",
+    annotation.stem?.trim() ?? "",
+    annotation.label?.trim() ?? "",
+  ].filter(Boolean);
+  for (const source of sources) {
+    const firstLine = source.split(/\r?\n/).map(line => line.trim()).find(Boolean) ?? "";
+    const patterns = [
+      /^第\s*(\d+)\s*题/,
+      /^[（(]\s*(\d+)\s*[)）]/,
+      /^(\d+)\s*[.、．)）]/,
+    ];
+    for (const pattern of patterns) {
+      const match = firstLine.match(pattern);
+      if (match) return match[1];
+    }
+  }
+  return null;
 }
 
 function copyText(text: string) {
@@ -167,9 +199,6 @@ export function LearnApp() {
   const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
   const [error, setError] = useState("");
   const modelId = "";
-  const [showStats, setShowStats] = useState<boolean>(
-    () => window.localStorage.getItem("triagedeck.learn.showStats") === "true",
-  );
   const [ocrPurpose, setOcrPurpose] = useState<string>(
     () => window.localStorage.getItem("triagedeck.learn.ocrPurpose") || "rich_layout_recognition",
   );
@@ -296,28 +325,6 @@ export function LearnApp() {
             孩子档案
           </button>
         </nav>
-        <label className="learn-model-toggle">
-          <input
-            type="checkbox"
-            checked={showStats}
-            onChange={e => {
-              setShowStats(e.target.checked);
-              window.localStorage.setItem("triagedeck.learn.showStats", String(e.target.checked));
-            }}
-          />
-          <span>识别统计</span>
-        </label>
-        {showStats && activeTask?.stats && (
-          <div className="learn-header-stats" title="按最终人工结果统计">
-            <span>TP {activeTask.stats.tp}</span>
-            <span>FN {activeTask.stats.fn}</span>
-            <span>FP {activeTask.stats.fp}</span>
-            <span>Total {activeTask.stats.total}</span>
-            <span>Recall {Math.round(activeTask.stats.recall * 100)}%</span>
-            <span>Precision {Math.round(activeTask.stats.precision * 100)}%</span>
-            <span>Accuracy {Math.round(activeTask.stats.accuracy * 100)}%</span>
-          </div>
-        )}
         <div className="learn-account">
           <span className="learn-user" title={actorName || accountLabel}>
             {accountLabel}
@@ -832,32 +839,245 @@ function QuestionBookSection(props: {
   items: Annotation[];
   emptyText: string;
   showStatus?: boolean;
+  onChanged: () => Promise<void>;
+  onError: (message: string) => void;
 }) {
   const [selected, setSelected] = useState<string[]>([]);
   const [printIds, setPrintIds] = useState<string[] | null>(null);
   const [printing, setPrinting] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editText, setEditText] = useState("");
+  const [savingId, setSavingId] = useState<string | null>(null);
+  const [draggingId, setDraggingId] = useState<string | null>(null);
 
   useEffect(() => {
     setSelected(prev => prev.filter(id => props.items.some(item => item.id === id)));
   }, [props.items]);
 
+  useEffect(() => {
+    if (!printing) return;
+    const finish = () => {
+      setPrinting(false);
+      setPrintIds(null);
+    };
+    window.addEventListener("afterprint", finish);
+    const timer = window.setTimeout(() => {
+      window.print();
+    }, 80);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("afterprint", finish);
+    };
+  }, [printing]);
+
   const printBook = (onlySelected: boolean) => {
     const ids = onlySelected && selected.length > 0 ? selected : null;
     setPrintIds(ids);
     setPrinting(true);
-    window.setTimeout(() => {
-      window.print();
-      setPrinting(false);
-      setPrintIds(null);
-    }, 50);
   };
 
-  return (
-    <Section title={`${props.title}（可打印）`} defaultOpen={false} storageKey={props.storageKey}>
-      <section className={`wrong-book ${printing ? "printing" : ""}`}>
+  const toggleVersion = async (annotation: Annotation) => {
+    const next = annotation.activeVersion === "EDITED" ? "ORIGINAL" : "EDITED";
+    if (next === "EDITED" && !(annotation.editedQuestionText ?? "").trim()) {
+      props.onError("还没有修改版本，请先编辑题目");
+      return;
+    }
+    try {
+      await learnApi.updateQuestion(props.task.id, annotation.id, { activeVersion: next });
+      await props.onChanged();
+    } catch (e) {
+      props.onError(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  const startEdit = (annotation: Annotation) => {
+    setEditingId(annotation.id);
+    setEditText(displayedQuestionText(annotation));
+  };
+
+  const saveEdit = async (annotation: Annotation) => {
+    if (savingId) return;
+    if (!editText.trim()) {
+      props.onError("题目内容不能为空");
+      return;
+    }
+    setSavingId(annotation.id);
+    try {
+      await learnApi.updateQuestion(props.task.id, annotation.id, { questionText: editText });
+      setEditingId(null);
+      await props.onChanged();
+    } catch (e) {
+      props.onError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSavingId(null);
+    }
+  };
+
+  const mergeSelected = async () => {
+    const orderedIds = props.items.filter(item => selected.includes(item.id)).map(item => item.id);
+    if (orderedIds.length < 2) {
+      props.onError("请至少选择两道题再合并");
+      return;
+    }
+    try {
+      await learnApi.mergeQuestions(props.task.id, orderedIds);
+      setSelected([]);
+      await props.onChanged();
+    } catch (e) {
+      props.onError(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  const dropReorder = async (targetId: string) => {
+    const dragging = draggingId;
+    setDraggingId(null);
+    if (!dragging || dragging === targetId) return;
+    const visibleIds = props.items.map(item => item.id);
+    const fromIndex = visibleIds.indexOf(dragging);
+    const toIndex = visibleIds.indexOf(targetId);
+    if (fromIndex < 0 || toIndex < 0) return;
+    const nextVisible = [...visibleIds];
+    const [moved] = nextVisible.splice(fromIndex, 1);
+    nextVisible.splice(toIndex, 0, moved);
+    const allIds = props.task.annotations
+      .filter(annotation => annotation.status !== "DELETED" && !annotation.mergedInto)
+      .map(annotation => annotation.id);
+    const visibleSet = new Set(visibleIds);
+    const positions: number[] = [];
+    allIds.forEach((id, index) => {
+      if (visibleSet.has(id)) positions.push(index);
+    });
+    const nextAll = [...allIds];
+    positions.forEach((position, index) => {
+      if (nextVisible[index]) nextAll[position] = nextVisible[index];
+    });
+    try {
+      await learnApi.reorderQuestions(props.task.id, nextAll);
+      await props.onChanged();
+    } catch (e) {
+      props.onError(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  const renderItems = (items: Annotation[], printFilter: string[] | null, printable: boolean) => (
+    <ol className="wrong-book-list">
+      {items.map((annotation, index) => {
+        const statusLabel = annotation.status === "WRONG"
+          ? "错题"
+          : annotation.status === "CORRECT"
+            ? "正确"
+            : annotation.status === "UNSURE"
+              ? "待确认"
+              : "已删除";
+        const number = originalQuestionNumber(annotation) ?? String(index + 1);
+        const hasEdited = !!(annotation.editedQuestionText ?? "").trim();
+        const isEditing = editingId === annotation.id && !printable;
+        return (
+          <li
+            key={annotation.id}
+            className={`${printFilter && !printFilter.includes(annotation.id) ? "print-hidden " : ""}${draggingId === annotation.id ? "dragging" : ""}`}
+            onDragOver={event => {
+              if (!printable) event.preventDefault();
+            }}
+            onDrop={event => {
+              if (printable) return;
+              event.preventDefault();
+              void dropReorder(annotation.id);
+            }}
+          >
+            <div className="wrong-book-question">
+              {!printable && (
+                <label className="no-print wrong-book-check">
+                  <input
+                    type="checkbox"
+                    checked={selected.includes(annotation.id)}
+                    onChange={e =>
+                      setSelected(prev =>
+                        e.target.checked
+                          ? [...prev, annotation.id]
+                          : prev.filter(id => id !== annotation.id),
+                      )
+                    }
+                  />
+                </label>
+              )}
+              {!printable && (
+                <span
+                  className="wrong-book-drag-handle no-print"
+                  draggable
+                  title="拖拽调整顺序"
+                  onDragStart={event => {
+                    event.dataTransfer.effectAllowed = "move";
+                    setDraggingId(annotation.id);
+                  }}
+                  onDragEnd={() => setDraggingId(null)}
+                >
+                  ≡
+                </span>
+              )}
+              <strong>第 {number} 题</strong>
+              {props.showStatus && <span className={`learn-status status-${annotation.status.toLowerCase()}`}>{statusLabel}</span>}
+              {hasEdited && <span className="learn-status">{annotation.activeVersion === "EDITED" ? "修改版本" : "原始版本"}</span>}
+              {annotation.questionType && <span>{annotation.questionType}</span>}
+              {annotation.chapterPath && <span>{annotation.chapterPath}</span>}
+              {!printable && (
+                <span className="wrong-book-item-actions no-print">
+                  <button type="button" className="learn-link-button" onClick={() => startEdit(annotation)}>
+                    编辑题目
+                  </button>
+                  {hasEdited && (
+                    <button type="button" className="learn-link-button" onClick={() => void toggleVersion(annotation)}>
+                      {annotation.activeVersion === "EDITED" ? "切回原始" : "切换修改版本"}
+                    </button>
+                  )}
+                </span>
+              )}
+            </div>
+            {isEditing ? (
+              <div className="wrong-book-edit no-print">
+                <textarea
+                  value={editText}
+                  rows={4}
+                  onChange={e => setEditText(e.target.value)}
+                  aria-label="编辑题目内容"
+                />
+                <div className="learn-actions">
+                  <button
+                    type="button"
+                    className="learn-primary"
+                    disabled={savingId === annotation.id}
+                    onClick={() => void saveEdit(annotation)}
+                  >
+                    {savingId === annotation.id ? "保存中…" : "保存修改"}
+                  </button>
+                  <button type="button" className="learn-secondary" onClick={() => setEditingId(null)}>
+                    取消
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <p className="wrong-book-stem">{displayedQuestionText(annotation)}</p>
+            )}
+            <div className="wrong-book-space" aria-hidden="true" />
+          </li>
+        );
+      })}
+    </ol>
+  );
+
+  const renderBook = (items: Annotation[], printFilter: string[] | null, printable: boolean) => (
+    <section className={`wrong-book ${printable ? "printing" : ""}`}>
+      {!printable && (
         <div className="wrong-book-toolbar no-print">
-          <h3>{props.title}</h3>
+          <h3>{props.title}（{props.items.length}）</h3>
           <div className="learn-actions">
+            <button
+              className="learn-secondary"
+              disabled={selected.length < 2}
+              onClick={() => void mergeSelected()}
+            >
+              合并所选（{selected.length}）
+            </button>
             <button
               className="learn-secondary"
               disabled={selected.length === 0}
@@ -870,60 +1090,38 @@ function QuestionBookSection(props: {
             </button>
           </div>
         </div>
-        <div className="wrong-book-header">
-          <h2>{props.task.title} · {props.title}</h2>
-          <p>
-            学科：{props.task.subject || "未设置"} · 年级：{props.task.grade || "未设置"}
-            {" · "}做题日期：{props.task.examDate ?? "未设置"} · 共 {props.items.length} 题
-          </p>
-        </div>
-        {props.items.length === 0 ? (
-          <p className="empty">{props.emptyText}</p>
-        ) : (
-          <ol className="wrong-book-list">
-            {props.items.map((annotation, index) => {
-              const statusLabel = annotation.status === "WRONG"
-                ? "错题"
-                : annotation.status === "CORRECT"
-                  ? "正确"
-                  : annotation.status === "UNSURE"
-                    ? "待确认"
-                    : "已删除";
-              return (
-                <li
-                  key={annotation.id}
-                  className={printIds && !printIds.includes(annotation.id) ? "print-hidden" : ""}
-                >
-                  <div className="wrong-book-question">
-                    <label className="no-print wrong-book-check">
-                      <input
-                        type="checkbox"
-                        checked={selected.includes(annotation.id)}
-                        onChange={e =>
-                          setSelected(prev =>
-                            e.target.checked
-                              ? [...prev, annotation.id]
-                              : prev.filter(id => id !== annotation.id),
-                          )
-                        }
-                      />
-                    </label>
-                    <strong>第 {index + 1} 题</strong>
-                    {props.showStatus && <span className={`learn-status status-${annotation.status.toLowerCase()}`}>{statusLabel}</span>}
-                    {annotation.questionType && <span>{annotation.questionType}</span>}
-                    {annotation.chapterPath && <span>{annotation.chapterPath}</span>}
-                  </div>
-                  <p className="wrong-book-stem">
-                    {annotation.questionText || annotation.stem || annotation.label}
-                  </p>
-                  <div className="wrong-book-space" aria-hidden="true" />
-                </li>
-              );
-            })}
-          </ol>
-        )}
-      </section>
-    </Section>
+      )}
+      <div className="wrong-book-header">
+        <h2>{props.task.title} · {props.title}（{items.length}）</h2>
+        <p>
+          学科：{props.task.subject || "未设置"} · 年级：{props.task.grade || "未设置"}
+          {" · "}做题日期：{props.task.examDate ?? "未设置"} · 共 {items.length} 题
+        </p>
+      </div>
+      {items.length === 0 ? (
+        <p className="empty">{props.emptyText}</p>
+      ) : (
+        renderItems(items, printFilter, printable)
+      )}
+    </section>
+  );
+
+  const printItems = printIds === null
+    ? props.items
+    : props.items.filter(item => printIds.includes(item.id));
+
+  return (
+    <>
+      <Section title={`${props.title}（${props.items.length}）`} defaultOpen={false} storageKey={props.storageKey}>
+        {renderBook(props.items, null, false)}
+      </Section>
+      {printing && createPortal(
+        <div className="learn-print-root">
+          {renderBook(printItems, printIds, true)}
+        </div>,
+        document.body,
+      )}
+    </>
   );
 }
 
@@ -941,6 +1139,9 @@ function TasksPanel(props: {
   onError: (message: string) => void;
 }) {
   const [title, setTitle] = useState("");
+  const [showStats, setShowStats] = useState<boolean>(
+    () => window.localStorage.getItem("triagedeck.learn.showStats") === "true",
+  );
   const [taskFilter, setTaskFilter] = useState("");
   const [subjectFilter, setSubjectFilter] = useState("all");
   const [uploadPercent, setUploadPercent] = useState<number | null>(null);
@@ -1197,9 +1398,13 @@ function TasksPanel(props: {
   const imageOrdinal = (imageId: string) =>
     props.activeTask?.images.find(item => item.id === imageId)?.ordinal ?? 0;
   const allBook = (props.activeTask?.annotations ?? [])
-    .filter(annotation => annotation.status !== "DELETED")
-    .sort((a, b) =>
-      imageOrdinal(a.imageId) - imageOrdinal(b.imageId) || a.y - b.y || a.x - b.x);
+    .filter(annotation => annotation.status !== "DELETED" && !annotation.mergedInto)
+    .sort((a, b) => {
+      if (a.sortOrder != null && b.sortOrder != null) return a.sortOrder - b.sortOrder;
+      if (a.sortOrder != null) return -1;
+      if (b.sortOrder != null) return 1;
+      return imageOrdinal(a.imageId) - imageOrdinal(b.imageId) || a.y - b.y || a.x - b.x;
+    });
   const wrongBook = allBook.filter(annotation => annotation.status === "WRONG");
 
   return (
@@ -1222,25 +1427,6 @@ function TasksPanel(props: {
           {props.children.length === 0 && <span className="empty">先在「我的档案」里添加孩子。</span>}
         </div>
         {child && !effectiveGrade && <p className="learn-warn">该孩子还没有生效年级，请先在「我的档案」里设置。</p>}
-      </section>
-
-      <section className="learn-dashboard" aria-label="概览">
-        <div className="learn-metric">
-          <span>进行中作业</span>
-          <strong>{props.tasks.filter(task => !task.deprecated).length}</strong>
-        </div>
-        <div className="learn-metric">
-          <span>累计错题</span>
-          <strong>{props.tasks.reduce((total, task) => total + wrongCountOf(task), 0)}</strong>
-        </div>
-        <div className="learn-metric">
-          <span>最近作业</span>
-          <strong className="metric-text">{props.tasks[0]?.title ?? "暂无"}</strong>
-        </div>
-        <div className="learn-metric">
-          <span>当前孩子</span>
-          <strong className="metric-text">{child ? child.name : "未选择"}</strong>
-        </div>
       </section>
 
       <Section
@@ -1620,21 +1806,6 @@ function TasksPanel(props: {
                   )}
                 </div>
               </details>
-              <div className="learn-task-meta">
-                <IdLine label="作业 ID" value={props.activeTask.id} />
-                <span>学科：{props.activeTask.subject || "未设置"}</span>
-                <span>年级：{props.activeTask.grade || "未设置"}</span>
-                <span>
-                  教材：{props.activeTask.publisher || "未设置"} {props.activeTask.edition}
-                </span>
-                <span>
-                  单元：
-                  {props.activeTask.unitNo !== null
-                    ? `单元 ${props.activeTask.unitNo}`
-                    : props.activeTask.unitLabel || "未知"}
-                </span>
-                <span>做题日期：{props.activeTask.examDate ?? "未设置"}</span>
-              </div>
               {editingMeta && (
                 <div className="learn-meta-editor">
                   <label>
@@ -1710,7 +1881,32 @@ function TasksPanel(props: {
                 </div>
               )}
               {props.activeTask.errorMessage && <p className="learn-warn">{props.activeTask.errorMessage}</p>}
-              <p className="learn-hint">建议每页单独拍照，一页一张；长边至少 1200px。一张图片包含多页可能导致识别率降低；识别后可继续追加图片。</p>
+              {props.activeTask.stats && (
+                <div className="learn-stats">
+                  <label className="learn-stats-toggle">
+                    <input
+                      type="checkbox"
+                      checked={showStats}
+                      onChange={e => {
+                        setShowStats(e.target.checked);
+                        window.localStorage.setItem("triagedeck.learn.showStats", String(e.target.checked));
+                      }}
+                    />
+                    <span>识别统计</span>
+                  </label>
+                  {showStats && (
+                    <div className="learn-stats-grid" title="按最终人工结果统计">
+                      <span>TP {props.activeTask.stats.tp}</span>
+                      <span>FN {props.activeTask.stats.fn}</span>
+                      <span>FP {props.activeTask.stats.fp}</span>
+                      <span>Total {props.activeTask.stats.total}</span>
+                      <span>Recall {Math.round(props.activeTask.stats.recall * 100)}%</span>
+                      <span>Precision {Math.round(props.activeTask.stats.precision * 100)}%</span>
+                      <span>Accuracy {Math.round(props.activeTask.stats.accuracy * 100)}%</span>
+                    </div>
+                  )}
+                </div>
+              )}
               {!allImagesAnalyzed && unanalyzedCount > 0 && (
                 <p className="learn-warn">还有 {unanalyzedCount} 页尚未识别，全部识别后才能生成总结。</p>
               )}
@@ -1720,6 +1916,15 @@ function TasksPanel(props: {
                 </div>
               )}
               {uploadHint && <p className="learn-warn">{uploadHint}</p>}
+              <QuestionBookSection
+                title="错题集"
+                storageKey="triagedeck.learn.section.wrongBook"
+                task={props.activeTask}
+                items={wrongBook}
+                emptyText="还没有标记为错题的题目。"
+                onChanged={() => props.onReload(props.activeChildId)}
+                onError={props.onError}
+              />
               <AnnotationCanvas
                 task={props.activeTask}
                 modelId={props.modelId}
@@ -1734,19 +1939,14 @@ function TasksPanel(props: {
                 </div>
               )}
               <QuestionBookSection
-                title="错题集"
-                storageKey="triagedeck.learn.section.wrongBook"
-                task={props.activeTask}
-                items={wrongBook}
-                emptyText="还没有标记为错题的题目。"
-              />
-              <QuestionBookSection
                 title="全题集"
                 storageKey="triagedeck.learn.section.allBook"
                 task={props.activeTask}
                 items={allBook}
                 emptyText="还没有识别出的题目。"
                 showStatus
+                onChanged={() => props.onReload(props.activeChildId)}
+                onError={props.onError}
               />
             </>
             </aside>

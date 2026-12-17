@@ -472,15 +472,65 @@ public class LearnTaskRepository {
                 new MapSqlParameterSource().addValue("taskId", taskId).addValue("id", annotationId)) > 0;
     }
 
-    /** AI 标注被用户删除：软删除为 DELETED（保留 auto_status 以便统计 FP，ADR-0057）。 */
-    public boolean markAnnotationDeleted(UUID taskId, UUID annotationId, Instant now) {
+    /** 删除标记框：题目仍保留在数据库中并标记为正确（保留 auto_status 以便统计 FP，ADR-0073 #128）。 */
+    public boolean markAnnotationCorrect(UUID taskId, UUID annotationId, Instant now) {
         return jdbc.update(
-                "update learn_annotation set status = 'DELETED', updated_at = :now "
-                        + "where task_id = :taskId and id = :id and auto_status is not null",
+                "update learn_annotation set status = 'CORRECT', updated_at = :now "
+                        + "where task_id = :taskId and id = :id",
                 new MapSqlParameterSource()
                         .addValue("taskId", taskId)
                         .addValue("id", annotationId)
                         .addValue("now", Timestamp.from(now))) > 0;
+    }
+
+    /** 保存题目修改版本（多次编辑覆盖同一修改版本）并切换当前生效版本（ADR-0074 #142）。 */
+    public boolean updateAnnotationQuestion(UUID taskId, UUID annotationId, String editedText,
+                                            String activeVersion, Instant now) {
+        return jdbc.update(
+                "update learn_annotation set edited_question_text = :editedText, "
+                        + "  active_version = :activeVersion, updated_at = :now "
+                        + "where task_id = :taskId and id = :id",
+                new MapSqlParameterSource()
+                        .addValue("taskId", taskId)
+                        .addValue("id", annotationId)
+                        .addValue("editedText", editedText == null ? "" : editedText)
+                        .addValue("activeVersion", activeVersion)
+                        .addValue("now", Timestamp.from(now))) > 0;
+    }
+
+    /** 把被合并的源题目挂到主题目下，源记录保留不删除（ADR-0074 #142）。 */
+    public int markAnnotationsMerged(UUID taskId, Collection<UUID> annotationIds,
+                                     UUID targetId, Instant now) {
+        if (annotationIds == null || annotationIds.isEmpty()) {
+            return 0;
+        }
+        return jdbc.update(
+                "update learn_annotation set merged_into = :targetId, updated_at = :now "
+                        + "where task_id = :taskId and id in (:ids) and id <> :targetId",
+                new MapSqlParameterSource()
+                        .addValue("taskId", taskId)
+                        .addValue("ids", annotationIds)
+                        .addValue("targetId", targetId)
+                        .addValue("now", Timestamp.from(now)));
+    }
+
+    /** 题集拖拽排序：按给定顺序写 sort_order（ADR-0074 #142）。 */
+    public int updateAnnotationOrder(UUID taskId, List<UUID> annotationIds, Instant now) {
+        if (annotationIds == null || annotationIds.isEmpty()) {
+            return 0;
+        }
+        int updated = 0;
+        for (int i = 0; i < annotationIds.size(); i++) {
+            updated += jdbc.update(
+                    "update learn_annotation set sort_order = :sortOrder, updated_at = :now "
+                            + "where task_id = :taskId and id = :id",
+                    new MapSqlParameterSource()
+                            .addValue("taskId", taskId)
+                            .addValue("id", annotationIds.get(i))
+                            .addValue("sortOrder", i + 1)
+                            .addValue("now", Timestamp.from(now)));
+        }
+        return updated;
     }
 
     /** 修改任务基础信息（标题/年级/单元/做题日期，ADR-0057 #93）。 */
@@ -516,11 +566,13 @@ public class LearnTaskRepository {
         return jdbc.query(
                 "select a.id, a.image_id, a.x, a.y, a.w, a.h, a.label, a.error_type, "
                         + "  a.question_type, a.status, a.stem, a.question_text, a.chapter_id, c.path as chapter_path, "
-                        + "  a.knowledge_point_id, k.name as kp_name, a.confidence, a.source, a.auto_status "
+                        + "  a.knowledge_point_id, k.name as kp_name, a.confidence, a.source, a.auto_status, "
+                        + "  a.edited_question_text, a.active_version, a.merged_into, a.sort_order "
                         + "from learn_annotation a "
                         + "left join learn_textbook_chapter c on c.id = a.chapter_id "
                         + "left join learn_knowledge_point k on k.id = a.knowledge_point_id "
-                        + "where a.task_id = :taskId order by a.created_at, a.id",
+                        + "where a.task_id = :taskId "
+                        + "order by a.sort_order nulls last, a.created_at, a.id",
                 new MapSqlParameterSource("taskId", taskId),
                 (rs, rowNum) -> annotationView(rs));
     }
@@ -577,7 +629,11 @@ public class LearnTaskRepository {
                 rs.getBigDecimal("confidence").doubleValue(),
                 rs.getString("source"),
                 rs.getString("auto_status"),
-                rs.getString("question_text"));
+                rs.getString("question_text"),
+                rs.getString("edited_question_text") == null ? "" : rs.getString("edited_question_text"),
+                rs.getString("active_version") == null ? "ORIGINAL" : rs.getString("active_version"),
+                rs.getObject("merged_into", UUID.class),
+                (Integer) rs.getObject("sort_order"));
     }
 
     static String truncate(String value, int max) {

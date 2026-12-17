@@ -50,4 +50,32 @@ public class LearnAnnotationController {
                        @PathVariable UUID annotationId) {
         service.deleteAnnotation(actor, taskId, annotationId);
     }
+
+    /** 编辑题目文本/切换原始与修改版本（ADR-0074 #142）。 */
+    @PatchMapping("/api/learn/tasks/{taskId}/annotations/{annotationId}/question")
+    @RequirePermission(obj = "learn", act = "write")
+    public LearnAnnotationView updateQuestion(@AuthenticationPrincipal CurrentActor actor,
+                                              @PathVariable UUID taskId,
+                                              @PathVariable UUID annotationId,
+                                              @Valid @RequestBody LearnQuestionEditRequest request) {
+        return service.updateQuestion(actor, taskId, annotationId, request);
+    }
+
+    /** 多题合并为一题，合并后的新题写入首题修改版本并入库（ADR-0074 #142）。 */
+    @PostMapping("/api/learn/tasks/{taskId}/annotations/merge")
+    @RequirePermission(obj = "learn", act = "write")
+    public LearnTaskView mergeQuestions(@AuthenticationPrincipal CurrentActor actor,
+                                        @PathVariable UUID taskId,
+                                        @Valid @RequestBody LearnQuestionMergeRequest request) {
+        return service.mergeQuestions(actor, taskId, request);
+    }
+
+    /** 题集拖拽排序（ADR-0074 #142）。 */
+    @PatchMapping("/api/learn/tasks/{taskId}/annotations/order")
+    @RequirePermission(obj = "learn", act = "write")
+    public LearnTaskView reorderQuestions(@AuthenticationPrincipal CurrentActor actor,
+                                          @PathVariable UUID taskId,
+                                          @Valid @RequestBody LearnQuestionOrderRequest request) {
+        return service.reorderQuestions(actor, taskId, request);
+    }
 }

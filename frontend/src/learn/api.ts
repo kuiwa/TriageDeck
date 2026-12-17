@@ -259,6 +259,14 @@ export interface Annotation {
   autoStatus?: "WRONG" | "CORRECT" | null;
   /** 完整题目原文（OCR 题块，含选项；ADR-0062） */
   questionText?: string;
+  /** 题目修改版本（ADR-0074 #142） */
+  editedQuestionText?: string;
+  /** 当前生效版本：ORIGINAL / EDITED */
+  activeVersion?: "ORIGINAL" | "EDITED";
+  /** 被合并到的主题目 id；非空表示该题已并入其他题 */
+  mergedInto?: string | null;
+  /** 题集自定义排序 */
+  sortOrder?: number | null;
 }
 
 export interface Task {
@@ -620,6 +628,25 @@ export const learnApi = {
   deleteAnnotation: (taskId: string, annotationId: string) =>
     learnFetch(`/api/learn/tasks/${taskId}/annotations/${annotationId}`, { method: "DELETE" }).then(r =>
       r.ok ? undefined : json<never>(r, "ANNOTATION_FAILED"),
+    ),
+  /** 保存题目修改版本/切换原始或修改版本（ADR-0074 #142）。 */
+  updateQuestion: (
+    taskId: string,
+    annotationId: string,
+    body: { questionText?: string; activeVersion?: "ORIGINAL" | "EDITED" },
+  ) =>
+    learnFetch(`/api/learn/tasks/${taskId}/annotations/${annotationId}/question`, jsonInit("PATCH", body)).then(r =>
+      json<Annotation>(r, "ANNOTATION_FAILED"),
+    ),
+  /** 多题合并为一题，合并后的新题写入首题修改版本并入库（ADR-0074 #142）。 */
+  mergeQuestions: (taskId: string, annotationIds: string[]) =>
+    learnFetch(`/api/learn/tasks/${taskId}/annotations/merge`, jsonInit("POST", { annotationIds })).then(r =>
+      json<Task>(r, "ANNOTATION_FAILED"),
+    ),
+  /** 题集拖拽排序（ADR-0074 #142）。 */
+  reorderQuestions: (taskId: string, annotationIds: string[]) =>
+    learnFetch(`/api/learn/tasks/${taskId}/annotations/order`, jsonInit("PATCH", { annotationIds })).then(r =>
+      json<Task>(r, "ANNOTATION_FAILED"),
     ),
 
   summary: (taskId: string) =>

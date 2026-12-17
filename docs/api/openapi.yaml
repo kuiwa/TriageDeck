@@ -1227,7 +1227,77 @@ paths:
         - { name: taskId, in: path, required: true, schema: { type: string, format: uuid } }
         - { name: annotationId, in: path, required: true, schema: { type: string, format: uuid } }
       responses:
-        '204': { description: 已删除 }
+        '204': { description: 已标记为正确（保留题目） }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/learn/tasks/{taskId}/annotations/{annotationId}/question:
+    patch:
+      tags: [learn]
+      operationId: updateLearnQuestion
+      summary: 编辑题目版本/切换原始与修改版本（ADR-0074 #142，权限 learn:write）
+      parameters:
+        - { name: taskId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: annotationId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LearnQuestionEditRequest' }
+      responses:
+        '200':
+          description: 已更新题目版本
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LearnAnnotationView' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/learn/tasks/{taskId}/annotations/merge:
+    post:
+      tags: [learn]
+      operationId: mergeLearnQuestions
+      summary: 多题合并为一题（ADR-0074 #142，权限 learn:write）
+      parameters:
+        - { name: taskId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LearnQuestionMergeRequest' }
+      responses:
+        '200':
+          description: 合并后的任务详情
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LearnTaskView' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/learn/tasks/{taskId}/annotations/order:
+    patch:
+      tags: [learn]
+      operationId: reorderLearnQuestions
+      summary: 题集拖拽排序（ADR-0074 #142，权限 learn:write）
+      parameters:
+        - { name: taskId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LearnQuestionOrderRequest' }
+      responses:
+        '200':
+          description: 排序后的任务详情
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LearnTaskView' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -2122,6 +2192,33 @@ components:
         source: { type: string, enum: [MODEL, MANUAL] }
         autoStatus: { type: string, enum: [WRONG, CORRECT], nullable: true, description: 模型原始判定（ADR-0056） }
         questionText: { type: string, description: "完整题目原文（OCR 题块，含选项；ADR-0062；旧数据服务端按 OCR 诊断回推）" }
+        editedQuestionText: { type: string, description: "题目修改版本；重复编辑覆盖此字段（ADR-0074 #142）" }
+        activeVersion: { type: string, enum: [ORIGINAL, EDITED], description: 当前展示版本 }
+        mergedInto: { type: string, format: uuid, nullable: true, description: 合并目标题目 id }
+        sortOrder: { type: integer, nullable: true, description: 题集自定义排序 }
+
+    LearnQuestionEditRequest:
+      type: object
+      properties:
+        questionText: { type: string, maxLength: 20000 }
+        activeVersion: { type: string, enum: [ORIGINAL, EDITED] }
+
+    LearnQuestionMergeRequest:
+      type: object
+      required: [annotationIds]
+      properties:
+        annotationIds:
+          type: array
+          minItems: 2
+          items: { type: string, format: uuid }
+
+    LearnQuestionOrderRequest:
+      type: object
+      required: [annotationIds]
+      properties:
+        annotationIds:
+          type: array
+          items: { type: string, format: uuid }
 
     LearnAnnotationRequest:
       type: object

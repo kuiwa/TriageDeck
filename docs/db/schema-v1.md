@@ -1,7 +1,7 @@
 # 数据库说明 v1（schema-v1）
 
 > 状态：v0.9 待评审。**逐列定义见 `02b-contract.md §2`**，本文件只做 ER、索引用途、造数与校验清单。
-> SQL 唯一副本：`app/src/main/resources/db/migration/V1__init.sql`（T01 落地，按契约 §2 逐列生成）；后续为 `V2__weather_observation.sql`、`V3__site_visit.sql`、`V4__guestbook_message.sql`、`V5__learn.sql`（学习中心，含唯一用到的扩展 `pg_trgm`）、`V6__learn_textbook_job.sql`（教材解析任务，ADR-0041）、`V7__learn_import_v2.sql`（教材导入 v2，ADR-0045）、`V8__learn_task_unit.sql`（任务单元 `unit_no` 与标注题型 `question_type`，ADR-0050）、`V9__learn_task_unit_label.sql`（任务单元标签 `unit_label`，ADR-0051）、`V10__learn_annotation_status_exam_date.sql`（标注题目状态 `status` 与做题日期 `exam_date`，ADR-0052）、`V11__learn_image_diagnostics.sql`（每图 OCR/管线诊断快照列，ADR-0054）、`V12__learn_task_controls.sql`（任务识别次数 `analysis_count`、图片识别标记 `analyzed_at`、标注 `auto_status`，ADR-0056）、`V13__learn_annotation_deleted_status.sql`（标注状态增加 `DELETED`，ADR-0057）。
+> SQL 唯一副本：`app/src/main/resources/db/migration/V1__init.sql`（T01 落地，按契约 §2 逐列生成）；后续为 `V2__weather_observation.sql`、`V3__site_visit.sql`、`V4__guestbook_message.sql`、`V5__learn.sql`（学习中心，含唯一用到的扩展 `pg_trgm`）、`V6__learn_textbook_job.sql`（教材解析任务，ADR-0041）、`V7__learn_import_v2.sql`（教材导入 v2，ADR-0045）、`V8__learn_task_unit.sql`（任务单元 `unit_no` 与标注题型 `question_type`，ADR-0050）、`V9__learn_task_unit_label.sql`（任务单元标签 `unit_label`，ADR-0051）、`V10__learn_annotation_status_exam_date.sql`（标注题目状态 `status` 与做题日期 `exam_date`，ADR-0052）、`V11__learn_image_diagnostics.sql`（每图 OCR/管线诊断快照列，ADR-0054）、`V12__learn_task_controls.sql`（任务识别次数 `analysis_count`、图片识别标记 `analyzed_at`、标注 `auto_status`，ADR-0056）、`V13__learn_annotation_deleted_status.sql`（标注状态增加 `DELETED`，ADR-0057）、`V14__learn_task_deprecated.sql`（任务废弃标记，ADR-0061）、`V15__learn_annotation_question_text.sql`（完整题目原文，ADR-0062）、`V16__learn_grade_effective_per_subject.sql`（每学科唯一生效年级，ADR-0067）、`V17__learn_question_versions_merge_order.sql`（题目修改版本/当前版本/合并目标/排序，ADR-0073/0074）。
 
 ## 1. ER 概览
 
@@ -107,7 +107,7 @@ erDiagram
 | `learn_textbook_chunk` | RAG 切片 | `idx_learn_chunk_trgm`（GIN trigram）、`idx_learn_chunk_textbook` |
 | `learn_upload_task` | 上传/分析任务与进度（`unit_no` V8、`unit_label` V9、`exam_date` 做题日期 V10） | `idx_learn_upload_task_owner` |
 | `learn_task_image` | 图片元数据（不入库二进制）+ 识别诊断快照（V11） | `uq_learn_task_image_ordinal` |
-| `learn_annotation` | 归一化标注框 + 章节/知识点 + 题型 `question_type`（V8）+ 状态 `status`（V10） | `idx_learn_annotation_task`、`idx_learn_annotation_image` |
+| `learn_annotation` | 归一化标注框 + 章节/知识点 + 题型 `question_type`（V8）+ 状态 `status`（V10）+ 完整题目（V15）+ 修改版本/合并/排序（V17） | `idx_learn_annotation_task`、`idx_learn_annotation_image` |
 | `learn_summary` | 单任务总结（一任务一行） | PK `task_id` |
 | `learn_stage_report` / `learn_stage_report_task` | 阶段汇总与选中任务 | `idx_learn_stage_report_owner` |
 | `learn_textbook_job` | 教材 docx/pdf 解析任务（进度、失败原因、草稿 JSON） | `idx_learn_textbook_job_owner` |

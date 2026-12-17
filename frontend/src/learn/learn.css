@@ -516,6 +516,28 @@
   flex-wrap: wrap;
 }
 
+.annotator-more-actions {
+  width: 100%;
+  padding: 8px 12px;
+  border: 1px solid #e5e7ef;
+  border-radius: 10px;
+  background: #fff;
+  font-size: 13px;
+}
+
+.annotator-more-actions summary {
+  cursor: pointer;
+  color: #4b5563;
+}
+
+.annotator-more-actions-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
 .annotator-zoom button,
 .annotator-mode .learn-secondary {
   border: 1px solid #d7dae5;
@@ -614,8 +636,9 @@
   position: relative;
   background: #0f172a;
   border-radius: 12px;
-  overflow: hidden;
+  overflow: visible;
   user-select: none;
+  touch-action: none;
   max-width: none;
   min-width: 0;
 }
@@ -637,6 +660,7 @@
   display: block;
   width: 100%;
   height: auto;
+  border-radius: 12px;
 }
 
 .annotator-surface .box {
@@ -760,6 +784,11 @@
   flex-direction: column;
 }
 
+.annotator-form.floating.dragging {
+  user-select: none;
+  cursor: grabbing;
+}
+
 .annotator-form.floating label {
   width: 100%;
 }
@@ -770,6 +799,28 @@
   width: 100%;
   box-sizing: border-box;
   min-width: 0;
+}
+
+.annotator-form.floating textarea {
+  resize: none;
+  overflow: hidden;
+  min-height: 44px;
+}
+
+.annotator-form-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.annotator-delete {
+  border: none;
+  background: transparent;
+  color: #dc2626;
+  font-size: 12px;
+  padding: 2px 4px;
+  cursor: pointer;
 }
 
 .annotator-list {
@@ -1407,6 +1458,43 @@
   font-size: 13px;
 }
 
+.wrong-book-drag-handle {
+  cursor: grab;
+  color: #9ca3af;
+  font-size: 16px;
+  line-height: 1;
+  user-select: none;
+}
+
+.wrong-book-item-actions {
+  margin-left: auto;
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.wrong-book-edit {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.wrong-book-edit textarea {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 90px;
+  padding: 8px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.wrong-book-list li.dragging {
+  opacity: 0.55;
+}
+
 .wrong-book-stem {
   margin: 8px 0 0;
   line-height: 1.6;
@@ -1775,28 +1863,31 @@
   background: #fff;
 }
 
+.learn-print-root {
+  display: none;
+}
+
 @media print {
-  body * {
-    visibility: hidden;
+  body > *:not(.learn-print-root) {
+    display: none !important;
   }
 
-  .wrong-book.printing,
-  .wrong-book.printing * {
-    visibility: visible;
-  }
-
-  .wrong-book.printing {
-    position: absolute;
-    left: 0;
-    top: 0;
+  .learn-print-root {
+    display: block !important;
+    position: static;
     width: 100%;
+    margin: 0;
+    padding: 0;
+  }
+
+  .learn-print-root .wrong-book {
     margin: 0;
     padding: 0;
     border: none;
   }
 
   .wrong-book .no-print {
-    display: none;
+    display: none !important;
   }
 
   .wrong-book .print-hidden {

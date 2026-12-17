@@ -112,20 +112,14 @@ public class LearnAnalysisService {
                     && !modelGateway.visionModelName(modelId).isBlank();
             String modelNote = modelUsable ? "" : "vision model not configured";
             int total = images.size();
-            Map<UUID, List<PendingAnnotation>> pendingByImage = new LinkedHashMap<>();
+            List<List<Candidate>> pageCandidates = new ArrayList<>(total);
             boolean anySignal = false;
             for (int i = 0; i < total; i++) {
                 LearnTaskRepository.ImageRow image = images.get(i);
                 ImageResult result = analyzeImage(taskId, image, subject, grade, modelId,
                         modelUsable, purpose, textbookId, unitPrefix);
                 anySignal |= result.signal();
-                if (!result.items().isEmpty()) {
-                    List<PendingAnnotation> list = new ArrayList<>(result.items().size());
-                    for (Candidate item : result.items()) {
-                        list.add(new PendingAnnotation(image.id(), item));
-                    }
-                    pendingByImage.put(image.id(), list);
-                }
+                pageCandidates.add(result.items());
                 int progress = (int) Math.round((i + 1) * 95.0 / total);
                 taskRepository.updateState(taskId, LearnTaskStatus.ANALYZING.name(), progress, "",
                         Instant.now());
@@ -136,6 +130,20 @@ public class LearnAnalysisService {
                 taskRepository.updateState(taskId, LearnTaskStatus.ANALYZED.name(), 100,
                         "ocr/model returned no result", now);
                 return;
+            }
+            List<List<Candidate>> mergedPages = CrossPageQuestionMerger.merge(pageCandidates);
+            Map<UUID, List<PendingAnnotation>> pendingByImage = new LinkedHashMap<>();
+            for (int i = 0; i < images.size() && i < mergedPages.size(); i++) {
+                List<Candidate> items = mergedPages.get(i);
+                if (items.isEmpty()) {
+                    continue;
+                }
+                LearnTaskRepository.ImageRow image = images.get(i);
+                List<PendingAnnotation> list = new ArrayList<>(items.size());
+                for (Candidate item : items) {
+                    list.add(new PendingAnnotation(image.id(), item));
+                }
+                pendingByImage.put(image.id(), list);
             }
             replaceModelAnnotations(taskId, pendingByImage, null, subject, grade, textbookId, unitPrefix);
             taskRepository.updateState(taskId, LearnTaskStatus.ANALYZED.name(), 100, modelNote, now);
@@ -414,9 +422,9 @@ public class LearnAnalysisService {
     private record PendingAnnotation(UUID imageId, Candidate item) {
     }
 
-    private record Candidate(double x, double y, double w, double h, String label,
-                             String errorType, String questionType, String status,
-                             String stem, String questionText, double confidence) {
+    record Candidate(double x, double y, double w, double h, String label,
+                     String errorType, String questionType, String status,
+                     String stem, String questionText, double confidence) {
     }
 
     private record ImageResult(boolean signal, List<Candidate> items) {

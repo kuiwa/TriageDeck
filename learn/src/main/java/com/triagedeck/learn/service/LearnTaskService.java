@@ -393,7 +393,8 @@ public class LearnTaskService {
             result.add(new LearnAnnotationView(a.id(), a.imageId(), a.x(), a.y(), a.w(), a.h(),
                     a.label(), a.errorType(), a.questionType(), a.status(), a.stem(),
                     a.chapterId(), a.chapterPath(), a.knowledgePointId(), a.knowledgePointName(),
-                    a.confidence(), a.source(), a.autoStatus(), text));
+                    a.confidence(), a.source(), a.autoStatus(), text,
+                    a.editedQuestionText(), a.activeVersion(), a.mergedInto(), a.sortOrder()));
         }
         return result;
     }
@@ -453,6 +454,9 @@ public class LearnTaskService {
         int fn = 0;
         int fp = 0;
         for (LearnAnnotationView annotation : annotations) {
+            if (annotation.mergedInto() != null) {
+                continue;
+            }
             boolean finalWrong = "WRONG".equals(annotation.status());
             boolean autoWrong = "WRONG".equals(annotation.autoStatus());
             if (autoWrong && finalWrong) {
@@ -866,22 +870,125 @@ public class LearnTaskService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
     }
 
+    /**
+     * 删除标记框（ADR-0073 #128）：题目记录不删除，改为标记为正确；
+     * 模型标注的 auto_status 保留，统计口径仍把自动判错但最终正确计为 FP。
+     */
     @Transactional
     public void deleteAnnotation(CurrentActor actor, UUID taskId, UUID annotationId) {
         requireTask(actor, taskId);
-        LearnAnnotationView existing = taskRepository.findAnnotations(taskId).stream()
+        taskRepository.findAnnotations(taskId).stream()
                 .filter(a -> a.id().equals(annotationId))
                 .findFirst()
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
-        if (existing.autoStatus() != null) {
-            if (!taskRepository.markAnnotationDeleted(taskId, annotationId, Instant.now())) {
-                throw new ResponseStatusException(HttpStatus.NOT_FOUND);
-            }
-            return;
-        }
-        if (!taskRepository.deleteAnnotation(taskId, annotationId)) {
+        if (!taskRepository.markAnnotationCorrect(taskId, annotationId, Instant.now())) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
+    }
+
+    /** 保存题目修改版本或切换原始/修改版本（ADR-0074 #142）。 */
+    @Transactional
+    public LearnAnnotationView updateQuestion(CurrentActor actor, UUID taskId, UUID annotationId,
+                                              com.triagedeck.learn.api.LearnQuestionEditRequest request) {
+        requireTask(actor, taskId);
+        LearnAnnotationView existing = requireAnnotation(taskId, annotationId);
+        String editedText = existing.editedQuestionText() == null ? "" : existing.editedQuestionText();
+        if (request.questionText() != null) {
+            editedText = request.questionText().strip();
+        }
+        String activeVersion = existing.activeVersion() == null ? "ORIGINAL" : existing.activeVersion();
+        if (request.activeVersion() != null && !request.activeVersion().isBlank()) {
+            activeVersion = request.activeVersion().strip().toUpperCase(Locale.ROOT);
+        } else if (request.questionText() != null) {
+            activeVersion = "EDITED";
+        }
+        if (!"ORIGINAL".equals(activeVersion) && !"EDITED".equals(activeVersion)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        }
+        if ("EDITED".equals(activeVersion) && editedText.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        }
+        if (!taskRepository.updateAnnotationQuestion(taskId, annotationId, editedText,
+                activeVersion, Instant.now())) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+        return requireAnnotation(taskId, annotationId);
+    }
+
+    /** 多题合并为一题：合并文本写入首题修改版本，其余源题目保留并标记 merged_into（ADR-0074 #142）。 */
+    @Transactional
+    public LearnTaskView mergeQuestions(CurrentActor actor, UUID taskId,
+                                        com.triagedeck.learn.api.LearnQuestionMergeRequest request) {
+        requireTask(actor, taskId);
+        List<UUID> ids = request.annotationIds().stream().distinct().toList();
+        if (ids.size() < 2) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        }
+        List<LearnAnnotationView> all = taskRepository.findAnnotations(taskId);
+        Map<UUID, LearnAnnotationView> byId = new HashMap<>();
+        for (LearnAnnotationView annotation : all) {
+            byId.put(annotation.id(), annotation);
+        }
+        List<LearnAnnotationView> selected = new ArrayList<>();
+        for (UUID id : ids) {
+            LearnAnnotationView annotation = byId.get(id);
+            if (annotation == null || annotation.mergedInto() != null) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+            }
+            selected.add(annotation);
+        }
+        UUID targetId = selected.get(0).id();
+        List<String> texts = new ArrayList<>();
+        for (LearnAnnotationView annotation : selected) {
+            String text = displayedQuestionText(annotation);
+            if (!text.isBlank()) {
+                texts.add(text);
+            }
+        }
+        String mergedText = truncate(String.join("\n", texts), 20000);
+        if (mergedText.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        }
+        Instant now = Instant.now();
+        taskRepository.updateAnnotationQuestion(taskId, targetId, mergedText, "EDITED", now);
+        taskRepository.markAnnotationsMerged(taskId, ids.subList(1, ids.size()), targetId, now);
+        log.info("action=learn_questions_merged taskId={} targetId={} sources={}",
+                taskId, targetId, ids.size() - 1);
+        return detail(actor, taskId);
+    }
+
+    /** 题集拖拽排序（ADR-0074 #142）。 */
+    @Transactional
+    public LearnTaskView reorderQuestions(CurrentActor actor, UUID taskId,
+                                          com.triagedeck.learn.api.LearnQuestionOrderRequest request) {
+        requireTask(actor, taskId);
+        Set<UUID> owned = new java.util.HashSet<>();
+        for (LearnAnnotationView annotation : taskRepository.findAnnotations(taskId)) {
+            owned.add(annotation.id());
+        }
+        List<UUID> ids = request.annotationIds().stream().distinct().toList();
+        if (!owned.containsAll(ids)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        }
+        taskRepository.updateAnnotationOrder(taskId, ids, Instant.now());
+        return detail(actor, taskId);
+    }
+
+    private LearnAnnotationView requireAnnotation(UUID taskId, UUID annotationId) {
+        return taskRepository.findAnnotations(taskId).stream()
+                .filter(a -> a.id().equals(annotationId))
+                .findFirst()
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+    }
+
+    /** 当前展示文本：优先修改版本（activeVersion=EDITED 且修改版本非空），否则原始题目。 */
+    private static String displayedQuestionText(LearnAnnotationView annotation) {
+        String edited = annotation.editedQuestionText() == null ? "" : annotation.editedQuestionText();
+        if ("EDITED".equals(annotation.activeVersion()) && !edited.isBlank()) {
+            return edited;
+        }
+        String original = annotation.questionText() == null ? "" : annotation.questionText();
+        return original.isBlank() ? (annotation.stem() == null ? "" : annotation.stem()) : original;
     }
 
     public LearnTaskRepository.TaskRow requireTask(CurrentActor actor, UUID taskId) {
