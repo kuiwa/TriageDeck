@@ -47,5 +47,5 @@
 
 ## 提交记录
 
-- commit-id：待回填
-- 提交信息：`ci(sync): Gitee→GitHub 同步改为 PR+squash 并触发 CI/CD`
+- commit-id：`cfcb2bd`、`cdeadd6`（Gitee）；GitHub 同步 PR #115/#116
+- 提交信息：`ci(sync): Gitee→GitHub 同步改为 PR+squash 并触发 CI/CD`、`ci(sync): 同步 PR 自动审批 action_required CI 并等待全部检查完成`
