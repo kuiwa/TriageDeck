@@ -61,7 +61,7 @@ jobs:
             synced="true"
           fi
           BRANCH="$branch" SYNCED="$synced" TARGET="$target" python3 - <<'PY'
-          import json, os, time, urllib.request
+          import json, os, time, urllib.request, urllib.parse
 
           token = os.environ["GITHUB_TOKEN"]
           repo = os.environ["GITHUB_REPOSITORY"]
@@ -96,10 +96,26 @@ jobs:
               number = pr["number"]
               sha = pr["head"]["sha"]
               print(f"PR #{number}: {pr['html_url']}")
-              # GITHUB_TOKEN 创建 PR 不会自动触发 pull_request 工作流，手动 dispatch CI
+              # GITHUB_TOKEN 创建 PR 时自动产生的 pull_request 运行可能停在 action_required，需审批后才会执行
+              def approve_pending():
+                  try:
+                      url = (f"/repos/{repo}/actions/runs?event=pull_request&branch="
+                             + urllib.parse.quote(branch, safe="") + "&per_page=5")
+                      for run in call("GET", url).get("workflow_runs", []):
+                          if run.get("status") == "action_required" or run.get("conclusion") == "action_required":
+                              try:
+                                  call("POST", f"/repos/{repo}/actions/runs/{run['id']}/approve", {})
+                                  print("approved pending run", run["id"])
+                              except Exception as exc:  # noqa: BLE001
+                                  print("approve run failed", run["id"], exc)
+                  except Exception as exc:  # noqa: BLE001
+                      print("list runs failed", exc)
+
+              # 显式 dispatch 一次 CI，确保即使 PR 事件不触发也有 test 检查
               call("POST", f"/repos/{repo}/actions/workflows/ci.yml/dispatches", {"ref": branch})
               deadline = time.time() + 1800
               while True:
+                  approve_pending()
                   runs = call("GET", f"/repos/{repo}/commits/{sha}/check-runs").get("check_runs", [])
                   tests = [r for r in runs if r.get("name") == "test"]
                   state = ", ".join(f"{r['name']}={r['status']}/{r.get('conclusion')}" for r in tests) or "waiting"
@@ -108,7 +124,17 @@ jobs:
                       if any(r.get("conclusion") != "success" for r in tests):
                           print("CI check failed; leaving PR open")
                           raise SystemExit(1)
-                      break
+                      # 等待 PR 的 pull_request 运行（若有）也结束，避免 required status check 仍为 pending
+                      remaining = False
+                      try:
+                          url = (f"/repos/{repo}/actions/runs?event=pull_request&branch="
+                                 + urllib.parse.quote(branch, safe="") + "&per_page=5")
+                          remaining = any(r.get("status") != "completed"
+                                          for r in call("GET", url).get("workflow_runs", []))
+                      except Exception:  # noqa: BLE001
+                          remaining = False
+                      if not remaining:
+                          break
                   if time.time() > deadline:
                       print("timeout waiting for test check")
                       raise SystemExit(1)
