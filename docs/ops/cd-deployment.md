@@ -10,7 +10,7 @@
 
 - **日常发布**：推 Gitee `main` → Gitee Go `.workflow/MasterPipeline.yml` → 测试 → 构建镜像并推送腾讯云 TCR → `triagedeck-deploy` / `deploy-server.sh`。
 - **备用发布**：GitHub Actions `.github/workflows/cd.yml` 仅 `workflow_dispatch` 手动触发，测试复用 `ci.yml`，同样推 TCR 并调用 `triagedeck-deploy`。
-- **代码同步**：`.github/workflows/sync-from-gitee.yml` 定时/手动从 Gitee `main` 快进同步到 GitHub `main`（使用 `GITHUB_TOKEN`，不会触发其他 GitHub workflow）。
+- **代码同步**：`.github/workflows/sync-from-gitee.yml` 定时/手动把 Gitee `main` 内容同步到 GitHub `main`：生成同步提交 → 分支 + PR → dispatch `ci.yml` 等 `test` 通过 → squash merge → dispatch `main` CI；手动触发可选 `deploy=true` 同时 dispatch `cd.yml`（ADR-0083）。
 - **镜像仓库**：`compose.server.yml` 的 `TRIAGEDECK_IMAGE_REPOSITORY` 为必填变量，例如 `ccr.ccs.tencentyun.com/<namespace>/triagedeck`；服务器不再默认使用 GHCR。
 - **环境变量**：`TRIAGEDECK_CANONICAL_REGISTRY` 可选，仅在使用第三方 GHCR 代理时设为 `ghcr.io`；TCR 直连留空。
 - 完整方案、Gitee Go/TCR 前置步骤与额度切换流程见 [`git-hosting-failover.md`](./git-hosting-failover.md)。
@@ -384,8 +384,10 @@ curl -fsS http://127.0.0.1:8080/actuator/health
   → publish：构建并推送同一个 TCR 仓库
   → deploy ：Actions runner 通过 SSH 上传文件并执行 triagedeck-deploy <sha> <stage_dir>
 
-[代码备份] GitHub Actions sync-from-gitee（cron 30 分钟 + 手动）
-  → fetch Gitee main → fast-forward GitHub main（GITHUB_TOKEN，不触发其他 workflow）
+[代码同步] GitHub Actions sync-from-gitee（cron 30 分钟 + 手动）
+  → fetch Gitee main → 在 GitHub main 上生成同步提交 → 分支 + PR
+  → dispatch CI 等 test 通过 → squash merge → dispatch main CI
+  → 手动触发且 deploy=true 时 dispatch CD
 ```
 
 PR（目标为 `main`）仍运行现有 Compose 校验和后端测试，但跳过前端构建；任何 push 到 `main`（包括 PR 合并和直接 push）都会在 CI 中运行 `npm ci` 和 `npm run build`。发布镜像构建时也会从同一提交的 `frontend/` 源码重新生成前端静态资源并打入 Boot JAR；构建产物不需要提交到仓库。
