@@ -52,3 +52,5 @@ ADR-0080 的 `dev:server` 在 `http://localhost:5173/` 根路径服务控制台�
 
 - commit-id：`1209b85`
 - 提交信息：`chore(frontend): 新增学习中心本地根路径调试入口 [ai-generated]`
+- 后续修复 commit-id：`d299010`
+- 后续修复提交信息：`fix(learn): 修复本地 dev StrictMode 重复兑换授权码导致登录失败 [ai-generated]`
