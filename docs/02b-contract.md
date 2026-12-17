@@ -566,7 +566,7 @@
 | `ocr_group_count` | `int` | 否 | `0` | 分组后的题块数 |
 | `candidate_count` | `int` | 否 | `0` | 该图最终候选标注数 |
 | `red_cluster_count` | `int` | 否 | `0` | 旧红迹簇数（ADR-0069 红迹兜底已移除，保留列兼容） |
-| `ocr_blocks_json` | `text` | 否 | `[]` | OCR 块坐标 JSON（x/y/w/h/text） |
+| `ocr_blocks_json` | `text` | 否 | `[]` | OCR 块坐标 JSON（x/y/w/h/text/type；V19/ADR-0082 起保留全部类型含 image/page_number/table） |
 | `red_clusters_json` | `text` | 否 | `[]` | 旧红迹簇坐标 JSON（已不再写入） |
 | `pipeline_note` | `varchar(500)` | 否 | `''` | 管线备注（如 ocr-empty;red-fallback;truncated=N） |
 | `created_at` | `timestamptz` | 否 | `now()` | — |
@@ -600,6 +600,29 @@ V11 诊断列由识别流程每图必写，仅用于排查 OCR/解析/分组/红
 | `created_at` / `updated_at` | `timestamptz` | 否 | `now()` | — |
 
 索引 `idx_learn_annotation_task (task_id)`、`idx_learn_annotation_image (image_id)`。
+
+### 2.21a `learn_exam_document`（结构化试卷文档，V19 / ADR-0082）
+
+| 列 | 类型 | 可空 | 默认 | 说明 |
+|---|---|---|---|---|
+| `id` | `uuid` | 否 | — | PK |
+| `task_id` | `uuid` | 否 | — | 级联删除 |
+| `image_id` | `uuid` | 否 | — | 级联删除，唯一 (task_id, image_id) |
+| `document_json` | `text` | 否 | — | `ExamDocument` JSON（页 → 大题 → 共享材料 → 小题 → 块） |
+| `created_at` / `updated_at` | `timestamptz` | 否 | `now()` | — |
+
+### 2.21b `learn_exam_asset`（OCR 图片裁剪资产，V19 / ADR-0082）
+
+| 列 | 类型 | 可空 | 默认 | 说明 |
+|---|---|---|---|---|
+| `id` | `uuid` | 否 | — | PK |
+| `task_id` / `image_id` | `uuid` | 否 | — | 级联删除 |
+| `storage_path` | `varchar(500)` | 否 | — | 相对 `app.learn.upload-dir` 的裁剪图片路径，不对外 |
+| `x` / `y` / `w` / `h` | `double precision` | 否 | — | 原图归一化坐标 |
+| `caption` | `varchar(500)` | 否 | `''` | 相邻 `image_caption` 文本 |
+| `created_at` | `timestamptz` | 否 | `now()` | — |
+
+索引 `idx_learn_exam_asset_task_image (task_id, image_id)`。
 
 ### 2.22 `learn_summary`（单任务总结）
 
@@ -1415,6 +1438,18 @@ OCR 未配置/为空/失败返回 400，消息提示用户手动修改，不覆�
 
 权限 `learn:read`。返回 `LearnImageDiagnosticsView`：`markerCount/ocrBlockCount/droppedCount/ocrGroupCount/
 candidateCount/pipelineNote/ocrBlocks/rawText`（原始文本最多 20000 字）。
+`ocrBlocks` 每项为 `{x,y,w,h,text,type}`（type 自 V19/ADR-0082 起提供，旧数据缺省按 text）。
+错误：401、403、404。
+
+### #64 `GET /api/learn/tasks/{taskId}/document`
+
+权限 `learn:read`。返回结构化完整试卷 `ExamDocument`（`version`、`pages[]`：imageId/ordinal/fileName/
+decorations/intro/sections[]；section 含 title/shared/questions[]；block 含 kind/type/text/x/y/w/h/assetId）。
+旧任务未保存文档时尝试从诊断 OCR 块回建；没有可回建内容返回空 pages。错误：401、403、404。
+
+### #65 `GET /api/learn/tasks/{taskId}/assets/{assetId}`
+
+权限 `learn:read`。返回 OCR 图片块裁剪出的 JPEG（Cache-Control private，必须带 Bearer）。
 错误：401、403、404。
 
 ### #60 `GET /api/learn/tasks/units?gradeId=uuid`

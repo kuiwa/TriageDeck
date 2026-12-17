@@ -1075,6 +1075,40 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /api/learn/tasks/{taskId}/document:
+    get:
+      tags: [learn]
+      operationId: getLearnTaskDocument
+      summary: 结构化完整试卷（#64，权限 learn:read）
+      parameters:
+        - { name: taskId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: 结构化试卷文档
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ExamDocument' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/learn/tasks/{taskId}/assets/{assetId}:
+    get:
+      tags: [learn]
+      operationId: getLearnExamAsset
+      summary: OCR 图片块裁剪资产（#65，权限 learn:read）
+      parameters:
+        - { name: taskId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: assetId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: JPEG 图片二进制
+          content:
+            image/jpeg: { schema: { type: string, format: binary } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   /api/learn/tasks/{taskId}/images/{imageId}:
     get:
       tags: [learn]
@@ -2450,6 +2484,67 @@ components:
         w: { type: number }
         h: { type: number }
         text: { type: string }
+        type: { type: string }
+
+    ExamDocument:
+      type: object
+      required: [version, pages]
+      properties:
+        version: { type: integer }
+        pages:
+          type: array
+          items: { $ref: '#/components/schemas/ExamPage' }
+
+    ExamPage:
+      type: object
+      required: [imageId, ordinal, fileName, decorations, intro, sections]
+      properties:
+        imageId: { type: string, format: uuid }
+        ordinal: { type: integer }
+        fileName: { type: string }
+        decorations:
+          type: array
+          items: { $ref: '#/components/schemas/ExamBlock' }
+        intro:
+          type: array
+          items: { $ref: '#/components/schemas/ExamBlock' }
+        sections:
+          type: array
+          items: { $ref: '#/components/schemas/ExamSection' }
+
+    ExamSection:
+      type: object
+      required: [title, shared, questions]
+      properties:
+        title: { type: string }
+        shared:
+          type: array
+          items: { $ref: '#/components/schemas/ExamBlock' }
+        questions:
+          type: array
+          items: { $ref: '#/components/schemas/ExamQuestion' }
+
+    ExamQuestion:
+      type: object
+      required: [number, blocks]
+      properties:
+        number: { type: string }
+        blocks:
+          type: array
+          items: { $ref: '#/components/schemas/ExamBlock' }
+
+    ExamBlock:
+      type: object
+      required: [kind, type, text, x, y, w, h]
+      properties:
+        kind: { type: string }
+        type: { type: string }
+        text: { type: string }
+        x: { type: number }
+        y: { type: number }
+        w: { type: number }
+        h: { type: number }
+        assetId: { type: string, format: uuid, nullable: true }
 
     LearnTaskSummaryView:
       type: object

@@ -787,6 +787,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/learn/tasks/{taskId}/document": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 结构化完整试卷（#64，权限 learn:read） */
+        get: operations["getLearnTaskDocument"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/learn/tasks/{taskId}/assets/{assetId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** OCR 图片块裁剪资产（#65，权限 learn:read） */
+        get: operations["getLearnExamAsset"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/learn/tasks/{taskId}/images/{imageId}": {
         parameters: {
             query?: never;
@@ -1781,6 +1815,40 @@ export interface components {
             w: number;
             h: number;
             text: string;
+            type?: string;
+        };
+        ExamDocument: {
+            version: number;
+            pages: components["schemas"]["ExamPage"][];
+        };
+        ExamPage: {
+            /** Format: uuid */
+            imageId: string;
+            ordinal: number;
+            fileName: string;
+            decorations: components["schemas"]["ExamBlock"][];
+            intro: components["schemas"]["ExamBlock"][];
+            sections: components["schemas"]["ExamSection"][];
+        };
+        ExamSection: {
+            title: string;
+            shared: components["schemas"]["ExamBlock"][];
+            questions: components["schemas"]["ExamQuestion"][];
+        };
+        ExamQuestion: {
+            number: string;
+            blocks: components["schemas"]["ExamBlock"][];
+        };
+        ExamBlock: {
+            kind: string;
+            type: string;
+            text: string;
+            x: number;
+            y: number;
+            w: number;
+            h: number;
+            /** Format: uuid */
+            assetId?: string | null;
         };
         LearnTaskSummaryView: {
             /** Format: uuid */
@@ -3469,6 +3537,57 @@ export interface operations {
                 };
             };
             400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getLearnTaskDocument: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                taskId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 结构化试卷文档 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExamDocument"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getLearnExamAsset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                taskId: string;
+                assetId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description JPEG 图片二进制 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": string;
+                };
+            };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];

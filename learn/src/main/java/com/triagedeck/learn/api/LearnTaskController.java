@@ -147,6 +147,29 @@ public class LearnTaskController {
                 .body(content.bytes());
     }
 
+    /** 结构化完整试卷文档（ADR-0082 / 任务 159）。 */
+    @GetMapping("/api/learn/tasks/{taskId}/document")
+    @RequirePermission(obj = "learn", act = "read")
+    public ExamDocument document(@AuthenticationPrincipal CurrentActor actor,
+                                 @PathVariable UUID taskId) {
+        return service.examDocument(actor, taskId);
+    }
+
+    /** OCR 图片块裁剪资产（ADR-0082 / 任务 159）。 */
+    @GetMapping("/api/learn/tasks/{taskId}/assets/{assetId}")
+    @RequirePermission(obj = "learn", act = "read")
+    public ResponseEntity<byte[]> asset(@AuthenticationPrincipal CurrentActor actor,
+                                        @PathVariable UUID taskId,
+                                        @PathVariable UUID assetId) {
+        LearnTaskService.ImageContent content = service.examAsset(actor, taskId, assetId);
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(content.contentType()))
+                .cacheControl(CacheControl.maxAge(java.time.Duration.ofDays(1)).cachePrivate())
+                .header(HttpHeaders.CONTENT_DISPOSITION,
+                        "inline; filename=\"" + content.fileName().replace("\"", "") + "\"")
+                .body(content.bytes());
+    }
+
     @DeleteMapping("/api/learn/tasks/{taskId}/images/{imageId}")
     @RequirePermission(obj = "learn", act = "write")
     public void deleteImage(@AuthenticationPrincipal CurrentActor actor,

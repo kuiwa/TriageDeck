@@ -409,6 +409,34 @@ class LearnSqlIT {
         assertThat(textbookRepository.findIdByKey("数学", "七年级下", "测试社", "v1")).contains(textbookId);
     }
 
+
+    @Test
+    void should_store_exam_document_and_assets_and_cascade_on_delete() {
+        LearnExamRepository examRepository = new LearnExamRepository(jdbc);
+        UUID taskId = UUID.randomUUID();
+        UUID imageId = UUID.randomUUID();
+        Instant now = Instant.now();
+        taskRepository.insertTask(taskId, "subject-exam", childA, null, null, "", LocalDate.now(), "试卷文档", now);
+        taskRepository.insertImage(imageId, taskId, 1, "page.jpg", "image/jpeg", 100,
+                taskId + "/1.jpg", now);
+
+        UUID assetId = UUID.randomUUID();
+        examRepository.insertAsset(assetId, taskId, imageId, taskId + "/assets/a.jpg",
+                0.1, 0.2, 0.3, 0.1, "听力音频", now);
+        examRepository.saveDocument(taskId, imageId, "{\"version\":1,\"pages\":[]}", now);
+        examRepository.saveDocument(taskId, imageId, "{\"version\":1,\"pages\":[{\"ordinal\":1}]}", now);
+
+        assertThat(examRepository.findDocument(taskId, imageId).orElseThrow().documentJson())
+                .contains("\"ordinal\":1");
+        assertThat(examRepository.findAsset(taskId, assetId)).isPresent();
+        assertThat(examRepository.findAssetsByImage(taskId, imageId)).hasSize(1);
+
+        jdbc.update("delete from learn_upload_task where id = :id",
+                new MapSqlParameterSource("id", taskId));
+        assertThat(examRepository.findDocument(taskId, imageId)).isEmpty();
+        assertThat(examRepository.findAsset(taskId, assetId)).isEmpty();
+    }
+
     private static UUID insertChild(NamedParameterJdbcTemplate jdbc, String name) {
         UUID id = UUID.randomUUID();
         jdbc.update("insert into learn_child (id, owner_subject, name) values (:id, :owner, :name)",

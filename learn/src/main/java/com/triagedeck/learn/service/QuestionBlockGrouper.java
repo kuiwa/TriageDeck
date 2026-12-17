@@ -35,8 +35,10 @@ final class QuestionBlockGrouper {
     record Grouped(List<Block> blocks, GroupStats stats) {
     }
 
+    /** 题号开头；兼容题号前有手写答案字母，如 (A) 1. (ADR-0082 / 任务 159)。 */
     private static final Pattern QUESTION_START = Pattern.compile(
-            "^\\s*(\\d+\\s*[.、．)）]|[（(]\\s*\\d+\\s*[)）]|[一二三四五六七八九十]+\\s*[、.．])");
+            "^\\s*(?:[（(]\\s*[A-Fa-f]\\s*[)）]\\s*)?"
+                    + "(\\d+\\s*[.、．)）]|[（(]\\s*\\d+\\s*[)）]|[一二三四五六七八九十]+\\s*[、.．])");
     private static final Pattern SECTION_HEADER = Pattern.compile(
             "^\\s*([一二三四五六七八九十]+\\s*[、.．]|第[一二三四五六七八九十]+[部分大题节])\\s*(.*)$");
     private static final Pattern OPTION_MARK = Pattern.compile("(?:^|\\s)([A-D])\\s*[.．、:：)）]");
@@ -46,7 +48,7 @@ final class QuestionBlockGrouper {
     /** 版面标题/页眉等非题目类型：除非本身是题号开头，否则不作为题目（ADR-0069 #123）。 */
     private static final java.util.Set<String> NON_QUESTION_TYPES = java.util.Set.of(
             "title", "header", "footer", "page_number", "aside_text", "caption", "footnote",
-            "image", "table");
+            "image", "image_caption");
     /** 单页最多保留题块数：40 过于保守会静默丢掉后面的正确题（ADR-0054 提升到 200 并记录截断）。 */
     private static final int MAX_BLOCKS = 200;
 
@@ -61,11 +63,9 @@ final class QuestionBlockGrouper {
         if (blocks == null || blocks.isEmpty()) {
             return new Grouped(List.of(), new GroupStats(0, 0, 0, 0));
         }
-        List<OcrMarkupParser.Block> sorted = blocks.stream()
+        List<OcrMarkupParser.Block> sorted = OcrReadingOrder.sort(blocks).stream()
                 .filter(block -> block.w() > 0 && block.h() > 0 && block.text() != null
                         && !block.text().isBlank())
-                .sorted(Comparator.comparingDouble(OcrMarkupParser.Block::y)
-                        .thenComparingDouble(OcrMarkupParser.Block::x))
                 .toList();
         int invalidDropped = blocks.size() - sorted.size();
         if (sorted.isEmpty()) {
@@ -84,6 +84,7 @@ final class QuestionBlockGrouper {
         boolean open = false;
         String currentSectionType = "";
         int sectionHeaders = 0;
+        OcrMarkupParser.Block previousBlock = null;
         for (OcrMarkupParser.Block block : sorted) {
             String line = block.text().strip();
             String type = block.type() == null ? "" : block.type().toLowerCase(java.util.Locale.ROOT);
@@ -104,8 +105,12 @@ final class QuestionBlockGrouper {
                 }
                 continue;
             }
-            boolean optionContinuation = open && OPTION_START.matcher(line).find();
-            boolean gap = open && !optionContinuation && block.y() - lastBottom > gapLimit;
+            String lowerType = type;
+            boolean tableBlock = "table".equals(lowerType) || line.regionMatches(true, 0, "<table", 0, 6);
+            boolean optionContinuation = open && (OPTION_START.matcher(line).find() || tableBlock);
+            boolean columnBreak = enoughColumnJump(previousBlock, block);
+            boolean gap = open && !optionContinuation
+                    && (block.y() - lastBottom > gapLimit || columnBreak);
             if (!open || starts || gap) {
                 if (open) {
                     result.add(new Block(x0, y0, x1 - x0, y1 - y0, text.toString().strip(), resolveType(text.toString(), currentSectionType)));
@@ -127,6 +132,7 @@ final class QuestionBlockGrouper {
                 text.append(line);
             }
             lastBottom = Math.max(lastBottom, block.y() + block.h());
+            previousBlock = block;
         }
         if (open) {
             result.add(new Block(x0, y0, x1 - x0, y1 - y0, text.toString().strip(), resolveType(text.toString(), currentSectionType)));
@@ -134,6 +140,11 @@ final class QuestionBlockGrouper {
         int truncated = Math.max(0, result.size() - MAX_BLOCKS);
         List<Block> limited = truncated > 0 ? new ArrayList<>(result.subList(0, MAX_BLOCKS)) : result;
         return new Grouped(limited, new GroupStats(blocks.size(), invalidDropped, sectionHeaders, truncated));
+    }
+
+    private static boolean enoughColumnJump(OcrMarkupParser.Block previous,
+                                            OcrMarkupParser.Block current) {
+        return OcrReadingOrder.isColumnBreak(previous, current);
     }
 
     static boolean isSectionHeaderLine(String line) {

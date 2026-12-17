@@ -23,9 +23,12 @@ import {
   type TextbookDraftStats,
   type LearnUnit,
   type StageReport,
+  type ExamDocument,
 } from "./api";
 import { AnnotationCanvas } from "./components/AnnotationCanvas";
 import { MarkdownView } from "./components/MarkdownView";
+import { QuestionTextView } from "./components/QuestionTextView";
+import { ExamDocumentView } from "./components/ExamDocumentView";
 
 type View = "tasks" | "stages" | "textbooks";
 
@@ -1128,7 +1131,9 @@ function QuestionBookSection(props: {
                 </div>
               </div>
             ) : (
-              <p className="wrong-book-stem">{displayedQuestionText(annotation)}</p>
+              <div className="wrong-book-stem">
+                <QuestionTextView text={displayedQuestionText(annotation)} />
+              </div>
             )}
             <div className="wrong-book-space" aria-hidden="true" />
           </li>
@@ -1220,6 +1225,7 @@ function TasksPanel(props: {
   const [taskFilter, setTaskFilter] = useState("");
   const [subjectFilter, setSubjectFilter] = useState("all");
   const [uploadPercent, setUploadPercent] = useState<number | null>(null);
+  const [examDocument, setExamDocument] = useState<ExamDocument | null>(null);
   const [summary, setSummary] = useState<{ taskId: string; content: string } | null>(null);
   const [editingMeta, setEditingMeta] = useState(false);
   const [metaGradeId, setMetaGradeId] = useState("");
@@ -1520,6 +1526,25 @@ function TasksPanel(props: {
       props.onError(e instanceof Error ? e.message : String(e));
     }
   };
+  useEffect(() => {
+    if (!props.activeTask) {
+      setExamDocument(null);
+      return;
+    }
+    let active = true;
+    void learnApi
+      .examDocument(props.activeTask.id)
+      .then(document => {
+        if (active) setExamDocument(document);
+      })
+      .catch(() => {
+        if (active) setExamDocument(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [props.activeTask?.id, props.activeTask?.status]);
+
   const imageOrdinal = (imageId: string) =>
     props.activeTask?.images.find(item => item.id === imageId)?.ordinal ?? 0;
   const allBook = (props.activeTask?.annotations ?? [])
@@ -1883,6 +1908,14 @@ function TasksPanel(props: {
                 </div>
               )}
               {uploadHint && <p className="learn-warn">{uploadHint}</p>}
+              <details className="learn-exam-panel" open>
+                <summary>完整试卷</summary>
+                {examDocument ? (
+                  <ExamDocumentView taskId={props.activeTask.id} document={examDocument} />
+                ) : (
+                  <p className="empty">正在加载试卷内容…</p>
+                )}
+              </details>
               <AnnotationCanvas
                 task={props.activeTask}
                 modelId={props.modelId}

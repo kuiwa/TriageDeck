@@ -70,6 +70,7 @@ public class LearnAnalysisService {
     private final LearnImagePreprocessor imagePreprocessor;
     private final LearnImageCropper imageCropper;
     private final DeepSeekOcrClient ocrClient;
+    private final LearnExamService examService;
     private final ModelAnnotationParser parser;
     private final ObjectMapper objectMapper;
     private final TransactionTemplate transactionTemplate;
@@ -81,6 +82,7 @@ public class LearnAnalysisService {
                                 LearnImagePreprocessor imagePreprocessor,
                                 LearnImageCropper imageCropper,
                                 DeepSeekOcrClient ocrClient,
+                                LearnExamService examService,
                                 ObjectMapper objectMapper,
                                 PlatformTransactionManager transactionManager) {
         this.taskRepository = taskRepository;
@@ -90,6 +92,7 @@ public class LearnAnalysisService {
         this.imagePreprocessor = imagePreprocessor;
         this.imageCropper = imageCropper;
         this.ocrClient = ocrClient;
+        this.examService = examService;
         this.parser = new ModelAnnotationParser(objectMapper);
         this.objectMapper = objectMapper;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
@@ -215,6 +218,9 @@ public class LearnAnalysisService {
                 .recognize(prepared, image.contentType(), image.fileName(), purpose)
                 .orElse(DeepSeekOcrClient.Result.EMPTY);
         boolean signal = ocr.hasText();
+        // ADR-0082 / 任务 159：保留全部 OCR 内容并裁剪图片资产，生成结构化试卷文档
+        examService.rebuildImageDocument(taskId, image.id(), image.ordinal(), image.fileName(),
+                prepared, ocr.blocks());
         if (!ocr.hasText()) {
             log.info("action=learn_ocr_empty taskId={} imageId={} purpose={}",
                     taskId, image.id(), purpose);
@@ -458,21 +464,7 @@ public class LearnAnalysisService {
         if (blocks == null || blocks.isEmpty()) {
             return "";
         }
-        List<OcrMarkupParser.Block> sorted = new ArrayList<>(blocks);
-        sorted.sort(Comparator.comparingDouble(OcrMarkupParser.Block::y)
-                .thenComparingDouble(OcrMarkupParser.Block::x));
-        StringBuilder text = new StringBuilder();
-        for (OcrMarkupParser.Block block : sorted) {
-            String value = block.text() == null ? "" : block.text().strip();
-            if (value.isEmpty()) {
-                continue;
-            }
-            if (!text.isEmpty()) {
-                text.append('\n');
-            }
-            text.append(value);
-        }
-        return text.toString();
+        return OcrReadingOrder.joinText(blocks);
     }
 
     private byte[] loadPreparedImage(LearnTaskRepository.ImageRow image) {
@@ -509,7 +501,7 @@ public class LearnAnalysisService {
         List<LearnImageDiagnosticsView.DiagnosticsBox> items = new ArrayList<>(boxes.size());
         for (OcrMarkupParser.Block block : boxes) {
             items.add(new LearnImageDiagnosticsView.DiagnosticsBox(block.x(), block.y(), block.w(),
-                    block.h(), block.text()));
+                    block.h(), block.text(), block.type() == null ? "text" : block.type()));
         }
         try {
             return objectMapper.writeValueAsString(items);

@@ -83,6 +83,7 @@ public class LearnTaskService {
     private final LearnProfileService profileService;
     private final LearnUploadStore uploadStore;
     private final LearnAnalysisService analysisService;
+    private final LearnExamService examService;
     private final LearnRetrievalService retrievalService;
     private final ModelGateway modelGateway;
     private final LearnProperties properties;
@@ -95,6 +96,7 @@ public class LearnTaskService {
                             LearnProfileService profileService,
                             LearnUploadStore uploadStore,
                             LearnAnalysisService analysisService,
+                            LearnExamService examService,
                             LearnRetrievalService retrievalService,
                             ModelGateway modelGateway,
                             LearnProperties properties,
@@ -105,6 +107,7 @@ public class LearnTaskService {
         this.profileService = profileService;
         this.uploadStore = uploadStore;
         this.analysisService = analysisService;
+        this.examService = examService;
         this.retrievalService = retrievalService;
         this.modelGateway = modelGateway;
         this.properties = properties;
@@ -271,8 +274,11 @@ public class LearnTaskService {
                 continue;
             }
             String relative = uploadStore.save(newId, image.ordinal(), image.contentType(), bytes);
-            taskRepository.insertImage(UUID.randomUUID(), newId, image.ordinal(), image.fileName(),
+            UUID newImageId = UUID.randomUUID();
+            taskRepository.insertImage(newImageId, newId, image.ordinal(), image.fileName(),
                     image.contentType(), bytes.length, relative, now);
+            examService.copyImageAssetsAndDocument(taskId, image.id(), newId, newImageId,
+                    image.ordinal(), image.fileName());
             copied++;
         }
         if (copied > 0) {
@@ -415,7 +421,9 @@ public class LearnTaskService {
                                 json, new TypeReference<List<LearnImageDiagnosticsView.DiagnosticsBox>>() { });
                         List<OcrMarkupParser.Block> raw = new ArrayList<>(boxes.size());
                         for (LearnImageDiagnosticsView.DiagnosticsBox box : boxes) {
-                            raw.add(new OcrMarkupParser.Block(box.text(), box.x(), box.y(), box.w(), box.h()));
+                            raw.add(new OcrMarkupParser.Block(box.text() == null ? "" : box.text(),
+                                    box.x(), box.y(), box.w(), box.h(),
+                                    box.type() == null || box.type().isBlank() ? "text" : box.type()));
                         }
                         return QuestionBlockGrouper.group(raw);
                     } catch (Exception e) {
@@ -537,6 +545,65 @@ public class LearnTaskService {
                 contentType, bytes.length, false);
     }
 
+    /** 结构化试卷文档（ADR-0082 / 任务 159）：旧任务没有文档时尝试从诊断块回建。 */
+    @Transactional
+    public com.triagedeck.learn.api.ExamDocument examDocument(CurrentActor actor, UUID taskId) {
+        LearnTaskRepository.TaskRow task = requireTask(actor, taskId);
+        com.triagedeck.learn.api.ExamDocument document = examService.loadDocument(taskId);
+        if (document.pages() != null && !document.pages().isEmpty()) {
+            return document;
+        }
+        boolean backfilled = false;
+        for (LearnTaskRepository.ImageRow image : taskRepository.findImages(taskId)) {
+            List<OcrMarkupParser.Block> blocks = parseStoredBlocks(taskId, image.id());
+            if (blocks.isEmpty()) {
+                continue;
+            }
+            examService.backfillDocument(taskId, image.id(), image.ordinal(), image.fileName(), blocks);
+            backfilled = true;
+        }
+        return backfilled ? examService.loadDocument(taskId) : document;
+    }
+
+    private List<OcrMarkupParser.Block> parseStoredBlocks(UUID taskId, UUID imageId) {
+        return taskRepository.findImageDiagnostics(taskId, imageId)
+                .map(row -> {
+                    String json = row.ocrBlocksJson();
+                    if (json == null || json.isBlank()) {
+                        return List.<OcrMarkupParser.Block>of();
+                    }
+                    try {
+                        List<LearnImageDiagnosticsView.DiagnosticsBox> boxes = objectMapper.readValue(
+                                json, new TypeReference<List<LearnImageDiagnosticsView.DiagnosticsBox>>() { });
+                        List<OcrMarkupParser.Block> result = new ArrayList<>(boxes.size());
+                        for (LearnImageDiagnosticsView.DiagnosticsBox box : boxes) {
+                            result.add(new OcrMarkupParser.Block(
+                                    box.text() == null ? "" : box.text(),
+                                    box.x(), box.y(), box.w(), box.h(),
+                                    box.type() == null || box.type().isBlank() ? "text" : box.type()));
+                        }
+                        return result;
+                    } catch (Exception e) {
+                        log.warn("action=learn_diagnostics_block_parse_failed imageId={} reason={}",
+                                imageId, e.getClass().getSimpleName());
+                        return List.<OcrMarkupParser.Block>of();
+                    }
+                })
+                .orElse(List.of());
+    }
+
+    /** 读取 OCR 图片裁剪资产（ADR-0082 / 任务 159）。 */
+    @Transactional(readOnly = true)
+    public ImageContent examAsset(CurrentActor actor, UUID taskId, UUID assetId) {
+        requireTask(actor, taskId);
+        try {
+            LearnExamService.AssetContent asset = examService.openAsset(taskId, assetId);
+            return new ImageContent(asset.bytes(), asset.contentType(), asset.fileName(), null);
+        } catch (IllegalArgumentException e) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+    }
+
     /** 鉴权后返回图片文件：调用方负责把内容写回响应。 */
     @Transactional(readOnly = true)
     public ImageContent openImage(CurrentActor actor, UUID taskId, UUID imageId) {
@@ -640,6 +707,7 @@ public class LearnTaskService {
         if (!taskRepository.deleteImage(taskId, imageId)) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
+        examService.deleteImageAssets(taskId, imageId);
         taskRepository.incrementImageCount(taskId, -1, Instant.now());
         taskRepository.updateState(taskId, LearnTaskStatus.PENDING.name(), 0, "", Instant.now());
     }

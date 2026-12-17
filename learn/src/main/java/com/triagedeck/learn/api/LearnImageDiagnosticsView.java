@@ -20,6 +20,6 @@ public record LearnImageDiagnosticsView(
         List<DiagnosticsBox> ocrBlocks,
         String rawText) {
 
-    public record DiagnosticsBox(double x, double y, double w, double h, String text) {
+    public record DiagnosticsBox(double x, double y, double w, double h, String text, String type) {
     }
 }

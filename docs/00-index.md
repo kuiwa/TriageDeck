@@ -36,6 +36,7 @@
 | 22 | `docs/ops/server-security-hardening.md` | Nginx 公网演示服务器加固步骤、检查基线与逐项状态跟踪 | 执行跟踪 | 运维/开发者 |
 | 23 | `docs/ops/learn-textbook-import.md` | 学习中心教材导入：管理员界面/curl 流程、限制表、学科年级对齐与解析质量 | 操作手册 | 运维/开发者 |
 | 24 | `docs/ops/git-hosting-failover.md` | 国内托管与双 CI/CD：Gitee 主仓、Gitee Go、腾讯云 TCR、GitHub 备用与代码同步、额度切换、服务器仲裁 | 仓库侧已实现（ADR-0072） | 运维/开发者 |
+| 25 | `docs/plan/learn-exam-restore.md` | 学习中心试卷复原与题集演进实施方案（OCR 全保留、图片裁剪、结构化切题、分阶段进度追踪） | 进行中（阶段 1 待实施） | 全体 |
 
 ## 2. 本套文档的修订原则
 
