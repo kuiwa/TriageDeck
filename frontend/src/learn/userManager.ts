@@ -41,6 +41,20 @@ export const learnUserManager = new UserManager({
   automaticSilentRenew: false,
 });
 
+let callbackCompletion: Promise<void> | undefined;
+
+/**
+ * 完成学习中心 OIDC 回调并回到干净 URL。
+ * dev 的 StrictMode 会让 effect 执行两次；两次并发调用会重复兑换同一个授权码，
+ * 第二次得到 invalid_grant（Code not valid）并误报「登录失败」。这里共享同一次回调处理。
+ */
+export function completeLearnSigninCallback(): Promise<void> {
+  callbackCompletion ??= learnUserManager.signinRedirectCallback().then(() => {
+    window.history.replaceState({}, "", LEARN_HOME_PATH);
+  });
+  return callbackCompletion;
+}
+
 /**
  * 登录跳转把当前语言带给 Keycloak 登录页。
  *

@@ -25,6 +25,12 @@ ADR-0080 的 `dev:server` 在 `http://localhost:5173/` 根路径服务控制台�
 - `frontend/src/learn/LearnApp.tsx`：回调后回跳使用 `LEARN_HOME_PATH`。
 - `frontend/.env.example`、`README.md`：补充用法与配置说明。
 
+## 后续修复：本地登录误报「登录失败」（2026-12-17）
+
+- 现象：本地 `localhost:5174` 完成 Keycloak 登录后显示「登录失败：请返回官网重新进入学习中心，或检查账号是否已获得 learner 角色」。
+- 根因：Vite dev 下 React StrictMode 会执行两次 effect，`LearnApp` 两次并发调用 `signinRedirectCallback()`，两次都读到同一个授权码并向 Keycloak 重复兑换；第二次返回 `invalid_grant: Code not valid`，异常被捕获后置 `authError`。生产构建 effect 只执行一次，所以线上不受影响。
+- 修复：`userManager.ts` 新增 `completeLearnSigninCallback()`，用模块级 Promise 共享同一次回调处理与 `replaceState`；`LearnApp.tsx` 改为等待该 Promise。
+
 ## 测试计划
 
 - `cd frontend && npm run typecheck`（已通过）。

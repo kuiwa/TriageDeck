@@ -4,7 +4,7 @@ import { Modal } from "../shared/components/Modal";
 import {
   learnUserManager,
   LEARN_CALLBACK_PATH,
-  LEARN_HOME_PATH,
+  completeLearnSigninCallback,
   signinWithLocaleLearn,
   signoutLearn,
 } from "./userManager";
@@ -209,9 +209,7 @@ export function LearnApp() {
     let active = true;
     (async () => {
       if (window.location.pathname === LEARN_CALLBACK_PATH) {
-        await learnUserManager.signinRedirectCallback();
-        // 处理完授权码就回到干净 URL，避免刷新时重放 code
-        window.history.replaceState({}, "", LEARN_HOME_PATH);
+        await completeLearnSigninCallback();
       }
       const user = await learnUserManager.getUser();
       if (!user || user.expired) {
