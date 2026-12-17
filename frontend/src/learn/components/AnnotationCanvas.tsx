@@ -557,6 +557,13 @@ export function AnnotationCanvas(props: {
       if (!draft && !selected) return;
       const target = event.target;
       if (target instanceof Node && formRef.current?.contains(target)) return;
+      // 标记框及其缩放手柄由自身的 pointerdown 处理拖拽/缩放，不能当作“点击编辑框外”而关闭编辑框
+      const boxEl = target instanceof Element ? target.closest(".box[data-annotation-id]") : null;
+      if (boxEl && !draft) {
+        const boxId = boxEl.getAttribute("data-annotation-id");
+        if (boxId === selectedId) return;
+        if (!isDirty) return;
+      }
       if (isDirty) {
         event.preventDefault();
         event.stopPropagation();
@@ -907,14 +914,16 @@ export function AnnotationCanvas(props: {
                     >
                       删除
                     </button>
-                    <button
-                      type="button"
-                      className="learn-secondary"
-                      disabled={recognizing}
-                      onClick={() => void recognizeSelected()}
-                    >
-                      {recognizing ? "识别中…" : "重新识别此框"}
-                    </button>
+                    {(selected.boxEdited || boxChanged) && (
+                      <button
+                        type="button"
+                        className="learn-secondary"
+                        disabled={recognizing}
+                        onClick={() => void recognizeSelected()}
+                      >
+                        {recognizing ? "识别中…" : "重新识别此框"}
+                      </button>
+                    )}
                     <button className="learn-primary" onClick={() => void saveSelected()}>
                       保存修改
                     </button>

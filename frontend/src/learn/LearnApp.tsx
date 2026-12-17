@@ -1884,20 +1884,20 @@ function TasksPanel(props: {
                 </div>
               )}
               {uploadHint && <p className="learn-warn">{uploadHint}</p>}
+              <AnnotationCanvas
+                task={props.activeTask}
+                modelId={props.modelId}
+                purpose={props.ocrPurpose}
+                moreActionsHost={moreActionsHost}
+                onChanged={() => props.onReload(props.activeChildId)}
+                onError={props.onError}
+              />
               <QuestionBookSection
                 title="错题集"
                 storageKey="triagedeck.learn.section.wrongBook"
                 task={props.activeTask}
                 items={wrongBook}
                 emptyText="还没有标记为错题的题目。"
-                onChanged={() => props.onReload(props.activeChildId)}
-                onError={props.onError}
-              />
-              <AnnotationCanvas
-                task={props.activeTask}
-                modelId={props.modelId}
-                purpose={props.ocrPurpose}
-                moreActionsHost={moreActionsHost}
                 onChanged={() => props.onReload(props.activeChildId)}
                 onError={props.onError}
               />
