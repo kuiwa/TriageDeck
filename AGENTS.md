@@ -63,7 +63,7 @@ TriageDeck：一个告警分诊台 + 统一审计的控制台。单进程 Spring
 8. **写新代码前先搜一遍仓库**：已有同类实现就复用或改造，不要重写一份。重复的行为第 2 次出现就抽取，见 §5.1。
 9. **抽象只在消除重复时引入**，不许为"将来可能复用"提前设计。判据见 §5.1。
 10. **每次新增或优化功能前，必须在 `docs/adr/` 生成一份 ADR 决策记录文档**，文件名按 `00NN-<短描述>.md` 顺延，内容至少包含：背景、决策、契约/代码改动清单、测试计划、替代方案、后果、提交记录。功能提交完成后，在该 ADR 底部追加 **commit-id** 和提交信息，作为本次变更的可复盘记录，供后期复盘及其他 agent 阅读。先写需求功能测试用例，再写代码，确保满足需求。
-11. **提交代码前要运行CI阶段会跑的测试**， 确保所有CI测试通过，避免推送后CI报错，保证每次推送都是有效的。
+11. **提交代码前要运行CI阶段会跑的测试**， 确保所有CI测试通过，避免推送后CI报错，保证每次推送都是有效的。**每次推送 Gitee 或 GitHub 前必须运行 `local-pipeline-test` skill**（`.github/skills/local-pipeline-test/SKILL.md`），本地执行 `.workflow/MasterPipeline.yml` 的 test 阶段（`python3 .github/skills/local-pipeline-test/scripts/run_master_pipeline_test.py`，等价 `./gradlew test --no-daemon`）；失败不得推送，修复后重跑直到通过。即使后续从 MasterPipeline 移除 test 阶段节省 Gitee Go 额度，推送前本地测试门禁仍保留。
 11. **Github**：连接失败时多次重试。
 12. **Github**：除非任务特殊说明，同一批次任务一律基于最新主分支创建一个新branch分次提交，统一推送，减少CI和CD的次数。
 13. **Github**：提交、推送、PR、合并、触发并监控 CI/CD 直到成功，**统一使用 `github-ci-cd-release` skill**（`.github/skills/github-ci-cd-release/SKILL.md`）：
@@ -78,6 +78,7 @@ TriageDeck：一个告警分诊台 + 统一审计的控制台。单进程 Spring
     - 推送 Gitee `main` 后**必须**使用 `gitee-pipeline-monitor` skill（`.github/skills/gitee-pipeline-monitor/SKILL.md`）监控 Gitee Go 流水线状态与失败日志，直到 `SUCCESS`/`FAILED`/`CANCELED` 并确认部署结果；不要只看服务器或臆测。
     - 监控优先运行 `python3 .github/skills/gitee-pipeline-monitor/scripts/gitee_pipeline_status.py`；若 Cookie 过期（返回 401/请先登录），按 skill 文档用本机调试 Chrome（`--remote-debugging-port=9222 --user-data-dir="$HOME/.triagedeck-gitee-chrome"`）重新导出 `.local/gitee-cookie.txt`。
     - 禁止把 Gitee Cookie、Token、私钥写入仓库、文档或聊天；`.local/` 已被 Git 忽略。
+    - 推送 Gitee 前先按 §2.2 #11 运行 `local-pipeline-test` skill 本地测试通过。
 
 ### 2.3 复用与抽象的分线（重要，两个方向都算违规）
 

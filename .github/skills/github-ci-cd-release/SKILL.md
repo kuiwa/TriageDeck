@@ -17,6 +17,8 @@ description: 把本地改动提交并推送到 GitHub、创建/更新 PR、等�
 
 ## 1. 提交流程
 
+**推送前先运行 `local-pipeline-test` skill 本地测试通过**（`python3 .github/skills/local-pipeline-test/scripts/run_master_pipeline_test.py`），失败不得推送。
+
 ```bash
 git fetch github main
 git switch -c feat/<任务短名>          # 基于最新 github/main（或先 rebase）
