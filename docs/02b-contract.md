@@ -591,6 +591,7 @@ V11 诊断列由识别流程每图必写，仅用于排查 OCR/解析/分组/红
 | `active_version` | `varchar(16)` | 否 | `'ORIGINAL'` | 当前展示版本 `ORIGINAL/EDITED`（V17，ADR-0074 #142） |
 | `merged_into` | `uuid` | 是 | — | 多题合并后的主题目 id；源题目保留，`on delete set null`（V17，ADR-0074 #142） |
 | `sort_order` | `int` | 是 | — | 题集拖拽排序序号；为空按图片顺序与坐标自然排序（V17，ADR-0074 #142） |
+| `box_edited` | `boolean` | 否 | `false` | 标记框是否被手动调整过（V18，ADR-0078 #149）；保存修改时坐标变化置 true，OCR 重新识别成功后清 false |
 | `chapter_id` | `uuid` | 是 | — | `on delete set null` |
 | `knowledge_point_id` | `uuid` | 是 | — | `on delete set null` |
 | `confidence` | `numeric(4,3)` | 否 | `0` | 0..1，手工标注为 1 |
@@ -1227,7 +1228,7 @@ V11 诊断列由识别流程每图必写，仅用于排查 OCR/解析/分组/红
 返回包含任务年级元信息 `grade/subject/publisher/edition`（ADR-0057 #93）。
 `images[].analyzed` 表示该页是否已识别；`annotations[].autoStatus` 为模型原始判定（手工新增为 null，ADR-0056）。
 `annotations[].questionText` 为完整题目原文（含选项；ADR-0062），旧数据为空时服务端按该图 OCR 诊断块回推，失败回退 `stem/label`。
-`annotations[].editedQuestionText/activeVersion` 为题目修改版本与当前版本；`mergedInto` 非空表示已合并到其他题；`sortOrder` 为自定义排序（ADR-0074 #142）。
+`annotations[].editedQuestionText/activeVersion` 为题目修改版本与当前版本；`mergedInto` 非空表示已合并到其他题；`sortOrder` 为自定义排序（ADR-0074 #142）；`boxEdited` 表示标记框被手动调整过（ADR-0078 #149）。
 删除标注不再物理删除或置 `DELETED`，改为 `status=CORRECT` 保留在数据库中（保留 `autoStatus` 计入 FP；ADR-0073 #128）。
 `stats` 只返回 `tp/fn/fp/total/recall/precision/accuracy`（ADR-0056 #90），已合并的源题目不计入统计。
 
@@ -1325,6 +1326,19 @@ OCR 默认 `app.learn.ocr.purpose=rich_layout_recognition`（ADR-0055）：返�
 权限 `learn:write`。请求体 `{ "annotationIds": ["uuid", "uuid"] }`（至少 2 个、均属当前任务且未合并）。
 按当前展示文本拼接写入首题修改版本，其余源题目保留并写入 `mergedInto=首题`；返回最新 Task 详情。
 错误：400、401、403、404。
+
+### #71 `POST /api/learn/tasks/{taskId}/annotations/{annotationId}/recognize-box?purpose`
+
+权限 `learn:write`。可选请求体 `{ "x":0.1,"y":0.2,"w":0.3,"h":0.1 }` 传当前未保存的框；不传则用已保存框。
+只调用 OCR（沿用 `purpose`，默认富版面），把裁剪出的框识别文字写入 `editedQuestionText` 并置 `activeVersion=EDITED`、`boxEdited=false`；原始 `questionText` 保留。
+OCR 未配置/为空/失败返回 400，消息提示用户手动修改，不覆盖原文本。返回 `LearnAnnotationView`。错误：400、401、403、404。
+
+### #72 `POST /api/learn/tasks/{taskId}/annotations/recognize-boxes?purpose`
+
+权限 `learn:write`。请求体 `{ "annotationIds": ["uuid", "…"], "boxes": [{ "annotationId":"uuid","x":0.1,"y":0.2,"w":0.3,"h":0.1 }] }`（单次 1..8 个，`boxes` 可选）。
+多个框裁剪后统一宽度纵向拼接成一张带分隔带的图一次 OCR，再按坐标归属回各框；单框也走同一逻辑。
+成功项写入 `editedQuestionText`/`activeVersion=EDITED`/`boxEdited=false`；失败项保持原文本并在 `items[].message` 提示手动修改。
+返回 `LearnBoxRecognizeView { items: [{ annotationId, success, questionText, message }] }`。错误：400、401、403、404。
 
 ### #70 `PATCH /api/learn/tasks/{taskId}/annotations/order`
 

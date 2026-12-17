@@ -432,7 +432,9 @@ public class LearnTaskRepository {
                 "update learn_annotation set x = :x, y = :y, w = :w, h = :h, label = :label, "
                         + "error_type = :errorType, question_type = :questionType, status = :status, "
                         + "stem = :stem, chapter_id = :chapterId, knowledge_point_id = :knowledgePointId, "
-                        + "source = 'MANUAL', updated_at = :now "
+                        + "source = 'MANUAL', "
+                        + "box_edited = box_edited or x <> :x or y <> :y or w <> :w or h <> :h, "
+                        + "updated_at = :now "
                         + "where task_id = :taskId and id = :id",
                 new MapSqlParameterSource()
                         .addValue("taskId", taskId)
@@ -495,6 +497,19 @@ public class LearnTaskRepository {
                         .addValue("id", annotationId)
                         .addValue("editedText", editedText == null ? "" : editedText)
                         .addValue("activeVersion", activeVersion)
+                        .addValue("now", Timestamp.from(now))) > 0;
+    }
+
+    /** 重新识别框文字写入修改版本并清除手动改框标记（ADR-0078 #149）。 */
+    public boolean updateAnnotationRecognizedText(UUID taskId, UUID annotationId, String text, Instant now) {
+        return jdbc.update(
+                "update learn_annotation set edited_question_text = :text, active_version = 'EDITED', "
+                        + "  box_edited = false, updated_at = :now "
+                        + "where task_id = :taskId and id = :id",
+                new MapSqlParameterSource()
+                        .addValue("taskId", taskId)
+                        .addValue("id", annotationId)
+                        .addValue("text", text == null ? "" : text)
                         .addValue("now", Timestamp.from(now))) > 0;
     }
 
@@ -567,7 +582,8 @@ public class LearnTaskRepository {
                 "select a.id, a.image_id, a.x, a.y, a.w, a.h, a.label, a.error_type, "
                         + "  a.question_type, a.status, a.stem, a.question_text, a.chapter_id, c.path as chapter_path, "
                         + "  a.knowledge_point_id, k.name as kp_name, a.confidence, a.source, a.auto_status, "
-                        + "  a.edited_question_text, a.active_version, a.merged_into, a.sort_order "
+                        + "  a.edited_question_text, a.active_version, a.merged_into, a.sort_order, "
+                        + "  a.box_edited "
                         + "from learn_annotation a "
                         + "left join learn_textbook_chapter c on c.id = a.chapter_id "
                         + "left join learn_knowledge_point k on k.id = a.knowledge_point_id "
@@ -633,7 +649,8 @@ public class LearnTaskRepository {
                 rs.getString("edited_question_text") == null ? "" : rs.getString("edited_question_text"),
                 rs.getString("active_version") == null ? "ORIGINAL" : rs.getString("active_version"),
                 rs.getObject("merged_into", UUID.class),
-                (Integer) rs.getObject("sort_order"));
+                (Integer) rs.getObject("sort_order"),
+                rs.getBoolean("box_edited"));
     }
 
     static String truncate(String value, int max) {

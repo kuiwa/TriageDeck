@@ -1730,6 +1730,10 @@
   margin: 0;
 }
 
+.stage-report-toolbar {
+  margin-bottom: 12px;
+}
+
 .learn-chapter-content {
   margin: 6px 0 0;
   white-space: pre-wrap;

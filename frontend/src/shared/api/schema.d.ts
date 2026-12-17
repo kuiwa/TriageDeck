@@ -908,6 +908,40 @@ export interface paths {
         patch: operations["updateLearnQuestion"];
         trace?: never;
     };
+    "/api/learn/tasks/{taskId}/annotations/{annotationId}/recognize-box": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 单框 OCR 重新识别题目文字（ADR-0078 */
+        post: operations["recognizeLearnBox"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/learn/tasks/{taskId}/annotations/recognize-boxes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 批量 OCR 重新识别标记框文字（ADR-0078 */
+        post: operations["recognizeLearnBoxes"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/learn/tasks/{taskId}/annotations/merge": {
         parameters: {
             query?: never;
@@ -1580,6 +1614,34 @@ export interface components {
             mergedInto?: string | null;
             /** @description 题集自定义排序 */
             sortOrder?: number | null;
+            /** @description 标记框被手动调整过（ADR-0078 #149） */
+            boxEdited?: boolean;
+        };
+        LearnBoxOverrideRequest: {
+            x?: number;
+            y?: number;
+            w?: number;
+            h?: number;
+        };
+        LearnBoxRecognizeRequest: {
+            annotationIds: string[];
+            boxes?: {
+                /** Format: uuid */
+                annotationId: string;
+                x: number;
+                y: number;
+                w: number;
+                h: number;
+            }[];
+        };
+        LearnBoxRecognizeView: {
+            items: {
+                /** Format: uuid */
+                annotationId: string;
+                success: boolean;
+                questionText: string;
+                message: string;
+            }[];
         };
         LearnQuestionEditRequest: {
             questionText?: string;
@@ -3666,6 +3728,71 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LearnAnnotationView"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    recognizeLearnBox: {
+        parameters: {
+            query?: {
+                purpose?: string;
+            };
+            header?: never;
+            path: {
+                taskId: string;
+                annotationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["LearnBoxOverrideRequest"];
+            };
+        };
+        responses: {
+            /** @description 已写入修改版本 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearnAnnotationView"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    recognizeLearnBoxes: {
+        parameters: {
+            query?: {
+                purpose?: string;
+            };
+            header?: never;
+            path: {
+                taskId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LearnBoxRecognizeRequest"];
+            };
+        };
+        responses: {
+            /** @description 逐框识别结果 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearnBoxRecognizeView"];
                 };
             };
             400: components["responses"]["ValidationFailed"];

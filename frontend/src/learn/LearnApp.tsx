@@ -1454,7 +1454,7 @@ function TasksPanel(props: {
 
   useEffect(() => {
     const task = props.activeTask;
-    if (!task || (task.status !== "ANALYZING" && task.status !== "PENDING")) return;
+    if (!task || task.status !== "ANALYZING") return;
     const timer = window.setInterval(() => {
       void props.onReload(props.activeChildId);
     }, 2000);
@@ -1866,11 +1866,9 @@ function TasksPanel(props: {
                   </div>
                 </div>
               )}
-              {(props.activeTask.status === "ANALYZING" || props.activeTask.status === "PENDING") && (
+              {props.activeTask.status === "ANALYZING" && (
                 <div className="learn-analysis-progress">
-                  <span>
-                    {props.activeTask.status === "ANALYZING" ? "识别中" : "排队中"} {props.activeTask.progress}%
-                  </span>
+                  <span>识别中 {props.activeTask.progress}%</span>
                   <div className="learn-progress">
                     <div style={{ width: `${Math.max(2, props.activeTask.progress)}%` }} />
                   </div>
@@ -2082,6 +2080,30 @@ function TasksPanel(props: {
   );
 }
 
+const STAGE_WINDOW_KEY = "triagedeck.learn.stageWindow";
+
+function readStageWindow(): { from: string; to: string } {
+  try {
+    const raw = window.localStorage.getItem(STAGE_WINDOW_KEY);
+    if (!raw) return { from: "", to: "" };
+    const parsed = JSON.parse(raw) as { from?: unknown; to?: unknown };
+    return {
+      from: typeof parsed.from === "string" ? parsed.from : "",
+      to: typeof parsed.to === "string" ? parsed.to : "",
+    };
+  } catch {
+    return { from: "", to: "" };
+  }
+}
+
+function saveStageWindow(from: string, to: string) {
+  try {
+    window.localStorage.setItem(STAGE_WINDOW_KEY, JSON.stringify({ from, to }));
+  } catch {
+    // 忽略本地存储不可用
+  }
+}
+
 /** 阶段汇总独立标签页（ADR-0058 #96 / ADR-0061 #99 #100）。 */
 function StageReportPanel(props: {
   children: Child[];
@@ -2090,13 +2112,18 @@ function StageReportPanel(props: {
   modelId: string;
   onError: (message: string) => void;
 }) {
-  const [stageFrom, setStageFrom] = useState("");
-  const [stageTo, setStageTo] = useState("");
+  const [stageFrom, setStageFrom] = useState(() => readStageWindow().from);
+  const [stageTo, setStageTo] = useState(() => readStageWindow().to);
+  const [stageModalOpen, setStageModalOpen] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
   const [reports, setReports] = useState<StageReport[]>([]);
   const [activeReport, setActiveReport] = useState<StageReport | null>(null);
   const [generating, setGenerating] = useState(false);
   const child = props.children.find(c => c.id === props.activeChildId) ?? null;
+
+  useEffect(() => {
+    saveStageWindow(stageFrom, stageTo);
+  }, [stageFrom, stageTo]);
 
   useEffect(() => {
     if (!child) {
@@ -2138,6 +2165,9 @@ function StageReportPanel(props: {
       );
       setActiveReport(report);
       setReports(prev => [report, ...prev.filter(item => item.id !== report.id)]);
+      saveStageWindow(stageFrom, stageTo);
+      setStageModalOpen(false);
+      setSelected([]);
     } catch (e) {
       props.onError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -2147,48 +2177,16 @@ function StageReportPanel(props: {
 
   return (
     <main className="learn-main">
-      <Section
-        title="生成阶段汇总"
-        subtitle="选择时间窗口（或勾选下面的作业），汇总这段时间的进步与重复错误。"
-        defaultOpen={false}
-        storageKey="triagedeck.learn.section.stageForm"
-      >
-        <div className="learn-form">
-          <label>
-            从
-            <input type="date" value={stageFrom} onChange={e => setStageFrom(e.target.value)} />
-          </label>
-          <label>
-            到
-            <input type="date" value={stageTo} onChange={e => setStageTo(e.target.value)} />
-          </label>
-          <button
-            className="learn-primary"
-            disabled={!canGenerate || generating}
-            onClick={() => void generate()}
-          >
-            {generating ? "生成中…" : "生成阶段汇总"}
-          </button>
-        </div>
-        <ul className="learn-selectable">
-          {props.tasks
-            .filter(t => !t.deprecated && (t.status === "ANALYZED" || t.status === "SUMMARIZED"))
-            .map(t => (
-              <li key={t.id}>
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={selected.includes(t.id)}
-                    onChange={e =>
-                      setSelected(prev => (e.target.checked ? [...prev, t.id] : prev.filter(id => id !== t.id)))
-                    }
-                  />
-                  {t.title}（{t.examDate ?? new Date(t.createdAt).toLocaleDateString()}）
-                </label>
-              </li>
-            ))}
-        </ul>
-      </Section>
+      <div className="learn-card-head stage-report-toolbar">
+        <h2>阶段汇总</h2>
+        <button
+          type="button"
+          className="learn-primary"
+          onClick={() => setStageModalOpen(true)}
+        >
+          生成阶段汇总
+        </button>
+      </div>
 
       <div className="learn-split">
         <Section title="历史阶段汇总" defaultOpen storageKey="triagedeck.learn.section.stageHistory">
@@ -2237,6 +2235,65 @@ function StageReportPanel(props: {
           )}
         </section>
       </div>
+
+      {stageModalOpen && (
+        <Modal
+          title="生成阶段汇总"
+          ariaLabel="生成阶段汇总"
+          closeLabel="关闭"
+          onClose={() => setStageModalOpen(false)}
+          overlayClassName="learn-dialog-overlay"
+          dialogClassName="learn-dialog learn-dialog-wide"
+          headerClassName="learn-dialog-header"
+        >
+          <div className="learn-dialog-body">
+            <p className="learn-hint">
+              选择时间窗口（或勾选下面的作业），汇总这段时间的进步与重复错误。上次选择的时间窗口会自动填入。
+            </p>
+            <div className="learn-form">
+              <label>
+                从
+                <input type="date" value={stageFrom} onChange={e => setStageFrom(e.target.value)} />
+              </label>
+              <label>
+                到
+                <input type="date" value={stageTo} onChange={e => setStageTo(e.target.value)} />
+              </label>
+            </div>
+            <ul className="learn-selectable">
+              {props.tasks
+                .filter(t => !t.deprecated && (t.status === "ANALYZED" || t.status === "SUMMARIZED"))
+                .map(t => (
+                  <li key={t.id}>
+                    <label>
+                      <input
+                        type="checkbox"
+                        checked={selected.includes(t.id)}
+                        onChange={e =>
+                          setSelected(prev => (e.target.checked ? [...prev, t.id] : prev.filter(id => id !== t.id)))
+                        }
+                      />
+                      {t.title}（{t.examDate ?? new Date(t.createdAt).toLocaleDateString()}）
+                    </label>
+                  </li>
+                ))}
+            </ul>
+            {props.tasks.filter(t => !t.deprecated && (t.status === "ANALYZED" || t.status === "SUMMARIZED")).length === 0 && (
+              <p className="empty">还没有可汇总的作业。</p>
+            )}
+            <div className="learn-dialog-actions">
+              <button
+                type="button"
+                className="learn-primary"
+                disabled={!canGenerate || generating}
+                onClick={() => void generate()}
+              >
+                {generating ? "生成中…" : "生成阶段汇总"}
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
     </main>
   );
 }

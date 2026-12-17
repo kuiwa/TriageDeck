@@ -192,6 +192,32 @@ class LearnSqlIT {
     }
 
     @Test
+    void should_mark_box_edited_then_clear_after_ocr_recognized_text() {
+        UUID taskId = UUID.randomUUID();
+        UUID imageId = UUID.randomUUID();
+        UUID annotationId = UUID.randomUUID();
+        String owner = "subject-box-edited";
+        taskRepository.insertTask(taskId, owner, childA, null, null, "", LocalDate.now(), "改框", Instant.now());
+        taskRepository.insertImage(imageId, taskId, 1, "box.jpg", "image/jpeg", 100, "box/box.jpg", Instant.now());
+        Instant now = Instant.now();
+        taskRepository.insertAnnotation(annotationId, taskId, imageId, 0.1, 0.1, 0.2, 0.2,
+                "题目", "计算错误", "选择", "WRONG", "1. 题干", "1. 原始题干",
+                null, null, 0.8, "MODEL", "WRONG", now);
+
+        assertThat(taskRepository.findAnnotations(taskId).get(0).boxEdited()).isFalse();
+        assertThat(taskRepository.updateAnnotation(taskId, annotationId, 0.1, 0.1, 0.15, 0.2,
+                "题目", "计算错误", "选择", "WRONG", "1. 题干", null, null, now)).isTrue();
+        assertThat(taskRepository.findAnnotations(taskId).get(0).boxEdited()).isTrue();
+
+        assertThat(taskRepository.updateAnnotationRecognizedText(taskId, annotationId, "1. 新题干", now)).isTrue();
+        LearnAnnotationView recognized = taskRepository.findAnnotations(taskId).get(0);
+        assertThat(recognized.editedQuestionText()).isEqualTo("1. 新题干");
+        assertThat(recognized.activeVersion()).isEqualTo("EDITED");
+        assertThat(recognized.boxEdited()).isFalse();
+        assertThat(recognized.questionText()).isEqualTo("1. 原始题干");
+    }
+
+    @Test
     void should_save_and_read_image_diagnostics() {
         UUID taskId = UUID.randomUUID();
         UUID imageId = UUID.randomUUID();

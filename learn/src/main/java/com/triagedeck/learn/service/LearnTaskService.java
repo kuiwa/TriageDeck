@@ -27,6 +27,9 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.triagedeck.learn.api.LearnAnnotationRequest;
 import com.triagedeck.learn.api.LearnAnnotationView;
+import com.triagedeck.learn.api.LearnBoxOverrideRequest;
+import com.triagedeck.learn.api.LearnBoxRecognizeRequest;
+import com.triagedeck.learn.api.LearnBoxRecognizeView;
 import com.triagedeck.learn.api.LearnImageDiagnosticsView;
 import com.triagedeck.learn.api.LearnChapterView;
 import com.triagedeck.learn.api.LearnGradeView;
@@ -394,7 +397,8 @@ public class LearnTaskService {
                     a.label(), a.errorType(), a.questionType(), a.status(), a.stem(),
                     a.chapterId(), a.chapterPath(), a.knowledgePointId(), a.knowledgePointName(),
                     a.confidence(), a.source(), a.autoStatus(), text,
-                    a.editedQuestionText(), a.activeVersion(), a.mergedInto(), a.sortOrder()));
+                    a.editedQuestionText(), a.activeVersion(), a.mergedInto(), a.sortOrder(),
+                    a.boxEdited()));
         }
         return result;
     }
@@ -868,6 +872,84 @@ public class LearnTaskService {
         return taskRepository.findAnnotations(taskId).stream()
                 .filter(a -> a.id().equals(annotationId)).findFirst()
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+    }
+
+    /**
+     * 单框重新识别（ADR-0078 #149）：按当前（或未保存的）框裁剪后只用 OCR 识别题目全文，
+     * 写入修改版本并保留原始版本；识别不到时抛 400 由用户手动修改。
+     */
+    public LearnAnnotationView recognizeBox(CurrentActor actor, UUID taskId, UUID annotationId,
+                                            LearnBoxOverrideRequest override, String purpose) {
+        requireTask(actor, taskId);
+        LearnAnnotationView existing = requireAnnotation(taskId, annotationId);
+        double[] box = override != null && override.x() != null && override.y() != null
+                && override.w() != null && override.h() != null
+                ? validatedBox(override.x(), override.y(), override.w(), override.h())
+                : new double[] { existing.x(), existing.y(), existing.w(), existing.h() };
+        List<LearnAnalysisService.BoxRecognition> results = analysisService.recognizeBoxes(
+                taskId,
+                List.of(new LearnAnalysisService.BoxTarget(annotationId, existing.imageId(),
+                        box[0], box[1], box[2], box[3])),
+                normalizePurpose(purpose));
+        LearnAnalysisService.BoxRecognition result = results.get(0);
+        if (!result.success()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, result.message());
+        }
+        taskRepository.updateAnnotationRecognizedText(taskId, annotationId, result.text(), Instant.now());
+        return requireAnnotation(taskId, annotationId);
+    }
+
+    /** 批量重新识别（ADR-0078 #149）：多个框拼成一张图一次 OCR，失败项保持原文本。 */
+    public LearnBoxRecognizeView recognizeBoxes(CurrentActor actor, UUID taskId,
+                                                LearnBoxRecognizeRequest request, String purpose) {
+        requireTask(actor, taskId);
+        List<LearnAnnotationView> annotations = taskRepository.findAnnotations(taskId);
+        Map<UUID, LearnAnnotationView> byId = new HashMap<>();
+        for (LearnAnnotationView annotation : annotations) {
+            byId.put(annotation.id(), annotation);
+        }
+        Map<UUID, double[]> overrides = new HashMap<>();
+        if (request.boxes() != null) {
+            for (LearnBoxRecognizeRequest.Box box : request.boxes()) {
+                overrides.put(box.annotationId(),
+                        validatedBox(box.x(), box.y(), box.w(), box.h()));
+            }
+        }
+        List<UUID> ids = request.annotationIds().stream().distinct().toList();
+        Map<UUID, LearnBoxRecognizeView.Item> items = new HashMap<>();
+        List<LearnAnalysisService.BoxTarget> targets = new ArrayList<>();
+        for (UUID id : ids) {
+            LearnAnnotationView annotation = byId.get(id);
+            if (annotation == null) {
+                items.put(id, new LearnBoxRecognizeView.Item(id, false, "", "未找到该题目"));
+                continue;
+            }
+            double[] box = overrides.get(id);
+            if (box == null) {
+                box = new double[] { annotation.x(), annotation.y(), annotation.w(), annotation.h() };
+            }
+            targets.add(new LearnAnalysisService.BoxTarget(id, annotation.imageId(),
+                    box[0], box[1], box[2], box[3]));
+        }
+        List<LearnAnalysisService.BoxRecognition> results = analysisService.recognizeBoxes(
+                taskId, targets, normalizePurpose(purpose));
+        Instant now = Instant.now();
+        for (LearnAnalysisService.BoxRecognition result : results) {
+            if (result.success()) {
+                taskRepository.updateAnnotationRecognizedText(taskId, result.annotationId(), result.text(), now);
+                items.put(result.annotationId(), new LearnBoxRecognizeView.Item(
+                        result.annotationId(), true, result.text(), ""));
+            } else {
+                items.put(result.annotationId(), new LearnBoxRecognizeView.Item(
+                        result.annotationId(), false, "", result.message()));
+            }
+        }
+        List<LearnBoxRecognizeView.Item> ordered = new ArrayList<>(ids.size());
+        for (UUID id : ids) {
+            ordered.add(items.getOrDefault(id,
+                    new LearnBoxRecognizeView.Item(id, false, "", "未处理")));
+        }
+        return new LearnBoxRecognizeView(ordered);
     }
 
     /**

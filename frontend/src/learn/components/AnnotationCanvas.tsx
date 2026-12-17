@@ -51,7 +51,10 @@ export function AnnotationCanvas(props: {
   const [zoom, setZoom] = useState(1);
   const [hideImage, setHideImage] = useState(false);
   const [hideMarkers, setHideMarkers] = useState(false);
+  const [hidePage, setHidePage] = useState(false);
   const [singleBusy, setSingleBusy] = useState(false);
+  const [recognizing, setRecognizing] = useState(false);
+  const [batchRecognizing, setBatchRecognizing] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [pendingById, setPendingById] = useState<Record<string, Draft>>({});
@@ -115,6 +118,9 @@ export function AnnotationCanvas(props: {
     setZoom(1);
     setImageIndex(0);
     setHideMarkers(false);
+    setHidePage(false);
+    setRecognizing(false);
+    setBatchRecognizing(false);
     resetEditingState();
   }, [task.id]);
 
@@ -541,6 +547,52 @@ export function AnnotationCanvas(props: {
     formDragCleanupRef.current = finish;
   };
 
+  const closeEditor = () => {
+    stopFormDragSession();
+    resetEditingState();
+  };
+
+  useEffect(() => {
+    const handlePointerDown = (event: PointerEvent) => {
+      if (!draft && !selected) return;
+      const target = event.target;
+      if (target instanceof Node && formRef.current?.contains(target)) return;
+      if (isDirty) {
+        event.preventDefault();
+        event.stopPropagation();
+        const shouldSave = window.confirm("当前修改未保存，是否保存？");
+        if (shouldSave) {
+          void saveCurrent().then(saved => {
+            if (saved) closeEditor();
+          });
+        } else {
+          discardDirty();
+          closeEditor();
+        }
+        return;
+      }
+      closeEditor();
+    };
+    document.addEventListener("pointerdown", handlePointerDown, true);
+    return () => document.removeEventListener("pointerdown", handlePointerDown, true);
+  });
+
+  const recognizeSelected = async () => {
+    if (!selected || recognizing) return;
+    const box = pendingById[selected.id]
+      ?? { x: selected.x, y: selected.y, w: selected.w, h: selected.h };
+    setRecognizing(true);
+    try {
+      await learnApi.recognizeBox(task.id, selected.id, box, props.purpose);
+      updatePending(selected.id, null);
+      await props.onChanged();
+    } catch (e) {
+      props.onError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setRecognizing(false);
+    }
+  };
+
   useEffect(() => {
     const el = stemRef.current;
     if (!el) return;
@@ -558,6 +610,10 @@ export function AnnotationCanvas(props: {
     annotation => annotation.imageId === image?.id && annotation.status === "WRONG",
   );
   const visibleAnnotations = hideMarkers ? [] : activeImageAnnotations;
+  const editedBoxAnnotations = task.annotations.filter(
+    annotation => annotation.boxEdited && annotation.imageId === image?.id
+      && annotation.status !== "DELETED" && !annotation.mergedInto,
+  );
   const zoomIn = () => setZoom(prev => Math.min(MAX_ZOOM, Number((prev + ZOOM_STEP).toFixed(2))));
   const zoomOut = () => setZoom(prev => Math.max(MIN_ZOOM, Number((prev - ZOOM_STEP).toFixed(2))));
 
@@ -571,6 +627,27 @@ export function AnnotationCanvas(props: {
       props.onError(e instanceof Error ? e.message : String(e));
     } finally {
       setSingleBusy(false);
+    }
+  };
+
+  const recognizeEditedBoxes = async () => {
+    if (editedBoxAnnotations.length === 0 || batchRecognizing) return;
+    setBatchRecognizing(true);
+    try {
+      const ids = editedBoxAnnotations.map(annotation => annotation.id);
+      let failedCount = 0;
+      for (let i = 0; i < ids.length; i += 8) {
+        const result = await learnApi.recognizeBoxes(task.id, ids.slice(i, i + 8), props.purpose);
+        failedCount += result.items.filter(item => !item.success).length;
+      }
+      await props.onChanged();
+      if (failedCount > 0) {
+        props.onError(`有 ${failedCount} 个框未能识别文字，请手动修改题目`);
+      }
+    } catch (e) {
+      props.onError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBatchRecognizing(false);
     }
   };
 
@@ -593,9 +670,15 @@ export function AnnotationCanvas(props: {
           <button
             key={item.id}
             className={index === imageIndex ? "active" : ""}
+            title={index === imageIndex ? "点击显示/隐藏图片与错题标签" : `切换到第 ${item.ordinal} 页`}
             onClick={() => {
+              if (index === imageIndex) {
+                setHidePage(prev => !prev);
+                return;
+              }
               setImageIndex(index);
               setZoom(1);
+              setHidePage(false);
               setSelectedId(null);
               setDraft(null);
               setPendingById({});
@@ -627,6 +710,14 @@ export function AnnotationCanvas(props: {
           </button>
           <button
             className="learn-secondary"
+            disabled={batchRecognizing || editedBoxAnnotations.length === 0}
+            onClick={() => void recognizeEditedBoxes()}
+            title="把手动调整过大小的标记框拼成一张图，一次 OCR 重新识别题目文字"
+          >
+            {batchRecognizing ? "重新识别中…" : `重新识别手动修改框（${editedBoxAnnotations.length}）`}
+          </button>
+          <button
+            className="learn-secondary"
             onClick={() => setHideImage(prev => !prev)}
             title={hideImage ? "显示图片与标注框" : "隐藏图片区域，保留标注列表与编辑"}
           >
@@ -654,7 +745,7 @@ export function AnnotationCanvas(props: {
         props.moreActionsHost,
       )}
 
-      {activeImageAnnotations.length > 0 && (
+      {!hidePage && activeImageAnnotations.length > 0 && (
         <ul className="annotator-list">
           {activeImageAnnotations.map(annotation => (
             <li
@@ -680,7 +771,7 @@ export function AnnotationCanvas(props: {
         </ul>
       )}
 
-      {!hideImage && (
+      {!hidePage && !hideImage && (
         <div className="annotator-viewport" ref={viewportRef}>
           <div
             ref={surfaceRef}
@@ -815,6 +906,14 @@ export function AnnotationCanvas(props: {
                       onClick={() => void removeSelected()}
                     >
                       删除
+                    </button>
+                    <button
+                      type="button"
+                      className="learn-secondary"
+                      disabled={recognizing}
+                      onClick={() => void recognizeSelected()}
+                    >
+                      {recognizing ? "识别中…" : "重新识别此框"}
                     </button>
                     <button className="learn-primary" onClick={() => void saveSelected()}>
                       保存修改

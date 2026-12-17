@@ -269,6 +269,19 @@ export interface Annotation {
   mergedInto?: string | null;
   /** 题集自定义排序 */
   sortOrder?: number | null;
+  /** 标记框是否被手动调整过（ADR-0078 #149） */
+  boxEdited?: boolean;
+}
+
+export interface BoxRecognizeItem {
+  annotationId: string;
+  success: boolean;
+  questionText: string;
+  message: string;
+}
+
+export interface BoxRecognizeView {
+  items: BoxRecognizeItem[];
 }
 
 export interface Task {
@@ -633,6 +646,24 @@ export const learnApi = {
       json<Annotation>(r, "ANNOTATION_FAILED"),
     ),
   /** 多题合并为一题，合并后的新题写入首题修改版本并入库（ADR-0074 #142）。 */
+  /** 单框重新识别：只用 OCR，把当前框识别出的题目全文写入修改版本（ADR-0078 #149）。 */
+  recognizeBox: (taskId: string, annotationId: string, box?: { x: number; y: number; w: number; h: number }, purpose?: string) => {
+    const query = purpose ? `?purpose=${encodeURIComponent(purpose)}` : "";
+    return learnFetch(
+      `/api/learn/tasks/${taskId}/annotations/${annotationId}/recognize-box${query}`,
+      jsonInit("POST", box ?? {}),
+    ).then(r => json<Annotation>(r, "RECOGNIZE_FAILED"));
+  },
+
+  /** 批量重新识别：多个框拼成一张图一次 OCR（单次最多 8 个，ADR-0078 #149）。 */
+  recognizeBoxes: (taskId: string, annotationIds: string[], purpose?: string) => {
+    const query = purpose ? `?purpose=${encodeURIComponent(purpose)}` : "";
+    return learnFetch(
+      `/api/learn/tasks/${taskId}/annotations/recognize-boxes${query}`,
+      jsonInit("POST", { annotationIds }),
+    ).then(r => json<BoxRecognizeView>(r, "RECOGNIZE_FAILED"));
+  },
+
   mergeQuestions: (taskId: string, annotationIds: string[]) =>
     learnFetch(`/api/learn/tasks/${taskId}/annotations/merge`, jsonInit("POST", { annotationIds })).then(r =>
       json<Task>(r, "ANNOTATION_FAILED"),

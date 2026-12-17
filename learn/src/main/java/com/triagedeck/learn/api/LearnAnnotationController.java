@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import jakarta.validation.Valid;
@@ -59,6 +60,27 @@ public class LearnAnnotationController {
                                               @PathVariable UUID annotationId,
                                               @Valid @RequestBody LearnQuestionEditRequest request) {
         return service.updateQuestion(actor, taskId, annotationId, request);
+    }
+
+    /** 单框重新识别（ADR-0078 #149）：只用 OCR，可传当前未保存框坐标。 */
+    @PostMapping("/api/learn/tasks/{taskId}/annotations/{annotationId}/recognize-box")
+    @RequirePermission(obj = "learn", act = "write")
+    public LearnAnnotationView recognizeBox(@AuthenticationPrincipal CurrentActor actor,
+                                            @PathVariable UUID taskId,
+                                            @PathVariable UUID annotationId,
+                                            @RequestParam(required = false) String purpose,
+                                            @RequestBody(required = false) LearnBoxOverrideRequest request) {
+        return service.recognizeBox(actor, taskId, annotationId, request, purpose);
+    }
+
+    /** 批量重新识别标记框文字（ADR-0078 #149）：多个框拼图一次 OCR（单次最多 8 个）。 */
+    @PostMapping("/api/learn/tasks/{taskId}/annotations/recognize-boxes")
+    @RequirePermission(obj = "learn", act = "write")
+    public LearnBoxRecognizeView recognizeBoxes(@AuthenticationPrincipal CurrentActor actor,
+                                                @PathVariable UUID taskId,
+                                                @RequestParam(required = false) String purpose,
+                                                @Valid @RequestBody LearnBoxRecognizeRequest request) {
+        return service.recognizeBoxes(actor, taskId, request, purpose);
     }
 
     /** 多题合并为一题，合并后的新题写入首题修改版本并入库（ADR-0074 #142）。 */
