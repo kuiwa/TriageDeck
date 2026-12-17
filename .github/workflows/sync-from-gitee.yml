@@ -2,12 +2,20 @@ name: Sync main from Gitee
 
 on:
   schedule:
-    # GitHub cron 可能有延迟；需要立即同步时手动触发 workflow_dispatch。
+    # GitHub cron 可能有延迟；需要立即同步/发布时手动触发 workflow_dispatch。
     - cron: "*/30 * * * *"
   workflow_dispatch:
+    inputs:
+      deploy:
+        description: "同步后触发 GitHub CD 部署（默认仅同步并触发 CI）"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
+  pull-requests: write
+  actions: write
+  checks: read
 
 concurrency:
   group: sync-from-gitee
@@ -24,21 +32,104 @@ jobs:
           fetch-depth: 0
           persist-credentials: true
 
-      - name: Fast-forward GitHub main from Gitee
+      - name: Sync Gitee main via PR and trigger CI/CD
         env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITEE_REPO_URL: ${{ secrets.GITEE_REPO_URL }}
+          DEPLOY: ${{ inputs.deploy }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
           set -euo pipefail
-          repo="${GITEE_REPO_URL:-https://gitee.com/altitude2021/TriageDeck.git}"
           git config user.name "triagedeck-sync[bot]"
           git config user.email "triagedeck-sync@users.noreply.github.com"
-          git remote add gitee "$repo"
+          repo="${GITEE_REPO_URL:-https://gitee.com/altitude2021/TriageDeck.git}"
+          git remote add gitee "$repo" 2>/dev/null || git remote set-url gitee "$repo"
           git fetch --no-tags gitee main
-          if ! git merge-base --is-ancestor HEAD FETCH_HEAD; then
-            echo "Gitee main is not a fast-forward of GitHub main; refusing to overwrite GitHub main." >&2
-            echo "Reconcile manually, then re-run this workflow." >&2
-            exit 1
+          target="$(git rev-parse FETCH_HEAD)"
+          if git diff --quiet HEAD FETCH_HEAD; then
+            echo "Content already matches Gitee main ${target}"
+            branch=""
+            synced="false"
+          else
+            branch="sync/gitee-main-$(git rev-parse --short FETCH_HEAD)-$(date +%s)"
+            # 用 Gitee main 的内容在 GitHub main 上生成新提交，避免直接推送受保护分支
+            git rm -r --cached . >/dev/null
+            git checkout FETCH_HEAD -- .
+            git add -A
+            git commit -m "sync: mirror Gitee main $(git rev-parse --short FETCH_HEAD)"
+            git push origin HEAD:"refs/heads/${branch}"
+            synced="true"
           fi
-          git merge --ff-only FETCH_HEAD
-          # 通过 actions/checkout 持久化的 GITHUB_TOKEN 推送：GitHub 不会因此触发其他 workflow。
-          git push origin HEAD:main
+          BRANCH="$branch" SYNCED="$synced" TARGET="$target" python3 - <<'PY'
+          import json, os, time, urllib.request
+
+          token = os.environ["GITHUB_TOKEN"]
+          repo = os.environ["GITHUB_REPOSITORY"]
+          api = "https://api.github.com"
+
+
+          def call(method, path, body=None):
+              data = None if body is None else json.dumps(body).encode()
+              req = urllib.request.Request(api + path, data=data, method=method)
+              req.add_header("Authorization", "Bearer " + token)
+              req.add_header("Accept", "application/vnd.github+json")
+              if data is not None:
+                  req.add_header("Content-Type", "application/json")
+              with urllib.request.urlopen(req, timeout=30) as resp:
+                  raw = resp.read().decode()
+                  return json.loads(raw) if raw.strip() else None
+
+
+          branch = os.environ.get("BRANCH", "").strip()
+          synced = os.environ.get("SYNCED") == "true"
+          deploy = os.environ.get("DEPLOY", "false").lower() == "true"
+          manual = os.environ.get("EVENT_NAME") == "workflow_dispatch"
+          target = os.environ.get("TARGET", "")[:7]
+
+          if synced and branch:
+              pr = call("POST", f"/repos/{repo}/pulls", {
+                  "title": f"sync: mirror Gitee main {target}",
+                  "head": branch,
+                  "base": "main",
+                  "body": f"自动同步 Gitee main（{target}）到 GitHub main，由 sync-from-gitee 工作流创建。",
+              })
+              number = pr["number"]
+              sha = pr["head"]["sha"]
+              print(f"PR #{number}: {pr['html_url']}")
+              # GITHUB_TOKEN 创建 PR 不会自动触发 pull_request 工作流，手动 dispatch CI
+              call("POST", f"/repos/{repo}/actions/workflows/ci.yml/dispatches", {"ref": branch})
+              deadline = time.time() + 1800
+              while True:
+                  runs = call("GET", f"/repos/{repo}/commits/{sha}/check-runs").get("check_runs", [])
+                  tests = [r for r in runs if r.get("name") == "test"]
+                  state = ", ".join(f"{r['name']}={r['status']}/{r.get('conclusion')}" for r in tests) or "waiting"
+                  print(f"checks: {state}", flush=True)
+                  if tests and all(r["status"] == "completed" for r in tests):
+                      if any(r.get("conclusion") != "success" for r in tests):
+                          print("CI check failed; leaving PR open")
+                          raise SystemExit(1)
+                      break
+                  if time.time() > deadline:
+                      print("timeout waiting for test check")
+                      raise SystemExit(1)
+                  time.sleep(20)
+              merged = call("PUT", f"/repos/{repo}/pulls/{number}/merge", {
+                  "merge_method": "squash",
+                  "commit_title": f"sync: mirror Gitee main {target} (#{number})",
+              })
+              if not merged.get("merged"):
+                  print("merge failed", merged)
+                  raise SystemExit(1)
+              print("merged", merged.get("sha"))
+              try:
+                  call("DELETE", f"/repos/{repo}/git/refs/heads/{branch}")
+              except Exception as exc:  # noqa: BLE001
+                  print("branch delete skipped", exc)
+
+          if synced or manual:
+              call("POST", f"/repos/{repo}/actions/workflows/ci.yml/dispatches", {"ref": "main"})
+              print("dispatched CI on main")
+              if deploy:
+                  call("POST", f"/repos/{repo}/actions/workflows/cd.yml/dispatches", {"ref": "main"})
+                  print("dispatched CD on main")
+          PY
