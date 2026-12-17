@@ -3,8 +3,23 @@ import type { SigninRedirectArgs } from "oidc-client-ts";
 import { keycloakBaseUrl } from "../auth/runtimeConfig";
 import { getCurrentLocale } from "../shared/i18n/locales";
 
-/** 学习中心自己的 OIDC 回调路径（与控制台的 /callback 区分，见 SpaWebConfig / ADR-0037）。 */
-export const LEARN_CALLBACK_PATH = "/learn/callback";
+const devLearnRoot =
+  import.meta.env.DEV && import.meta.env.VITE_DEV_LEARN_ROOT === "true";
+
+/**
+ * 学习中心自己的 OIDC 回调路径（与控制台的 /callback 区分，见 SpaWebConfig / ADR-0037）。
+ * 本地 `dev:learn`（5174 根路径模拟 learn.kevivian.com）改用 /callback，
+ * 因为服务器 Keycloak 只放行 http://localhost:5174/callback。
+ */
+export const LEARN_CALLBACK_PATH = devLearnRoot ? "/callback" : "/learn/callback";
+
+/**
+ * 登录回调处理完与退出兜底回跳的站点入口。
+ * 生产学习中心在子域根路径 `/`；本地 5173 的 `/learn/index.html` 路径模式要留在学习中心，
+ * 否则刷新会落回控制台。
+ */
+export const LEARN_HOME_PATH =
+  import.meta.env.DEV && !devLearnRoot ? "/learn/index.html" : "/";
 
 /**
  * 学习中心复用的是同一个 Keycloak 客户端（triagedeck-spa），但**不能复用**控制台的
@@ -49,6 +64,6 @@ export async function signoutLearn(): Promise<void> {
     await learnUserManager.signoutRedirect();
   } catch {
     await learnUserManager.removeUser();
-    window.location.assign("/");
+    window.location.assign(LEARN_HOME_PATH);
   }
 }

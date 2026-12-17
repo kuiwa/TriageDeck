@@ -15,7 +15,8 @@ interface GuestDevConfig {
 function runtimeConfigPlugin(
   keycloakUrl: string,
   guest: GuestDevConfig | null,
-  serveRuntimeConfig: boolean
+  serveRuntimeConfig: boolean,
+  learnRoot: boolean
 ): Plugin {
   const config: Record<string, unknown> = { keycloakUrl };
   if (guest) config.guest = guest;
@@ -38,8 +39,15 @@ function runtimeConfigPlugin(
       server.middlewares.use((req, _res, next) => {
         const mutable = req as unknown as { url?: string };
         // tsconfig.node.json 的 lib 目标较低，这里用 indexOf 而不是 startsWith
-        if (mutable.url !== undefined && mutable.url.indexOf("/learn/callback") === 0) {
-          mutable.url = "/learn/index.html";
+        if (mutable.url !== undefined) {
+          const queryIndex = mutable.url.indexOf("?");
+          const path = queryIndex < 0 ? mutable.url : mutable.url.slice(0, queryIndex);
+          const query = queryIndex < 0 ? "" : mutable.url.slice(queryIndex);
+          // learnRoot：5174 根路径模拟 learn.kevivian.com，回调用 /callback
+          // （Keycloak 仅放行 localhost:5174/callback，不放行 /learn/callback）。
+          if (path.indexOf("/learn/callback") === 0 || (learnRoot && (path === "/" || path === "/callback"))) {
+            mutable.url = "/learn/index.html" + query;
+          }
         }
         next();
       });
@@ -51,6 +59,7 @@ export default defineConfig(({ mode }) => {
   // 不依赖 @types/node：loadEnv 的 envDir 用相对路径即可（相对 vite.config.ts 所在目录）
   const env = loadEnv(mode, ".", "");
   const remoteBackend = (env.VITE_DEV_BACKEND || "").trim().replace(/\/+$/, "");
+  const learnRoot = env.VITE_DEV_LEARN_ROOT === "true";
   const keycloakUrl = env.VITE_KEYCLOAK_URL || "http://localhost:8081";
   // dev 下也模拟游客入口：账号与密码跟 docker-compose 的 KC_DEMO_GUEST_PASSWORD 对齐。
   // 置 VITE_GUEST_ENABLED=false 可关闭；密码留空则不注入 guest 字段。
@@ -61,7 +70,7 @@ export default defineConfig(({ mode }) => {
   };
 
   return {
-    plugins: [react(), runtimeConfigPlugin(keycloakUrl, guest, remoteBackend === "")],
+    plugins: [react(), runtimeConfigPlugin(keycloakUrl, guest, remoteBackend === "", learnRoot)],
     server: {
       // Codespaces / 容器里必须监听 0.0.0.0，端口转发才能把请求接进来。
       host: true,

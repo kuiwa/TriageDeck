@@ -41,5 +41,5 @@
 
 ## 提交记录
 
-- commit-id：待提交
+- commit-id：`8d55736`
 - 提交信息：`chore(frontend): 支持本地前端连接服务器后端调试 [ai-generated]`
