@@ -143,7 +143,7 @@ final class ExamStructureBuilder {
         ExamDocument.ExamPage page = new ExamDocument.ExamPage(imageId, ordinal,
                 fileName == null ? "" : fileName, List.copyOf(decorations), List.copyOf(intro),
                 builtSections);
-        return new ExamDocument(ExamDocument.CURRENT_VERSION, List.of(page));
+        return ExamDocumentIds.assignIds(new ExamDocument(ExamDocument.CURRENT_VERSION, List.of(page)));
     }
 
     static String blockKey(OcrMarkupParser.Block block) {

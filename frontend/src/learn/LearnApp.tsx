@@ -1911,7 +1911,12 @@ function TasksPanel(props: {
               <details className="learn-exam-panel" open>
                 <summary>完整试卷</summary>
                 {examDocument ? (
-                  <ExamDocumentView taskId={props.activeTask.id} document={examDocument} />
+                  <ExamDocumentView
+                    taskId={props.activeTask.id}
+                    document={examDocument}
+                    onDocumentChange={setExamDocument}
+                    onError={props.onError}
+                  />
                 ) : (
                   <p className="empty">正在加载试卷内容…</p>
                 )}

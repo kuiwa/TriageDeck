@@ -1,10 +1,27 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { examAssetObjectUrl, type ExamBlock, type ExamDocument } from "../api";
+import {
+  examAssetObjectUrl,
+  learnApi,
+  type ExamBlock,
+  type ExamDocument,
+  type ExamQuestion,
+  type ExamSection,
+} from "../api";
 import { QuestionTextView } from "./QuestionTextView";
 
-export function ExamDocumentView(props: { taskId: string; document: ExamDocument }) {
+type ViewMode = "full" | "kept";
+
+export function ExamDocumentView(props: {
+  taskId: string;
+  document: ExamDocument;
+  onDocumentChange?: (document: ExamDocument) => void;
+  onError?: (message: string) => void;
+}) {
+  const [mode, setMode] = useState<ViewMode>("full");
   const [printing, setPrinting] = useState(false);
+  const [printMode, setPrintMode] = useState<ViewMode>("full");
+  const [busyId, setBusyId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!printing) return;
@@ -18,83 +35,210 @@ export function ExamDocumentView(props: { taskId: string; document: ExamDocument
   }, [printing]);
 
   const pages = props.document.pages ?? [];
-  const content = () => (
+  const removedIds = new Set(props.document.removedIds ?? []);
+  const isRemoved = (id: string | null | undefined) => !!id && removedIds.has(id);
+  const keptCount = pages.reduce(
+    (total, page) =>
+      total +
+      page.sections.reduce(
+        (sectionTotal, section) =>
+          sectionTotal + section.questions.filter(question => !isRemoved(question.id)).length,
+        0,
+      ),
+    0,
+  );
+
+  const toggleRemoved = async (targetId: string, removed: boolean) => {
+    if (busyId) return;
+    setBusyId(targetId);
+    try {
+      const next = await learnApi.setExamDocumentRemoved(props.taskId, targetId, removed);
+      props.onDocumentChange?.(next);
+    } catch (e) {
+      props.onError?.(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const startPrint = (scope: ViewMode) => {
+    setPrintMode(scope);
+    setPrinting(true);
+  };
+
+  const renderQuestion = (
+    question: ExamQuestion,
+    index: number,
+    scope: ViewMode,
+    printable: boolean,
+  ): ReactNode => {
+    const removed = isRemoved(question.id);
+    if (removed && (printable || scope === "kept")) return null;
+    return (
+      <div
+        key={question.id}
+        className={`exam-question${removed ? " exam-question-is-removed" : ""}`}
+      >
+        {!printable && (
+          <div className="exam-question-head no-print">
+            <span className="exam-question-label">
+              {question.number ? `第 ${question.number} 题` : `第 ${index + 1} 题`}
+            </span>
+            {removed && <span className="exam-question-removed-tag">已移除</span>}
+            <button
+              type="button"
+              className="learn-link-button"
+              disabled={busyId === question.id}
+              onClick={() => void toggleRemoved(question.id, !removed)}
+            >
+              {busyId === question.id ? "保存中…" : removed ? "恢复" : "移除"}
+            </button>
+          </div>
+        )}
+        {removed ? (
+          <div className="exam-question-removed-note">已移除，不显示在全题集与打印中。</div>
+        ) : (
+          renderBlocks(props.taskId, question.blocks, "question", removedIds)
+        )}
+      </div>
+    );
+  };
+
+  const renderSection = (
+    section: ExamSection,
+    sectionIndex: number,
+    scope: ViewMode,
+    printable: boolean,
+  ): ReactNode => {
+    const questions = scope === "kept"
+      ? section.questions.filter(question => !isRemoved(question.id))
+      : section.questions;
+    if (scope === "kept" && questions.length === 0) return null;
+    return (
+      <section key={sectionIndex} className="exam-section">
+        {section.title && <h4 className="exam-section-title">{section.title}</h4>}
+        {section.shared.length > 0 && (
+          <div className="exam-shared">
+            {renderBlocks(props.taskId, section.shared, "shared", removedIds)}
+          </div>
+        )}
+        {questions.map((question, questionIndex) =>
+          renderQuestion(question, questionIndex, scope, printable),
+        )}
+      </section>
+    );
+  };
+
+  const renderDocument = (scope: ViewMode, printable: boolean): ReactNode => (
     <div className="exam-document-content">
-      {pages.map(page => (
-        <article key={page.imageId} className="exam-page">
-          {page.decorations.length > 0 && (
-            <div className="exam-decorations">
-              {renderBlocks(props.taskId, page.decorations, "decoration")}
-            </div>
-          )}
-          {renderBlocks(props.taskId, page.intro, "intro")}
-          {page.sections.map((section, sectionIndex) => (
-            <section key={sectionIndex} className="exam-section">
-              {section.title && <h4 className="exam-section-title">{section.title}</h4>}
-              {section.shared.length > 0 && (
-                <div className="exam-shared">
-                  {renderBlocks(props.taskId, section.shared, "shared")}
-                </div>
-              )}
-              {section.questions.map((question, questionIndex) => (
-                <div key={questionIndex} className="exam-question">
-                  {renderBlocks(props.taskId, question.blocks, "question")}
-                </div>
-              ))}
-            </section>
-          ))}
-        </article>
-      ))}
+      {pages.map(page => {
+        const sections = scope === "kept"
+          ? page.sections.filter(
+              section => section.questions.some(question => !isRemoved(question.id)),
+            )
+          : page.sections;
+        if (scope === "kept" && sections.length === 0) return null;
+        return (
+          <article key={page.imageId} className="exam-page">
+            {scope === "full" && page.decorations.length > 0 && (
+              <div className="exam-decorations">
+                {renderBlocks(props.taskId, page.decorations, "decoration", removedIds)}
+              </div>
+            )}
+            {scope === "full" && renderBlocks(props.taskId, page.intro, "intro", removedIds)}
+            {sections.map((section, sectionIndex) =>
+              renderSection(section, sectionIndex, scope, printable),
+            )}
+          </article>
+        );
+      })}
     </div>
   );
+
+  const printContent = () => renderDocument(printMode, true);
 
   return (
     <section className="learn-exam-document">
       <div className="wrong-book-toolbar no-print">
-        <h3>完整试卷（{pages.length} 页）</h3>
-        <button className="learn-secondary" onClick={() => setPrinting(true)} disabled={pages.length === 0}>
-          打印完整试卷
+        <div className="exam-view-controls">
+          <h3>完整试卷（{pages.length} 页）</h3>
+          <div className="exam-view-tabs" role="tablist" aria-label="试卷视图">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === "full"}
+              className={mode === "full" ? "learn-primary" : "learn-secondary"}
+              onClick={() => setMode("full")}
+            >
+              完整试卷
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === "kept"}
+              className={mode === "kept" ? "learn-primary" : "learn-secondary"}
+              onClick={() => setMode("kept")}
+            >
+              全题集（{keptCount} 题）
+            </button>
+          </div>
+        </div>
+        <button
+          className="learn-secondary"
+          onClick={() => startPrint(mode)}
+          disabled={pages.length === 0 || keptCount === 0}
+        >
+          {mode === "kept" ? `打印全题集（${keptCount} 题）` : "打印完整试卷"}
         </button>
       </div>
-      {pages.length === 0 ? <p className="empty">还没有可复原的试卷内容，请先识别图片。</p> : content()}
+      {pages.length === 0
+        ? <p className="empty">还没有可复原的试卷内容，请先识别图片。</p>
+        : renderDocument(mode, false)}
       {printing && createPortal(
-        <div className="learn-print-root exam-print-root">{content()}</div>,
+        <div className="learn-print-root exam-print-root">{printContent()}</div>,
         document.body,
       )}
     </section>
   );
 }
 
-function renderBlocks(taskId: string, blocks: ExamBlock[], scope: string): ReactNode {
-  return blocks.map((block, index) => {
-    if (block.kind === "image" && block.assetId) {
+function renderBlocks(
+  taskId: string,
+  blocks: ExamBlock[],
+  scope: string,
+  removedIds: Set<string>,
+): ReactNode {
+  return blocks
+    .filter(block => !block.id || !removedIds.has(block.id))
+    .map((block, index) => {
+      if (block.kind === "image" && block.assetId) {
+        return (
+          <figure key={block.id ?? index} className={`exam-block exam-image-block exam-${scope}`}>
+            <ExamImage taskId={taskId} assetId={block.assetId} />
+          </figure>
+        );
+      }
+      if (block.kind === "decoration") {
+        return (
+          <div key={block.id ?? index} className="exam-block exam-decoration">
+            <QuestionTextView text={block.text} />
+          </div>
+        );
+      }
+      const className = `exam-block exam-${scope} exam-kind-${block.kind}`;
+      if (block.kind === "table") {
+        return (
+          <div key={block.id ?? index} className={className}>
+            <QuestionTextView text={block.text} />
+          </div>
+        );
+      }
       return (
-        <figure key={index} className={`exam-block exam-image-block exam-${scope}`}>
-          <ExamImage taskId={taskId} assetId={block.assetId} />
-        </figure>
-      );
-    }
-    if (block.kind === "decoration") {
-      return (
-        <div key={index} className="exam-block exam-decoration">
+        <div key={block.id ?? index} className={className}>
           <QuestionTextView text={block.text} />
         </div>
       );
-    }
-    const className = `exam-block exam-${scope} exam-kind-${block.kind}`;
-    if (block.kind === "table") {
-      return (
-        <div key={index} className={className}>
-          <QuestionTextView text={block.text} />
-        </div>
-      );
-    }
-    return (
-      <div key={index} className={className}>
-        <QuestionTextView text={block.text} />
-      </div>
-    );
-  });
+    });
 }
 
 function ExamImage(props: { taskId: string; assetId: string }) {

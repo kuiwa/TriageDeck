@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -153,6 +154,15 @@ public class LearnTaskController {
     public ExamDocument document(@AuthenticationPrincipal CurrentActor actor,
                                  @PathVariable UUID taskId) {
         return service.examDocument(actor, taskId);
+    }
+
+    /** 全题集移除/恢复题目或块（ADR-0085）。 */
+    @PutMapping("/api/learn/tasks/{taskId}/document/removed")
+    @RequirePermission(obj = "learn", act = "write")
+    public ExamDocument setDocumentRemoved(@AuthenticationPrincipal CurrentActor actor,
+                                           @PathVariable UUID taskId,
+                                           @Valid @RequestBody LearnExamDocumentRemovedRequest request) {
+        return service.setExamDocumentRemoved(actor, taskId, request.targetId(), request.removed());
     }
 
     /** OCR 图片块裁剪资产（ADR-0082 / 任务 159）。 */

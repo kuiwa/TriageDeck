@@ -331,6 +331,7 @@ export interface DiagnosticsBox {
 }
 
 export interface ExamBlock {
+  id: string;
   kind: string;
   type: string;
   text: string;
@@ -342,6 +343,7 @@ export interface ExamBlock {
 }
 
 export interface ExamQuestion {
+  id: string;
   number: string;
   blocks: ExamBlock[];
 }
@@ -364,6 +366,8 @@ export interface ExamPage {
 export interface ExamDocument {
   version: number;
   pages: ExamPage[];
+  /** 已移除的题目/块 ID，只影响展示与打印（ADR-0085）。 */
+  removedIds: string[];
 }
 
 export interface ImageDiagnostics {
@@ -624,6 +628,13 @@ export const learnApi = {
     learnFetch(`/api/learn/tasks/${taskId}/document`).then(r =>
       json<ExamDocument>(r, "EXAM_DOCUMENT_FAILED"),
     ),
+
+  /** 全题集移除/恢复题目或块（ADR-0085），返回更新后的结构化试卷。 */
+  setExamDocumentRemoved: (taskId: string, targetId: string, removed: boolean) =>
+    learnFetch(
+      `/api/learn/tasks/${taskId}/document/removed`,
+      jsonInit("PUT", { targetId, removed }),
+    ).then(r => json<ExamDocument>(r, "EXAM_DOCUMENT_FAILED")),
 
   examAssetBlob: async (taskId: string, assetId: string): Promise<Blob> => {
     const response = await learnFetch(`/api/learn/tasks/${taskId}/assets/${assetId}`);

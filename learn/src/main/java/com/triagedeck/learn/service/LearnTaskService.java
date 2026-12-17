@@ -565,6 +565,18 @@ public class LearnTaskService {
         return backfilled ? examService.loadDocument(taskId) : document;
     }
 
+    /** 全题集移除/恢复题目或块（ADR-0085）：只影响展示与打印，不删除原始试卷内容。 */
+    @Transactional
+    public com.triagedeck.learn.api.ExamDocument setExamDocumentRemoved(CurrentActor actor, UUID taskId,
+                                                                        UUID targetId, boolean removed) {
+        requireTask(actor, taskId);
+        try {
+            return examService.setRemoved(taskId, targetId, removed);
+        } catch (IllegalArgumentException e) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+    }
+
     private List<OcrMarkupParser.Block> parseStoredBlocks(UUID taskId, UUID imageId) {
         return taskRepository.findImageDiagnostics(taskId, imageId)
                 .map(row -> {

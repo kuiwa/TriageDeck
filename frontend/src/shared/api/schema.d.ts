@@ -804,6 +804,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/learn/tasks/{taskId}/document/removed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** 全题集移除/恢复题目或块（#66，权限 learn:write） */
+        put: operations["setLearnTaskDocumentRemoved"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/learn/tasks/{taskId}/assets/{assetId}": {
         parameters: {
             query?: never;
@@ -1820,6 +1837,13 @@ export interface components {
         ExamDocument: {
             version: number;
             pages: components["schemas"]["ExamPage"][];
+            /** @description 已被移除的题目/块 ID（只影响展示与打印，不删除原文；ADR-0085） */
+            removedIds: string[];
+        };
+        LearnExamDocumentRemovedRequest: {
+            /** Format: uuid */
+            targetId: string;
+            removed: boolean;
         };
         ExamPage: {
             /** Format: uuid */
@@ -1836,10 +1860,14 @@ export interface components {
             questions: components["schemas"]["ExamQuestion"][];
         };
         ExamQuestion: {
+            /** Format: uuid */
+            id: string;
             number: string;
             blocks: components["schemas"]["ExamBlock"][];
         };
         ExamBlock: {
+            /** Format: uuid */
+            id: string;
             kind: string;
             type: string;
             text: string;
@@ -3562,6 +3590,36 @@ export interface operations {
                     "application/json": components["schemas"]["ExamDocument"];
                 };
             };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    setLearnTaskDocumentRemoved: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                taskId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LearnExamDocumentRemovedRequest"];
+            };
+        };
+        responses: {
+            /** @description 更新后的结构化试卷文档 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExamDocument"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];

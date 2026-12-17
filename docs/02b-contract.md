@@ -608,7 +608,7 @@ V11 诊断列由识别流程每图必写，仅用于排查 OCR/解析/分组/红
 | `id` | `uuid` | 否 | — | PK |
 | `task_id` | `uuid` | 否 | — | 级联删除 |
 | `image_id` | `uuid` | 否 | — | 级联删除，唯一 (task_id, image_id) |
-| `document_json` | `text` | 否 | — | `ExamDocument` JSON（页 → 大题 → 共享材料 → 小题 → 块） |
+| `document_json` | `text` | 否 | — | `ExamDocument` JSON（页 → 大题 → 共享材料 → 小题 → 块；含 `removedIds` 全题集移除项，ADR-0085） |
 | `created_at` / `updated_at` | `timestamptz` | 否 | `now()` | — |
 
 ### 2.21b `learn_exam_asset`（OCR 图片裁剪资产，V19 / ADR-0082）
@@ -1444,8 +1444,17 @@ candidateCount/pipelineNote/ocrBlocks/rawText`（原始文本最多 20000 字）
 ### #64 `GET /api/learn/tasks/{taskId}/document`
 
 权限 `learn:read`。返回结构化完整试卷 `ExamDocument`（`version`、`pages[]`：imageId/ordinal/fileName/
-decorations/intro/sections[]；section 含 title/shared/questions[]；block 含 kind/type/text/x/y/w/h/assetId）。
-旧任务未保存文档时尝试从诊断 OCR 块回建；没有可回建内容返回空 pages。错误：401、403、404。
+decorations/intro/sections[]；section 含 title/shared/questions[]；question 含 id/number/blocks；
+block 含 id/kind/type/text/x/y/w/h/assetId；`removedIds[]` 为全题集被移除的题目/块 ID）。
+旧任务未保存文档时尝试从诊断 OCR 块回建；没有可回建内容返回空 pages；旧文档缺 ID 时按页内位置推导稳定 ID。
+错误：401、403、404。
+
+### #66 `PUT /api/learn/tasks/{taskId}/document/removed`
+
+权限 `learn:write`。请求体 `{ "targetId": "uuid", "removed": true|false }`，`targetId` 为题目 ID 或块 ID。
+只把 ID 写入 `learn_exam_document.document_json.removedIds`（ADR-0085），不删除原始 OCR 内容；返回更新后的
+`ExamDocument`。题目被移除后不影响完整试卷原文，全题集与打印过滤该题；块移除只影响文档展示。
+错误：400、401、403、404（目标 ID 不属于该任务文档）。
 
 ### #65 `GET /api/learn/tasks/{taskId}/assets/{assetId}`
 

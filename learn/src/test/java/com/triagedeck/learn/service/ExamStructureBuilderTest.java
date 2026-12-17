@@ -49,6 +49,8 @@ class ExamStructureBuilderTest {
         assertThat(first.title()).contains("一、听句子");
         assertThat(first.questions()).extracting(ExamDocument.ExamQuestion::number)
                 .containsExactly("1", "2");
+        assertThat(first.questions()).allSatisfy(question -> assertThat(question.id()).isNotNull());
+        assertThat(first.questions().get(0).blocks()).allSatisfy(block -> assertThat(block.id()).isNotNull());
         ExamDocument.ExamBlock imageBlock = first.questions().get(1).blocks().stream()
                 .filter(block -> "image".equals(block.kind())).findFirst().orElseThrow();
         assertThat(imageBlock.assetId()).isEqualTo(assetId);

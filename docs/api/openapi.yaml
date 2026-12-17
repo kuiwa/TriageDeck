@@ -1092,6 +1092,29 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /api/learn/tasks/{taskId}/document/removed:
+    put:
+      tags: [learn]
+      operationId: setLearnTaskDocumentRemoved
+      summary: 全题集移除/恢复题目或块（#66，权限 learn:write）
+      parameters:
+        - { name: taskId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LearnExamDocumentRemovedRequest' }
+      responses:
+        '200':
+          description: 更新后的结构化试卷文档
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ExamDocument' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   /api/learn/tasks/{taskId}/assets/{assetId}:
     get:
       tags: [learn]
@@ -2488,12 +2511,23 @@ components:
 
     ExamDocument:
       type: object
-      required: [version, pages]
+      required: [version, pages, removedIds]
       properties:
         version: { type: integer }
         pages:
           type: array
           items: { $ref: '#/components/schemas/ExamPage' }
+        removedIds:
+          type: array
+          description: 已被移除的题目/块 ID（只影响展示与打印，不删除原文；ADR-0085）
+          items: { type: string, format: uuid }
+
+    LearnExamDocumentRemovedRequest:
+      type: object
+      required: [targetId, removed]
+      properties:
+        targetId: { type: string, format: uuid }
+        removed: { type: boolean }
 
     ExamPage:
       type: object
@@ -2526,8 +2560,9 @@ components:
 
     ExamQuestion:
       type: object
-      required: [number, blocks]
+      required: [id, number, blocks]
       properties:
+        id: { type: string, format: uuid }
         number: { type: string }
         blocks:
           type: array
@@ -2535,8 +2570,9 @@ components:
 
     ExamBlock:
       type: object
-      required: [kind, type, text, x, y, w, h]
+      required: [id, kind, type, text, x, y, w, h]
       properties:
+        id: { type: string, format: uuid }
         kind: { type: string }
         type: { type: string }
         text: { type: string }

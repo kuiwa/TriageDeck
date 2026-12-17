@@ -5,6 +5,7 @@ import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -75,18 +76,91 @@ public class LearnExamService {
     /** 读取任务的结构化试卷（按页序合并）；没有文档返回空页列表。 */
     public ExamDocument loadDocument(UUID taskId) {
         List<ExamDocument.ExamPage> pages = new ArrayList<>();
+        LinkedHashSet<UUID> removed = new LinkedHashSet<>();
         for (LearnExamRepository.DocumentRow row : examRepository.findDocuments(taskId)) {
             try {
-                ExamDocument doc = objectMapper.readValue(row.documentJson(), ExamDocument.class);
-                if (doc != null && doc.pages() != null) {
+                ExamDocument doc = ExamDocumentIds.assignIds(
+                        objectMapper.readValue(row.documentJson(), ExamDocument.class));
+                if (doc.pages() != null) {
                     pages.addAll(doc.pages());
                 }
+                removed.addAll(doc.removedIds());
             } catch (Exception e) {
                 log.warn("action=learn_exam_document_parse_failed taskId={} imageId={} reason={}",
                         taskId, row.imageId(), e.getClass().getSimpleName());
             }
         }
-        return new ExamDocument(ExamDocument.CURRENT_VERSION, pages);
+        return new ExamDocument(ExamDocument.CURRENT_VERSION, pages, List.copyOf(removed));
+    }
+
+    /**
+     * 移除/恢复全题集中的题目或块（ADR-0085）：只更新文档 JSON 中的 removedIds，
+     * 不删除任何题目原文，可随时恢复。
+     */
+    public ExamDocument setRemoved(UUID taskId, UUID targetId, boolean removed) {
+        for (LearnExamRepository.DocumentRow row : examRepository.findDocuments(taskId)) {
+            try {
+                ExamDocument doc = ExamDocumentIds.assignIds(
+                        objectMapper.readValue(row.documentJson(), ExamDocument.class));
+                if (!containsTarget(doc, targetId)) {
+                    continue;
+                }
+                LinkedHashSet<UUID> next = new LinkedHashSet<>(doc.removedIds());
+                if (removed) {
+                    next.add(targetId);
+                } else {
+                    next.remove(targetId);
+                }
+                ExamDocument updated = new ExamDocument(doc.version(), doc.pages(), List.copyOf(next));
+                examRepository.saveDocument(taskId, row.imageId(),
+                        objectMapper.writeValueAsString(updated), Instant.now());
+                return loadDocument(taskId);
+            } catch (Exception e) {
+                log.warn("action=learn_exam_document_update_failed taskId={} imageId={} reason={}",
+                        taskId, row.imageId(), e.getClass().getSimpleName());
+            }
+        }
+        throw new IllegalArgumentException("exam target not found: " + targetId);
+    }
+
+    private static boolean containsTarget(ExamDocument doc, UUID targetId) {
+        if (doc.removedIds().contains(targetId)) {
+            return true;
+        }
+        if (doc.pages() == null) {
+            return false;
+        }
+        for (ExamDocument.ExamPage page : doc.pages()) {
+            if (blocksContain(page.decorations(), targetId) || blocksContain(page.intro(), targetId)) {
+                return true;
+            }
+            if (page.sections() == null) {
+                continue;
+            }
+            for (ExamDocument.ExamSection section : page.sections()) {
+                if (blocksContain(section.shared(), targetId)) {
+                    return true;
+                }
+                for (ExamDocument.ExamQuestion question : section.questions()) {
+                    if (targetId.equals(question.id()) || blocksContain(question.blocks(), targetId)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean blocksContain(List<ExamDocument.ExamBlock> blocks, UUID targetId) {
+        if (blocks == null) {
+            return false;
+        }
+        for (ExamDocument.ExamBlock block : blocks) {
+            if (targetId.equals(block.id())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public void deleteImageAssets(UUID taskId, UUID imageId) {
@@ -131,7 +205,8 @@ public class LearnExamService {
             }
             Optional<LearnExamRepository.DocumentRow> source = examRepository.findDocument(sourceTaskId, sourceImageId);
             if (source.isPresent()) {
-                ExamDocument doc = objectMapper.readValue(source.get().documentJson(), ExamDocument.class);
+                ExamDocument doc = ExamDocumentIds.assignIds(
+                        objectMapper.readValue(source.get().documentJson(), ExamDocument.class));
                 List<ExamDocument.ExamPage> pages = new ArrayList<>();
                 for (ExamDocument.ExamPage page : doc.pages()) {
                     pages.add(new ExamDocument.ExamPage(targetImageId, targetOrdinal, targetFileName,
@@ -140,7 +215,7 @@ public class LearnExamService {
                             remapSections(page.sections(), assetIdMap)));
                 }
                 examRepository.saveDocument(targetTaskId, targetImageId,
-                        objectMapper.writeValueAsString(new ExamDocument(doc.version(), pages)), now);
+                        objectMapper.writeValueAsString(new ExamDocument(doc.version(), pages, doc.removedIds())), now);
             }
         } catch (Exception e) {
             log.warn("action=learn_exam_document_copy_failed taskId={} imageId={} reason={}",
@@ -156,7 +231,7 @@ public class LearnExamService {
         List<ExamDocument.ExamBlock> result = new ArrayList<>(blocks.size());
         for (ExamDocument.ExamBlock block : blocks) {
             UUID mapped = block.assetId() == null ? null : assetIdMap.get(block.assetId());
-            result.add(new ExamDocument.ExamBlock(block.kind(), block.type(), block.text(),
+            result.add(new ExamDocument.ExamBlock(block.id(), block.kind(), block.type(), block.text(),
                     block.x(), block.y(), block.w(), block.h(), mapped));
         }
         return result;
@@ -171,7 +246,7 @@ public class LearnExamService {
         for (ExamDocument.ExamSection section : sections) {
             List<ExamDocument.ExamQuestion> questions = new ArrayList<>();
             for (ExamDocument.ExamQuestion question : section.questions()) {
-                questions.add(new ExamDocument.ExamQuestion(question.number(),
+                questions.add(new ExamDocument.ExamQuestion(question.id(), question.number(),
                         remapBlocks(question.blocks(), assetIdMap)));
             }
             result.add(new ExamDocument.ExamSection(section.title(),
