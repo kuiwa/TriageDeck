@@ -44,5 +44,5 @@ ADR-0080 的 `dev:server` 在 `http://localhost:5173/` 根路径服务控制台�
 
 ## 提交记录
 
-- commit-id：`2ea4c51`
+- commit-id：`1209b85`
 - 提交信息：`chore(frontend): 新增学习中心本地根路径调试入口 [ai-generated]`
