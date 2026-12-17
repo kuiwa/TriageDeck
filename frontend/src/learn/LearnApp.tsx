@@ -26,7 +26,7 @@ import {
 import { AnnotationCanvas } from "./components/AnnotationCanvas";
 import { MarkdownView } from "./components/MarkdownView";
 
-type View = "tasks" | "stages" | "profile" | "textbooks";
+type View = "tasks" | "stages" | "textbooks";
 
 const STATUS_LABEL: Record<string, string> = {
   PENDING: "待分析",
@@ -312,7 +312,7 @@ export function LearnApp() {
         </div>
         <nav className="learn-nav">
           <button className={view === "tasks" ? "active" : ""} onClick={() => setView("tasks")}>
-            作业与错题
+            学生档案
           </button>
           {canCurate && (
             <button className={view === "textbooks" ? "active" : ""} onClick={() => setView("textbooks")}>
@@ -321,9 +321,6 @@ export function LearnApp() {
           )}
           <button className={view === "stages" ? "active" : ""} onClick={() => setView("stages")}>
             阶段汇总
-          </button>
-          <button className={view === "profile" ? "active" : ""} onClick={() => setView("profile")}>
-            学生档案
           </button>
         </nav>
         <div className="learn-account">
@@ -346,17 +343,6 @@ export function LearnApp() {
         </div>
       )}
 
-      {view === "profile" && (
-        <ProfilePanel
-          children={children}
-          onChanged={async () => {
-            await refreshChildren();
-            await refreshTasks(activeChildId);
-          }}
-          onError={setError}
-        />
-      )}
-
       {view === "textbooks" && canCurate && <TextbookPanel canCurate={canCurate} onError={setError} />}
 
       {view === "stages" && (
@@ -373,6 +359,10 @@ export function LearnApp() {
         <TasksPanel
           key={activeChildId ?? "no-child"}
           children={children}
+          onProfileChanged={async () => {
+            await refreshChildren();
+            await refreshTasks(activeChildId);
+          }}
           activeChildId={activeChildId}
           onSelectChild={setActiveChildId}
           modelId={modelId}
@@ -431,7 +421,7 @@ export function LearnApp() {
   );
 }
 
-function ProfilePanel(props: {
+function ProfileSection(props: {
   children: Child[];
   onChanged: () => Promise<void>;
   onError: (message: string) => void;
@@ -442,6 +432,7 @@ function ProfilePanel(props: {
     Record<string, { grade: string; subject: string; publisher: string; edition: string }>
   >({});
   const [editingGrade, setEditingGrade] = useState<{ childId: string; gradeId: string } | null>(null);
+  const [gradeModalChildId, setGradeModalChildId] = useState<string | null>(null);
   const [textbooks, setTextbooks] = useState<TextbookOption[]>([]);
 
   useEffect(() => {
@@ -461,6 +452,29 @@ function ProfilePanel(props: {
     return { subjects, publishers, editions };
   };
 
+  const autoFillDraft = (
+    input: { grade: string; subject: string; publisher: string; edition: string },
+    allGradeValues: string[],
+  ) => {
+    const next = { ...input };
+    if (!allGradeValues.includes(next.grade)) {
+      next.grade = allGradeValues.length === 1 ? allGradeValues[0] : "";
+    }
+    const afterGrade = gradeOptions(next);
+    if (!afterGrade.subjects.includes(next.subject)) {
+      next.subject = afterGrade.subjects.length === 1 ? afterGrade.subjects[0] : "";
+    }
+    const afterSubject = gradeOptions(next);
+    if (!afterSubject.publishers.includes(next.publisher)) {
+      next.publisher = afterSubject.publishers.length === 1 ? afterSubject.publishers[0] : "";
+    }
+    const afterPublisher = gradeOptions(next);
+    if (!afterPublisher.editions.includes(next.edition)) {
+      next.edition = afterPublisher.editions.length === 1 ? afterPublisher.editions[0] : "";
+    }
+    return next;
+  };
+
   const run = async (action: () => Promise<unknown>) => {
     try {
       await action();
@@ -471,7 +485,7 @@ function ProfilePanel(props: {
   };
 
   return (
-    <main className="learn-main">
+    <>
       <Section
         title="档案信息"
         subtitle="每个学生可以添加多个学科；每个学科只有一个生效年级（带上/下学期），错题默认按生效年级匹配教材。"
@@ -495,20 +509,40 @@ function ProfilePanel(props: {
             const effectiveList = child.grades.filter(grade => grade.effective);
             const subjectList = sortSubjects(distinctValues(child.grades.map(grade => grade.subject)));
             const allGradeValues = sortGrades(distinctValues([...kbSemesterGrades, ...child.grades.map(g => g.grade)]));
-            const editingThisChild = editingGrade?.childId === child.id ? editingGrade.gradeId : null;
             return (
               <details key={child.id} className="learn-child" open={childIndex === 0}>
                 <summary className="learn-child-summary">
-                  <strong>{child.name}</strong>
-                  <span>
-                    {effectiveList.length > 0
-                      ? effectiveList
-                          .map(g => `${g.subject} · ${g.grade}${g.textbookMissing ? "（教材失效）" : ""}`)
-                          .join(" / ")
-                      : "暂无生效年级"}
-                    {child.grades.some(grade => grade.textbookMissing) &&
-                      ` · ${child.grades.filter(grade => grade.textbookMissing).length} 个教材失效`}
+                  <span className="learn-child-summary-main">
+                    <strong>{child.name}</strong>
+                    <span>
+                      {effectiveList.length > 0
+                        ? effectiveList
+                            .map(g => `${g.subject} · ${g.grade}${g.textbookMissing ? "（教材失效）" : ""}`)
+                            .join(" / ")
+                        : "暂无生效年级"}
+                      {child.grades.some(grade => grade.textbookMissing) &&
+                        ` · ${child.grades.filter(grade => grade.textbookMissing).length} 个教材失效`}
+                    </span>
                   </span>
+                  <button
+                    type="button"
+                    className="learn-secondary"
+                    onClick={event => {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      setEditingGrade(null);
+                      setGradeDraft({
+                        ...gradeDraft,
+                        [child.id]: autoFillDraft(
+                          { grade: "", subject: "", publisher: "", edition: "" },
+                          allGradeValues,
+                        ),
+                      });
+                      setGradeModalChildId(child.id);
+                    }}
+                  >
+                    添加年级 / 教材
+                  </button>
                 </summary>
 
                 {effectiveList.length === 0 && (
@@ -628,6 +662,7 @@ function ProfilePanel(props: {
                                         },
                                       });
                                       setEditingGrade({ childId: child.id, gradeId: grade.id });
+                                      setGradeModalChildId(child.id);
                                     }}
                                   >
                                     修改
@@ -647,127 +682,6 @@ function ProfilePanel(props: {
                   })}
                   {child.grades.length === 0 && <p className="empty">还没有年级，先添加一个。</p>}
                 </div>
-
-                <details className="learn-sub-advanced" open={editingThisChild !== null}>
-                  <summary>{editingThisChild ? "修改教材绑定" : "添加年级 / 教材"}</summary>
-                  <div className="learn-form compact">
-                    <select
-                      value={draft.grade}
-                      disabled={allGradeValues.length === 0}
-                      onChange={e =>
-                        setGradeDraft({
-                          ...gradeDraft,
-                          [child.id]: { grade: e.target.value, subject: "", publisher: "", edition: "" },
-                        })
-                      }
-                    >
-                      <option value="">年级（含上/下）</option>
-                      {allGradeValues.map(grade => (
-                        <option key={grade} value={grade}>
-                          {grade}
-                        </option>
-                      ))}
-                    </select>
-                    <select
-                      value={draft.subject}
-                      disabled={!draft.grade}
-                      onChange={e =>
-                        setGradeDraft({
-                          ...gradeDraft,
-                          [child.id]: { ...draft, subject: e.target.value, publisher: "", edition: "" },
-                        })
-                      }
-                    >
-                      <option value="">学科</option>
-                      {subjects.map(subject => (
-                        <option key={subject} value={subject}>
-                          {subject}
-                        </option>
-                      ))}
-                    </select>
-                    <select
-                      value={draft.publisher}
-                      disabled={!subjects.includes(draft.subject)}
-                      onChange={e =>
-                        setGradeDraft({
-                          ...gradeDraft,
-                          [child.id]: { ...draft, publisher: e.target.value, edition: "" },
-                        })
-                      }
-                    >
-                      {!publishers.includes("") && <option value="">出版社</option>}
-                      {publishers.map(publisher => (
-                        <option key={publisher} value={publisher}>
-                          {publisher || "未标注出版社"}
-                        </option>
-                      ))}
-                    </select>
-                    <select
-                      value={draft.edition}
-                      disabled={!publishers.includes(draft.publisher)}
-                      onChange={e =>
-                        setGradeDraft({
-                          ...gradeDraft,
-                          [child.id]: { ...draft, edition: e.target.value },
-                        })
-                      }
-                    >
-                      {!editions.includes("") && <option value="">版本</option>}
-                      {editions.map(edition => (
-                        <option key={edition} value={edition}>
-                          {edition || "未标注版本"}
-                        </option>
-                      ))}
-                    </select>
-                    <button
-                      disabled={!ready}
-                      onClick={() =>
-                        run(async () => {
-                          if (editingThisChild) {
-                            await learnApi.updateGrade(child.id, editingThisChild, {
-                              grade: draft.grade,
-                              subject: draft.subject,
-                              publisher: draft.publisher,
-                              edition: draft.edition,
-                            });
-                            setEditingGrade(null);
-                          } else {
-                            await learnApi.addGrade(child.id, {
-                              grade: draft.grade,
-                              subject: draft.subject,
-                              publisher: draft.publisher,
-                              edition: draft.edition,
-                              effective: !child.grades.some(g => g.subject === draft.subject && g.effective),
-                            });
-                          }
-                          setGradeDraft({
-                            ...gradeDraft,
-                            [child.id]: { grade: draft.grade, subject: draft.subject, publisher: "", edition: "" },
-                          });
-                        })
-                      }
-                    >
-                      {editingThisChild ? "保存修改" : "添加年级"}
-                    </button>
-                    {editingThisChild && (
-                      <button
-                        className="learn-secondary"
-                        onClick={() => {
-                          setEditingGrade(null);
-                          setGradeDraft({
-                            ...gradeDraft,
-                            [child.id]: { grade: "", subject: "", publisher: "", edition: "" },
-                          });
-                        }}
-                      >
-                        取消
-                      </button>
-                    )}
-                  </div>
-                  {textbooks.length === 0 && (
-                    <p className="learn-warn">知识库还没有教材，请先让管理员在「教材知识库」导入后再添加年级。</p>
-                  )}
-                </details>
 
               </details>
             );
@@ -796,9 +710,6 @@ function ProfilePanel(props: {
               />
             </label>
             <div className="learn-dialog-actions">
-              <button type="button" className="learn-secondary" onClick={() => setAddOpen(false)}>
-                取消
-              </button>
               <button
                 type="button"
                 className="learn-primary"
@@ -817,7 +728,180 @@ function ProfilePanel(props: {
           </div>
         </Modal>
       )}
-    </main>
+      {gradeModalChildId && (() => {
+        const child = props.children.find(c => c.id === gradeModalChildId);
+        if (!child) return null;
+        const draft = gradeDraft[child.id] ?? { grade: "", subject: "", publisher: "", edition: "" };
+        const { subjects, publishers, editions } = gradeOptions(draft);
+        const ready =
+          draft.grade !== "" &&
+          subjects.includes(draft.subject) &&
+          publishers.includes(draft.publisher) &&
+          editions.includes(draft.edition);
+        const effectiveList = child.grades.filter(grade => grade.effective);
+        const allGradeValues = sortGrades(
+          distinctValues([...kbSemesterGrades, ...child.grades.map(g => g.grade)]),
+        );
+        const editingThisChild = editingGrade?.childId === child.id ? editingGrade.gradeId : null;
+        return (
+          <Modal
+            title={editingThisChild ? "修改教材绑定" : "添加年级 / 教材"}
+            ariaLabel={editingThisChild ? "修改教材绑定" : "添加年级 / 教材"}
+            closeLabel="关闭"
+            onClose={() => {
+              setGradeModalChildId(null);
+              setEditingGrade(null);
+            }}
+            overlayClassName="learn-dialog-overlay"
+            dialogClassName="learn-dialog learn-dialog-wide"
+            headerClassName="learn-dialog-header"
+          >
+            <div className="learn-form learn-dialog-body">
+              <label>
+                年级
+                <select
+                  value={draft.grade}
+                  disabled={allGradeValues.length === 0}
+                  onChange={e =>
+                    setGradeDraft({
+                      ...gradeDraft,
+                      [child.id]: autoFillDraft(
+                        { grade: e.target.value, subject: "", publisher: "", edition: "" },
+                        allGradeValues,
+                      ),
+                    })
+                  }
+                >
+                  <option value="">年级（含上/下）</option>
+                  {allGradeValues.map(grade => (
+                    <option key={grade} value={grade}>
+                      {grade}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                学科
+                <select
+                  value={draft.subject}
+                  disabled={!draft.grade}
+                  onChange={e =>
+                    setGradeDraft({
+                      ...gradeDraft,
+                      [child.id]: autoFillDraft(
+                        { ...draft, subject: e.target.value, publisher: "", edition: "" },
+                        allGradeValues,
+                      ),
+                    })
+                  }
+                >
+                  <option value="">学科</option>
+                  {subjects.map(subject => (
+                    <option key={subject} value={subject}>
+                      {subject}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                出版社
+                <select
+                  value={draft.publisher}
+                  disabled={!subjects.includes(draft.subject)}
+                  onChange={e =>
+                    setGradeDraft({
+                      ...gradeDraft,
+                      [child.id]: autoFillDraft(
+                        { ...draft, publisher: e.target.value, edition: "" },
+                        allGradeValues,
+                      ),
+                    })
+                  }
+                >
+                  {!publishers.includes("") && <option value="">出版社</option>}
+                  {publishers.map(publisher => (
+                    <option key={publisher} value={publisher}>
+                      {publisher || "未标注出版社"}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                版本
+                <select
+                  value={draft.edition}
+                  disabled={!publishers.includes(draft.publisher)}
+                  onChange={e =>
+                    setGradeDraft({
+                      ...gradeDraft,
+                      [child.id]: { ...draft, edition: e.target.value },
+                    })
+                  }
+                >
+                  {!editions.includes("") && <option value="">版本</option>}
+                  {editions.map(edition => (
+                    <option key={edition} value={edition}>
+                      {edition || "未标注版本"}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {effectiveList.length === 0 && (
+                <p className="learn-warn">该学生还没有生效年级，请先添加并设置生效年级。</p>
+              )}
+              {textbooks.length === 0 && (
+                <p className="learn-warn">知识库还没有教材，请先让管理员在「教材知识库」导入后再添加年级。</p>
+              )}
+              <div className="learn-dialog-actions">
+                <button
+                  type="button"
+                  className="learn-secondary"
+                  onClick={() => {
+                    setGradeModalChildId(null);
+                    setEditingGrade(null);
+                  }}
+                >
+                  取消
+                </button>
+                <button
+                  type="button"
+                  className="learn-primary"
+                  disabled={!ready}
+                  onClick={() =>
+                    void run(async () => {
+                      if (editingThisChild) {
+                        await learnApi.updateGrade(child.id, editingThisChild, {
+                          grade: draft.grade,
+                          subject: draft.subject,
+                          publisher: draft.publisher,
+                          edition: draft.edition,
+                        });
+                        setEditingGrade(null);
+                      } else {
+                        await learnApi.addGrade(child.id, {
+                          grade: draft.grade,
+                          subject: draft.subject,
+                          publisher: draft.publisher,
+                          edition: draft.edition,
+                          effective: !child.grades.some(g => g.subject === draft.subject && g.effective),
+                        });
+                      }
+                      setGradeDraft({
+                        ...gradeDraft,
+                        [child.id]: { grade: draft.grade, subject: draft.subject, publisher: "", edition: "" },
+                      });
+                      setGradeModalChildId(null);
+                    })
+                  }
+                >
+                  {editingThisChild ? "保存修改" : "添加年级"}
+                </button>
+              </div>
+            </div>
+          </Modal>
+        );
+      })()}
+    </>
   );
 }
 
@@ -1116,6 +1200,7 @@ function QuestionBookSection(props: {
 
 function TasksPanel(props: {
   children: Child[];
+  onProfileChanged: () => Promise<void>;
   activeChildId: string | null;
   onSelectChild: (id: string | null) => void;
   modelId: string;
@@ -1163,10 +1248,12 @@ function TasksPanel(props: {
 
   const resetNewTaskForm = () => {
     const base = effectiveGrade ?? child?.grades[0] ?? null;
-    setPickGrade(base?.grade ?? "");
-    setPickSubject(base?.subject ?? "");
-    setPickPublisher(base?.publisher ?? "");
-    setPickEdition(base?.edition ?? "");
+    applyPick({
+      grade: base?.grade ?? "",
+      subject: base?.subject ?? "",
+      publisher: base?.publisher ?? "",
+      edition: base?.edition ?? "",
+    });
     setUnitChoice("");
     setCustomUnit("");
     setTitle("");
@@ -1192,6 +1279,40 @@ function TasksPanel(props: {
         g.publisher === pickPublisher &&
         g.edition === pickEdition,
     ) ?? null;
+
+  const cascadePick = (input: { grade: string; subject: string; publisher: string; edition: string }) => {
+    const next = { ...input };
+    if (!gradeValues.includes(next.grade)) {
+      next.grade = gradeValues.length === 1 ? gradeValues[0] : "";
+    }
+    const subjects = distinctValues(allGrades.filter(g => g.grade === next.grade).map(g => g.subject));
+    if (!subjects.includes(next.subject)) {
+      next.subject = subjects.length === 1 ? subjects[0] : "";
+    }
+    const publishers = distinctValues(
+      allGrades.filter(g => g.grade === next.grade && g.subject === next.subject).map(g => g.publisher),
+    );
+    if (!publishers.includes(next.publisher)) {
+      next.publisher = publishers.length === 1 ? publishers[0] : "";
+    }
+    const editions = distinctValues(
+      allGrades
+        .filter(g => g.grade === next.grade && g.subject === next.subject && g.publisher === next.publisher)
+        .map(g => g.edition),
+    );
+    if (!editions.includes(next.edition)) {
+      next.edition = editions.length === 1 ? editions[0] : "";
+    }
+    return next;
+  };
+
+  const applyPick = (input: { grade: string; subject: string; publisher: string; edition: string }) => {
+    const next = cascadePick(input);
+    setPickGrade(next.grade);
+    setPickSubject(next.subject);
+    setPickPublisher(next.publisher);
+    setPickEdition(next.edition);
+  };
 
   useEffect(() => {
     setUnitChoice("");
@@ -1245,7 +1366,9 @@ function TasksPanel(props: {
   const openMetaEditor = () => {
     const task = props.activeTask;
     if (!task) return;
-    setMetaGradeId(task.gradeId ?? child?.grades.find(g => g.effective)?.id ?? "");
+    setMetaGradeId(
+      task.gradeId ?? child?.grades.find(g => g.effective)?.id ?? child?.grades[0]?.id ?? "",
+    );
     if (task.unitNo !== null) {
       setMetaUnitChoice(String(task.unitNo));
       setMetaCustomUnit("");
@@ -1412,6 +1535,12 @@ function TasksPanel(props: {
 
   return (
     <main className="learn-main">
+      <ProfileSection
+        children={props.children}
+        onChanged={props.onProfileChanged}
+        onError={props.onError}
+      />
+
       <section className="learn-card">
         <div className="learn-card-head">
           <h2>选择学生</h2>
@@ -1811,28 +1940,11 @@ function TasksPanel(props: {
             年级
             <select
               value={pickGrade}
-              onChange={e => {
-                const nextGrade = e.target.value;
-                const nextSubjects = distinctValues(
-                  allGrades.filter(g => g.grade === nextGrade).map(g => g.subject),
-                );
-                const nextSubject = nextSubjects.includes(pickSubject) ? pickSubject : (nextSubjects[0] ?? "");
-                const nextPublishers = distinctValues(
-                  allGrades.filter(g => g.grade === nextGrade && g.subject === nextSubject).map(g => g.publisher),
-                );
-                const nextPublisher = nextPublishers.includes(pickPublisher) ? pickPublisher : (nextPublishers[0] ?? "");
-                const nextEditions = distinctValues(
-                  allGrades
-                    .filter(g => g.grade === nextGrade && g.subject === nextSubject && g.publisher === nextPublisher)
-                    .map(g => g.edition),
-                );
-                const nextEdition = nextEditions.includes(pickEdition) ? pickEdition : (nextEditions[0] ?? "");
-                setPickGrade(nextGrade);
-                setPickSubject(nextSubject);
-                setPickPublisher(nextPublisher);
-                setPickEdition(nextEdition);
-              }}
+              onChange={e =>
+                applyPick({ grade: e.target.value, subject: "", publisher: "", edition: "" })
+              }
             >
+              <option value="">请选择年级</option>
               {gradeValues.map(value => (
                 <option key={value} value={value}>
                   {value}
@@ -1845,22 +1957,11 @@ function TasksPanel(props: {
             <select
               value={pickSubject}
               disabled={!gradeValues.includes(pickGrade)}
-              onChange={e => {
-                const nextSubject = e.target.value;
-                const nextPublishers = distinctValues(
-                  allGrades.filter(g => g.grade === pickGrade && g.subject === nextSubject).map(g => g.publisher),
-                );
-                const nextPublisher = nextPublishers.includes(pickPublisher) ? pickPublisher : (nextPublishers[0] ?? "");
-                const nextEditions = distinctValues(
-                  allGrades
-                    .filter(g => g.grade === pickGrade && g.subject === nextSubject && g.publisher === nextPublisher)
-                    .map(g => g.edition),
-                );
-                setPickSubject(nextSubject);
-                setPickPublisher(nextPublisher);
-                setPickEdition(nextEditions[0] ?? "");
-              }}
+              onChange={e =>
+                applyPick({ grade: pickGrade, subject: e.target.value, publisher: "", edition: "" })
+              }
             >
+              <option value="">请选择学科</option>
               {subjectValues.map(value => (
                 <option key={value} value={value}>
                   {value}
@@ -1873,17 +1974,11 @@ function TasksPanel(props: {
             <select
               value={pickPublisher}
               disabled={!subjectValues.includes(pickSubject)}
-              onChange={e => {
-                const nextPublisher = e.target.value;
-                const nextEditions = distinctValues(
-                  allGrades
-                    .filter(g => g.grade === pickGrade && g.subject === pickSubject && g.publisher === nextPublisher)
-                    .map(g => g.edition),
-                );
-                setPickPublisher(nextPublisher);
-                setPickEdition(nextEditions[0] ?? "");
-              }}
+              onChange={e =>
+                applyPick({ grade: pickGrade, subject: pickSubject, publisher: e.target.value, edition: "" })
+              }
             >
+              {!publisherValues.includes("") && <option value="">请选择出版社</option>}
               {publisherValues.map(value => (
                 <option key={value} value={value}>
                   {value || "未标注出版社"}
@@ -1896,8 +1991,11 @@ function TasksPanel(props: {
             <select
               value={pickEdition}
               disabled={!publisherValues.includes(pickPublisher)}
-              onChange={e => setPickEdition(e.target.value)}
+              onChange={e =>
+                applyPick({ grade: pickGrade, subject: pickSubject, publisher: pickPublisher, edition: e.target.value })
+              }
             >
+              {!editionValues.includes("") && <option value="">请选择版本</option>}
               {editionValues.map(value => (
                 <option key={value} value={value}>
                   {value || "未标注版本"}
@@ -2349,6 +2447,10 @@ function TextbookPanel(props: {
   // 手工编辑仍用下方草稿文本框（导出 → 修改 → 导入）。
   const pickFile = async (file: File | undefined) => {
     if (!file) return;
+    if (!metaGrade || !metaSubject || !publisherValue) {
+      props.onError("请先选择年级、学科与出版社");
+      return;
+    }
     await startParse(file);
   };
 
@@ -2554,12 +2656,15 @@ function TextbookPanel(props: {
               标题（自动生成）
               <input value={generatedTitle} readOnly placeholder="选择年级、学科与出版社后自动生成" />
             </label>
+            {(!metaGrade || !metaSubject || !publisherValue) && (
+              <p className="learn-hint">请先完整选择年级、学科与出版社，再选择主文件。</p>
+            )}
             <label>
               主文件（JSON / docx / pdf）
               <input
                 type="file"
                 accept=".json,.docx,.pdf"
-                disabled={busy || parsing}
+                disabled={busy || parsing || !metaGrade || !metaSubject || !publisherValue}
                 onChange={e => void pickFile(e.target.files?.[0])}
               />
             </label>

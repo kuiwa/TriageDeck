@@ -1741,11 +1741,28 @@
 
 .learn-child-summary {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 10px;
   cursor: pointer;
   list-style: none;
+}
+
+.learn-child-summary-main {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 10px;
+  min-width: 0;
+}
+
+.learn-child-summary .learn-child-summary-main {
+  color: inherit;
+  font-size: inherit;
+}
+
+.learn-child-summary > button {
+  flex-shrink: 0;
 }
 
 .learn-child-summary::marker {
@@ -1772,15 +1789,15 @@
   width: min(420px, 100vw);
   max-height: 88vh;
   overflow-y: auto;
-}
-
-.learn-dialog.learn-dialog-wide {
-  width: min(560px, 100vw);
   box-sizing: border-box;
   padding: 16px 18px;
   border-radius: 14px;
   background: #fff;
   box-shadow: 0 12px 36px rgba(17, 24, 39, 0.22);
+}
+
+.learn-dialog.learn-dialog-wide {
+  width: min(560px, 100vw);
 }
 
 .learn-dialog-header {
