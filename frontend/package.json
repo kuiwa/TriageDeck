@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:server": "VITE_DEV_BACKEND=https://app.kevivian.com vite",
     "build": "tsc -b && vite build",
     "typecheck": "tsc -b"
   },
