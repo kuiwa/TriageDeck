@@ -1718,6 +1718,57 @@
   font-size: 13px;
 }
 
+.learn-dialog-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(17, 24, 39, 0.35);
+}
+
+.learn-dialog {
+  width: min(420px, 100vw);
+  box-sizing: border-box;
+  padding: 16px 18px;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 12px 36px rgba(17, 24, 39, 0.22);
+}
+
+.learn-dialog-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.learn-dialog-header h3 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.learn-dialog-header button {
+  border: none;
+  background: transparent;
+  color: #6b7280;
+  font-size: 16px;
+  cursor: pointer;
+}
+
+.learn-dialog-body {
+  display: grid;
+  gap: 12px;
+}
+
+.learn-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
 .learn-subject-cards {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
@@ -1790,12 +1841,6 @@
 
 .learn-sub-advanced summary {
   cursor: pointer;
-}
-
-.learn-child-foot {
-  margin-top: 10px;
-  display: flex;
-  justify-content: flex-end;
 }
 
 .stage-timeline li {

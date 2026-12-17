@@ -428,7 +428,7 @@ export const learnApi = {
   textbooks: (subject = "", grade = "") =>
     learnFetch(`/api/learn/textbooks?subject=${encodeURIComponent(subject)}&grade=${encodeURIComponent(grade)}`)
       .then(r => json<Textbook[]>(r, "TEXTBOOK_FAILED")),
-  /** 孩子档案选年级用的教材基础选项（普通用户可读；完整知识库仅 admin）。 */
+  /** 学生档案选年级用的教材基础选项（普通用户可读；完整知识库仅 admin）。 */
   textbookOptions: () =>
     learnFetch("/api/learn/textbook-options").then(r => json<TextbookOption[]>(r, "TEXTBOOK_FAILED")),
   textbook: (id: string) =>

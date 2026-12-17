@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { Modal } from "../shared/components/Modal";
 import {
   learnUserManager,
   LEARN_CALLBACK_PATH,
@@ -60,7 +61,7 @@ function baseGrade(value: string): string {
     : value;
 }
 
-/** 教材年级与孩子所选年级的兼容匹配：七年级上/下 ↔ 七年级（ADR-0067）。 */
+/** 教材年级与学生所选年级的兼容匹配：七年级上/下 ↔ 七年级（ADR-0067）。 */
 function matchesGrade(bookGrade: string, selected: string): boolean {
   if (bookGrade === selected) return true;
   const bookBase = baseGrade(bookGrade);
@@ -322,7 +323,7 @@ export function LearnApp() {
             阶段汇总
           </button>
           <button className={view === "profile" ? "active" : ""} onClick={() => setView("profile")}>
-            孩子档案
+            学生档案
           </button>
         </nav>
         <div className="learn-account">
@@ -438,6 +439,7 @@ function ProfilePanel(props: {
   onError: (message: string) => void;
 }) {
   const [childName, setChildName] = useState("");
+  const [addOpen, setAddOpen] = useState(false);
   const [gradeDraft, setGradeDraft] = useState<
     Record<string, { grade: string; subject: string; publisher: string; edition: string }>
   >({});
@@ -478,7 +480,7 @@ function ProfilePanel(props: {
   return (
     <main className="learn-main">
       <Section
-        title="孩子档案"
+        title="学生档案"
         subtitle={`当前用户：${props.firstName || "未登录"}`}
         defaultOpen
         storageKey="triagedeck.learn.section.profile"
@@ -491,36 +493,15 @@ function ProfilePanel(props: {
       </Section>
 
       <Section
-        title="添加档案"
-        subtitle="填写孩子昵称后创建档案，随后在「已添加的档案」里为孩子添加年级与教材。"
-        defaultOpen
-        storageKey="triagedeck.learn.section.addChild"
-      >
-        <div className="learn-form">
-          <label>
-            孩子昵称
-            <input value={childName} onChange={e => setChildName(e.target.value)} placeholder="例如：小明" />
-          </label>
-          <button
-            className="learn-primary"
-            disabled={!childName.trim()}
-            onClick={() =>
-              run(async () => {
-                await learnApi.addChild(childName.trim());
-                setChildName("");
-              })
-            }
-          >
-            添加档案
-          </button>
-        </div>
-      </Section>
-
-      <Section
-        title="已添加的档案"
-        subtitle="每个孩子可以添加多个学科；每个学科只有一个生效年级（带上/下学期），错题默认按生效年级匹配教材。"
+        title="档案"
+        subtitle="每个学生可以添加多个学科；每个学科只有一个生效年级（带上/下学期），错题默认按生效年级匹配教材。"
         defaultOpen
         storageKey="triagedeck.learn.section.children"
+        actions={
+          <button type="button" className="learn-primary" onClick={() => setAddOpen(true)}>
+            添加档案
+          </button>
+        }
       >
         <div className="learn-children">
           {props.children.map((child, childIndex) => {
@@ -534,30 +515,24 @@ function ProfilePanel(props: {
             const effectiveList = child.grades.filter(grade => grade.effective);
             const subjectList = sortSubjects(distinctValues(child.grades.map(grade => grade.subject)));
             const allGradeValues = sortGrades(distinctValues([...kbSemesterGrades, ...child.grades.map(g => g.grade)]));
-            const missingGrades = child.grades.filter(grade => grade.textbookMissing);
             const editingThisChild = editingGrade?.childId === child.id ? editingGrade.gradeId : null;
             return (
               <details key={child.id} className="learn-child" open={childIndex === 0}>
                 <summary className="learn-child-summary">
                   <strong>{child.name}</strong>
-                  <IdLine label="档案号" value={child.id} />
                   <span>
                     {effectiveList.length > 0
                       ? effectiveList
                           .map(g => `${g.subject} · ${g.grade}${g.textbookMissing ? "（教材失效）" : ""}`)
                           .join(" / ")
                       : "暂无生效年级"}
-                    {missingGrades.length > 0 && ` · ${missingGrades.length} 个教材失效`}
+                    {child.grades.some(grade => grade.textbookMissing) &&
+                      ` · ${child.grades.filter(grade => grade.textbookMissing).length} 个教材失效`}
                   </span>
                 </summary>
 
                 {effectiveList.length === 0 && (
-                  <p className="learn-warn">该孩子还没有生效年级，请先添加并设置生效年级。</p>
-                )}
-                {missingGrades.length > 0 && (
-                  <p className="learn-warn">
-                    有 {missingGrades.length} 个档案的教材已失效，请修改重新选择教材，或删除后重新添加。
-                  </p>
+                  <p className="learn-warn">该学生还没有生效年级，请先添加并设置生效年级。</p>
                 )}
 
                 <div className="learn-subject-cards">
@@ -580,12 +555,20 @@ function ProfilePanel(props: {
                           return { sem, targetGrade, found };
                         })
                       : [];
+                    const subjectMissing = child.grades.filter(
+                      g => g.subject === subject && g.textbookMissing,
+                    ).length;
                     return (
                       <div key={`${child.id}-${subject}`} className="learn-subject-card">
                         <div className="learn-subject-head">
                           <strong>{subject}</strong>
                           <span>{effective ? `生效：${effective.grade}` : "未设置生效"}</span>
                         </div>
+                        {subjectMissing > 0 && (
+                          <p className="learn-warn">
+                            有 {subjectMissing} 个教材已失效，请修改重新选择教材，或删除后重新添加。
+                          </p>
+                        )}
                         {semesterChoices.length > 0 && (
                           <div className="learn-semester-toggle">
                             {semesterChoices.map(choice => (
@@ -804,30 +787,54 @@ function ProfilePanel(props: {
                   )}
                 </details>
 
-                <div className="learn-child-foot">
-                  <button
-                    className="learn-danger"
-                    onClick={() => {
-                      if (
-                        !window.confirm(
-                          `确定删除孩子档案「${child.name}」？\n该档案下所有作业、错题与阶段汇总都将被删除且不可恢复。`,
-                        )
-                      ) {
-                        return;
-                      }
-                      void run(() => learnApi.deleteChild(child.id));
-                    }}
-                    title="删除孩子及其所有作业记录"
-                  >
-                    删除孩子
-                  </button>
-                </div>
               </details>
             );
           })}
-          {props.children.length === 0 && <p className="empty">还没有孩子档案。</p>}
+          {props.children.length === 0 && <p className="empty">还没有学生档案。</p>}
         </div>
       </Section>
+      {addOpen && (
+        <Modal
+          title="添加档案"
+          ariaLabel="添加档案"
+          closeLabel="关闭"
+          onClose={() => setAddOpen(false)}
+          overlayClassName="learn-dialog-overlay"
+          dialogClassName="learn-dialog"
+          headerClassName="learn-dialog-header"
+        >
+          <div className="learn-form learn-dialog-body">
+            <label>
+              学生姓名
+              <input
+                autoFocus
+                value={childName}
+                onChange={e => setChildName(e.target.value)}
+                placeholder="例如：小明"
+              />
+            </label>
+            <div className="learn-dialog-actions">
+              <button type="button" className="learn-secondary" onClick={() => setAddOpen(false)}>
+                取消
+              </button>
+              <button
+                type="button"
+                className="learn-primary"
+                disabled={!childName.trim()}
+                onClick={() => {
+                  void run(async () => {
+                    await learnApi.addChild(childName.trim());
+                    setChildName("");
+                    setAddOpen(false);
+                  });
+                }}
+              >
+                添加档案
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
     </main>
   );
 }
@@ -1410,7 +1417,7 @@ function TasksPanel(props: {
   return (
     <main className="learn-main">
       <section className="learn-card">
-        <h2>选择孩子</h2>
+        <h2>选择学生</h2>
         <div className="learn-chips">
           {props.children.map(c => (
             <button
@@ -1424,14 +1431,14 @@ function TasksPanel(props: {
                 : ""}
             </button>
           ))}
-          {props.children.length === 0 && <span className="empty">先在「我的档案」里添加孩子。</span>}
+          {props.children.length === 0 && <span className="empty">先在「学生档案」里添加学生。</span>}
         </div>
-        {child && !effectiveGrade && <p className="learn-warn">该孩子还没有生效年级，请先在「我的档案」里设置。</p>}
+        {child && !effectiveGrade && <p className="learn-warn">该学生还没有生效年级，请先在「学生档案」里设置。</p>}
       </section>
 
       <Section
         title="新建作业任务"
-        subtitle="年级、学科、出版社、版本从孩子档案里选择，单元必须选；选择后错题会优先按该单元定位。"
+        subtitle="年级、学科、出版社、版本从学生档案里选择，单元必须选；选择后错题会优先按该单元定位。"
         defaultOpen={false}
         storageKey="triagedeck.learn.section.newTask"
       >
@@ -1601,7 +1608,7 @@ function TasksPanel(props: {
         {units.length === 0 && chosenGrade && (
           <p className="learn-hint">该教材没有解析出单元，可先选「未知」。</p>
         )}
-        {child && !effectiveGrade && <p className="learn-warn">该孩子还没有生效年级，请先在「我的档案」里设置。</p>}
+        {child && !effectiveGrade && <p className="learn-warn">该学生还没有生效年级，请先在「学生档案」里设置。</p>}
       </Section>
 
       <Section
@@ -2096,7 +2103,6 @@ function StageReportPanel(props: {
             <>
               <div className="stage-report-meta">
                 <IdLine label="汇总 ID" value={activeReport.id} />
-                <IdLine label="档案号" value={activeReport.childId} />
                 <span>时间窗口：{activeReport.from} ~ {activeReport.to}</span>
                 <span>
                   包含作业（{activeReport.taskCount}）：
@@ -2373,7 +2379,7 @@ function TextbookPanel(props: {
           new Set(linked.map(item => `${item.childName}（${item.subject} · ${item.grade}）`)),
         ).join("、");
         const ok = window.confirm(
-          `有 ${linked.length} 个孩子档案正在使用《${detail.title}》\n${names}\n\n删除后这些档案的对应教材将失效，需要重新选择教材或删除对应年级。确定删除？`,
+          `有 ${linked.length} 个学生档案正在使用《${detail.title}》\n${names}\n\n删除后这些档案的对应教材将失效，需要重新选择教材或删除对应年级。确定删除？`,
         );
         if (!ok) return;
         force = true;
@@ -2428,7 +2434,7 @@ function TextbookPanel(props: {
             进度可在下方查看，解析完成后再确认导入。JSON / docx / pdf 都是确定性规则解析，不调用大模型，
             所以几秒内完成；只有扫描版 PDF（没有文字层）会用视觉模型逐页 OCR，约数秒一页。
             可选上传 MinerU 导出的 .md 作为「校对参考」：只用于预览与标题集合比对，不参与入库。
-            学科与年级必须与孩子在「我的档案」里的年级写法完全一致，否则错题定位匹配不到。
+            学科与年级必须与学生在「学生档案」里的年级写法完全一致，否则错题定位匹配不到。
           </p>
           <div className="learn-form">
             <label>
