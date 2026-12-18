@@ -353,6 +353,11 @@ export interface ExamQuestion {
   id: string;
   number: string;
   blocks: ExamBlock[];
+  pageOrdinal?: number;
+  /** 错题判定（读取时派生）：WRONG / CORRECT / UNSURE 或 null。 */
+  status?: string | null;
+  /** 判定来源：OVERRIDE 人工改判 / MODEL AI 判定 / MANUAL 手工标注。 */
+  statusSource?: string | null;
 }
 
 export interface ExamSection {
@@ -380,6 +385,8 @@ export interface ExamDocument {
   pages: ExamPage[];
   /** 已移除的题目/块 ID，只影响展示与打印（ADR-0085）。 */
   removedIds: string[];
+  /** 人工改判的题目状态覆盖层（ADR-0091）。 */
+  statusOverrides?: { questionId: string; status: string; updatedAt: string }[];
 }
 
 export interface ImageDiagnostics {
@@ -665,6 +672,12 @@ export const learnApi = {
     learnFetch(
       `/api/learn/tasks/${taskId}/document/blocks/${blockId}`,
       jsonInit("PATCH", body),
+    ).then(r => json<ExamDocument>(r, "EXAM_DOCUMENT_FAILED")),
+  /** 人工改判小题错题状态（WRONG/CORRECT/UNSURE，null 恢复自动；ADR-0091）。 */
+  setExamQuestionStatus: (taskId: string, questionId: string, status: "WRONG" | "CORRECT" | "UNSURE" | null) =>
+    learnFetch(
+      `/api/learn/tasks/${taskId}/document/question-status`,
+      jsonInit("PUT", { questionId, status }),
     ).then(r => json<ExamDocument>(r, "EXAM_DOCUMENT_FAILED")),
   /** 向大题资料或小题追加文字块（ADR-0089）。 */
   addExamDocumentBlock: (

@@ -13,6 +13,7 @@ import java.util.UUID;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.triagedeck.learn.api.ExamDocument;
+import com.triagedeck.learn.api.LearnAnnotationView;
 import com.triagedeck.learn.repo.LearnExamRepository;
 
 import org.slf4j.Logger;
@@ -77,6 +78,7 @@ public class LearnExamService {
     public ExamDocument loadDocument(UUID taskId) {
         List<ExamDocument.ExamPage> pages = new ArrayList<>();
         LinkedHashSet<UUID> removed = new LinkedHashSet<>();
+        Map<UUID, ExamDocument.QuestionStatusOverride> overrides = new LinkedHashMap<>();
         for (LearnExamRepository.DocumentRow row : examRepository.findDocuments(taskId)) {
             try {
                 ExamDocument doc = ExamDocumentIds.assignIds(
@@ -85,13 +87,18 @@ public class LearnExamService {
                     pages.addAll(doc.pages());
                 }
                 removed.addAll(doc.removedIds());
+                if (doc.statusOverrides() != null) {
+                    for (ExamDocument.QuestionStatusOverride override : doc.statusOverrides()) {
+                        overrides.put(override.questionId(), override);
+                    }
+                }
             } catch (Exception e) {
                 log.warn("action=learn_exam_document_parse_failed taskId={} imageId={} reason={}",
                         taskId, row.imageId(), e.getClass().getSimpleName());
             }
         }
         return new ExamDocument(ExamDocument.CURRENT_VERSION,
-                ExamDocumentMerger.merge(pages), List.copyOf(removed));
+                ExamDocumentMerger.merge(pages), List.copyOf(removed), List.copyOf(overrides.values()));
     }
 
     /**
@@ -112,7 +119,8 @@ public class LearnExamService {
                 } else {
                     next.remove(targetId);
                 }
-                ExamDocument updated = new ExamDocument(doc.version(), doc.pages(), List.copyOf(next));
+                ExamDocument updated = new ExamDocument(doc.version(), doc.pages(), List.copyOf(next),
+                        doc.statusOverrides());
                 examRepository.saveDocument(taskId, row.imageId(),
                         objectMapper.writeValueAsString(updated), Instant.now());
                 return loadDocument(taskId);
@@ -198,7 +206,8 @@ public class LearnExamService {
                     ListUpdate blocks = applyToList(question.blocks(), mutation);
                     sectionFound = sectionFound || blocks.found();
                     questions.add(new ExamDocument.ExamQuestion(question.id(), question.number(),
-                            blocks.found() ? blocks.blocks() : question.blocks()));
+                            blocks.found() ? blocks.blocks() : question.blocks(),
+                            question.pageOrdinal(), question.status(), question.statusSource()));
                 }
                 if (sectionFound) {
                     pageFound = true;
@@ -214,7 +223,8 @@ public class LearnExamService {
                     decorations.found() ? decorations.blocks() : page.decorations(),
                     intro.found() ? intro.blocks() : page.intro(), sections));
         }
-        return new MutationResult(new ExamDocument(doc.version(), pages, doc.removedIds()), found);
+        return new MutationResult(new ExamDocument(doc.version(), pages, doc.removedIds(),
+                doc.statusOverrides()), found);
     }
 
     private record ListUpdate(List<ExamDocument.ExamBlock> blocks, boolean found) {
@@ -288,7 +298,8 @@ public class LearnExamService {
                     boolean questionMatch = containerId.equals(question.id());
                     if (questionMatch) {
                         questions.add(new ExamDocument.ExamQuestion(question.id(), question.number(),
-                                insertBlock(question.blocks(), afterBlockId, text)));
+                                insertBlock(question.blocks(), afterBlockId, text),
+                                question.pageOrdinal(), question.status(), question.statusSource()));
                         found = true;
                     } else {
                         questions.add(question);
@@ -311,7 +322,8 @@ public class LearnExamService {
         if (!found) {
             return Optional.empty();
         }
-        return Optional.of(new ExamDocument(doc.version(), pages, doc.removedIds()));
+        return Optional.of(new ExamDocument(doc.version(), pages, doc.removedIds(),
+                doc.statusOverrides()));
     }
 
     private static List<ExamDocument.ExamBlock> insertBlock(List<ExamDocument.ExamBlock> blocks,
@@ -329,6 +341,75 @@ public class LearnExamService {
         copy.add(insertAt, new ExamDocument.ExamBlock(UUID.randomUUID(), "text", "text", text,
                 0, 0, 0, 0, null, null, false));
         return List.copyOf(copy);
+    }
+
+    /** 读取时派生每道小题的错题判定（AI 判定/手工标注 + 人工覆盖层，ADR-0091）。 */
+    public ExamDocument applyQuestionStatuses(ExamDocument document, List<LearnAnnotationView> annotations) {
+        return ExamQuestionStatusResolver.apply(document, annotations);
+    }
+
+    /** 人工改判题目错题状态（WRONG/CORRECT/UNSURE 或空/AUTO 清除覆盖恢复自动，ADR-0091）。 */
+    public ExamDocument setQuestionStatus(UUID taskId, UUID questionId, String status) {
+        String normalized = status == null ? "" : status.strip().toUpperCase(java.util.Locale.ROOT);
+        if ("AUTO".equals(normalized)) {
+            normalized = "";
+        }
+        if (!normalized.isEmpty() && !"WRONG".equals(normalized)
+                && !"CORRECT".equals(normalized) && !"UNSURE".equals(normalized)) {
+            throw new IllegalArgumentException("invalid question status");
+        }
+        for (LearnExamRepository.DocumentRow row : examRepository.findDocuments(taskId)) {
+            try {
+                ExamDocument doc = ExamDocumentIds.assignIds(
+                        objectMapper.readValue(row.documentJson(), ExamDocument.class));
+                if (!containsQuestion(doc, questionId)) {
+                    continue;
+                }
+                Map<UUID, ExamDocument.QuestionStatusOverride> overrides = new LinkedHashMap<>();
+                if (doc.statusOverrides() != null) {
+                    for (ExamDocument.QuestionStatusOverride override : doc.statusOverrides()) {
+                        overrides.put(override.questionId(), override);
+                    }
+                }
+                if (normalized.isEmpty()) {
+                    overrides.remove(questionId);
+                } else {
+                    overrides.put(questionId, new ExamDocument.QuestionStatusOverride(
+                            questionId, normalized, Instant.now().toString()));
+                }
+                ExamDocument updated = new ExamDocument(doc.version(), doc.pages(), doc.removedIds(),
+                        List.copyOf(overrides.values()));
+                examRepository.saveDocument(taskId, row.imageId(),
+                        objectMapper.writeValueAsString(updated), Instant.now());
+                return loadDocument(taskId);
+            } catch (Exception e) {
+                log.warn("action=learn_exam_question_status_failed taskId={} imageId={} reason={}",
+                        taskId, row.imageId(), e.getClass().getSimpleName());
+            }
+        }
+        throw new IllegalArgumentException("exam question not found: " + questionId);
+    }
+
+    private static boolean containsQuestion(ExamDocument doc, UUID questionId) {
+        if (doc.pages() == null) {
+            return false;
+        }
+        for (ExamDocument.ExamPage page : doc.pages()) {
+            if (page.sections() == null) {
+                continue;
+            }
+            for (ExamDocument.ExamSection section : page.sections()) {
+                if (section.questions() == null) {
+                    continue;
+                }
+                for (ExamDocument.ExamQuestion question : section.questions()) {
+                    if (questionId.equals(question.id())) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
     }
 
     private static boolean containsTarget(ExamDocument doc, UUID targetId) {
@@ -423,7 +504,8 @@ public class LearnExamService {
                             remapSections(page.sections(), assetIdMap)));
                 }
                 examRepository.saveDocument(targetTaskId, targetImageId,
-                        objectMapper.writeValueAsString(new ExamDocument(doc.version(), pages, doc.removedIds())), now);
+                        objectMapper.writeValueAsString(new ExamDocument(doc.version(), pages, doc.removedIds(),
+                                doc.statusOverrides())), now);
             }
         } catch (Exception e) {
             log.warn("action=learn_exam_document_copy_failed taskId={} imageId={} reason={}",
@@ -456,7 +538,8 @@ public class LearnExamService {
             List<ExamDocument.ExamQuestion> questions = new ArrayList<>();
             for (ExamDocument.ExamQuestion question : section.questions()) {
                 questions.add(new ExamDocument.ExamQuestion(question.id(), question.number(),
-                        remapBlocks(question.blocks(), assetIdMap)));
+                        remapBlocks(question.blocks(), assetIdMap), question.pageOrdinal(),
+                        question.status(), question.statusSource()));
             }
             result.add(new ExamDocument.ExamSection(section.id(), section.title(), section.kind(),
                     section.partTitle(), section.pageStart(), section.pageEnd(),

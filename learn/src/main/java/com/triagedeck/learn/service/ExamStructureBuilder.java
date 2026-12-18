@@ -205,7 +205,8 @@ final class ExamStructureBuilder {
         for (MutableSection s : sections) {
             List<ExamDocument.ExamQuestion> questions = new ArrayList<>(s.questions.size());
             for (MutableQuestion q : s.questions) {
-                questions.add(new ExamDocument.ExamQuestion(q.number, List.copyOf(q.blocks)));
+                questions.add(new ExamDocument.ExamQuestion(null, q.number, List.copyOf(q.blocks),
+                        ordinal, null, null));
             }
             builtSections.add(new ExamDocument.ExamSection(null, s.title, s.kind, s.partTitle,
                     s.page, s.page, List.copyOf(s.shared), questions));

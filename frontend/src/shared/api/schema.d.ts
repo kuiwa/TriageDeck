@@ -873,6 +873,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/learn/tasks/{taskId}/document/question-status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** 人工改判小题错题状态（#77，权限 learn:write，ADR-0091） */
+        put: operations["setLearnTaskDocumentQuestionStatus"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/learn/tasks/{taskId}/assets/{assetId}": {
         parameters: {
             query?: never;
@@ -1891,6 +1908,8 @@ export interface components {
             pages: components["schemas"]["ExamPage"][];
             /** @description 已被移除的大题/题目/块 ID（只影响展示与打印，不删除原文；ADR-0085/ADR-0089） */
             removedIds: string[];
+            /** @description 人工改判的题目状态覆盖层（只影响错题判定，不改写 OCR 原文；ADR-0091） */
+            statusOverrides: components["schemas"]["ExamQuestionStatusOverride"][];
         };
         LearnExamDocumentRemovedRequest: {
             /** Format: uuid */
@@ -1903,6 +1922,12 @@ export interface components {
             /** @enum {string} */
             move?: "up" | "down";
             restore?: boolean;
+        };
+        LearnExamQuestionStatusRequest: {
+            /** Format: uuid */
+            questionId: string;
+            /** @enum {string|null} */
+            status?: "WRONG" | "CORRECT" | "UNSURE" | "AUTO" | null;
         };
         LearnExamBlockAddRequest: {
             /** Format: uuid */
@@ -1938,11 +1963,24 @@ export interface components {
             shared: components["schemas"]["ExamBlock"][];
             questions: components["schemas"]["ExamQuestion"][];
         };
+        ExamQuestionStatusOverride: {
+            /** Format: uuid */
+            questionId: string;
+            /** @enum {string} */
+            status: "WRONG" | "CORRECT" | "UNSURE";
+            /** Format: date-time */
+            updatedAt: string;
+        };
         ExamQuestion: {
             /** Format: uuid */
             id: string;
             number: string;
             blocks: components["schemas"]["ExamBlock"][];
+            pageOrdinal: number;
+            /** @enum {string|null} */
+            status: "WRONG" | "CORRECT" | "UNSURE" | null;
+            /** @enum {string|null} */
+            statusSource: "OVERRIDE" | "MODEL" | "MANUAL" | null;
         };
         ExamBlock: {
             /** Format: uuid */
@@ -3803,6 +3841,36 @@ export interface operations {
         };
         responses: {
             /** @description 更新后的结构化试卷文档 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExamDocument"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    setLearnTaskDocumentQuestionStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                taskId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LearnExamQuestionStatusRequest"];
+            };
+        };
+        responses: {
+            /** @description 更新后的结构化试卷文档（含派生 status） */
             200: {
                 headers: {
                     [name: string]: unknown;

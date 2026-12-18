@@ -175,6 +175,15 @@ public class LearnTaskController {
         return service.updateExamDocumentBlock(actor, taskId, blockId, request);
     }
 
+    /** 人工改判小题错题状态（ADR-0091）。 */
+    @PutMapping("/api/learn/tasks/{taskId}/document/question-status")
+    @RequirePermission(obj = "learn", act = "write")
+    public ExamDocument setDocumentQuestionStatus(@AuthenticationPrincipal CurrentActor actor,
+                                                  @PathVariable UUID taskId,
+                                                  @Valid @RequestBody LearnExamQuestionStatusRequest request) {
+        return service.setExamQuestionStatus(actor, taskId, request);
+    }
+
     /** 向大题资料或小题追加文字块（ADR-0089）。 */
     @PostMapping("/api/learn/tasks/{taskId}/document/blocks")
     @RequirePermission(obj = "learn", act = "write")

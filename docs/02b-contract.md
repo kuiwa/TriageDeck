@@ -608,7 +608,7 @@ V11 诊断列由识别流程每图必写，仅用于排查 OCR/解析/分组/红
 | `id` | `uuid` | 否 | — | PK |
 | `task_id` | `uuid` | 否 | — | 级联删除 |
 | `image_id` | `uuid` | 否 | — | 级联删除，唯一 (task_id, image_id) |
-| `document_json` | `text` | 否 | — | `ExamDocument` JSON（页 → 部分/大题 → 资料 → 小题 → 块；含 `removedIds` 全题集移除项，ADR-0085；section 含 id/kind/partTitle/pageStart/pageEnd，ADR-0088；block 含 originalText/inline，ADR-0089） |
+| `document_json` | `text` | 否 | — | `ExamDocument` JSON（页 → 部分/大题 → 资料 → 小题 → 块；含 `removedIds` 全题集移除项，ADR-0085；section 含 id/kind/partTitle/pageStart/pageEnd，ADR-0088；block 含 originalText/inline，ADR-0089；含 statusOverrides 人工改判覆盖层，ADR-0091） |
 | `created_at` / `updated_at` | `timestamptz` | 否 | `now()` | — |
 
 ### 2.21b `learn_exam_asset`（OCR 图片裁剪资产，V19 / ADR-0082）
@@ -1455,8 +1455,10 @@ candidateCount/pipelineNote/ocrBlocks/rawText`（原始文本最多 20000 字）
 
 权限 `learn:read`。返回结构化完整试卷 `ExamDocument`（`version`、`pages[]`：imageId/ordinal/fileName/
 decorations/intro/sections[]；section 含 id/title/kind(part|section)/partTitle/pageStart/pageEnd/shared/questions[]；
-question 含 id/number/blocks；block 含 id/kind/type/text/x/y/w/h/assetId，另有 `originalText`（文字编辑前原文，可还原）与 `inline`
-（图片与相邻图片并排，ADR-0089）；`removedIds[]` 为全题集被移除的大题/题目/块 ID；
+question 含 id/number/blocks，读取时派生 `pageOrdinal`（所属页）、`status`（WRONG/CORRECT/UNSURE 或 null，ADR-0091）与
+`statusSource`（OVERRIDE 人工改判 / MODEL AI 判定 / MANUAL 手工标注）；block 含 id/kind/type/text/x/y/w/h/assetId，
+另有 `originalText`（文字编辑前原文，可还原）与 `inline`（图片与相邻图片并排，ADR-0089）；`removedIds[]` 为全题集被移除的大题/题目/块 ID；
+`statusOverrides[]` 为人工改判覆盖层（`{questionId, status, updatedAt}`，ADR-0091）；
 跨页同一大题由 `pageStart/pageEnd` 记录并在读取时合并，ADR-0088）。
 旧任务未保存文档时尝试从诊断 OCR 块回建；没有可回建内容返回空 pages；旧文档缺 ID 时按页内位置推导稳定 ID。
 错误：401、403、404。
@@ -1467,6 +1469,13 @@ question 含 id/number/blocks；block 含 id/kind/type/text/x/y/w/h/assetId，�
 只把 ID 写入 `learn_exam_document.document_json.removedIds`（ADR-0085 / ADR-0089），不删除原始 OCR 内容；返回更新后的
 `ExamDocument`。题目/大题被移除后不影响完整试卷原文，全题集与打印过滤该项；块移除只影响文档展示。
 错误：400、401、403、404（目标 ID 不属于该任务文档）。
+
+### #77 `PUT /api/learn/tasks/{taskId}/document/question-status`
+
+权限 `learn:write`。人工改判结构化小题的错题状态（ADR-0091），请求体
+`{ "questionId": "uuid", "status": "WRONG"|"CORRECT"|"UNSURE"|null }`；`status` 为 null/空/`AUTO` 时清除人工覆盖并恢复自动判定。
+只写 `document_json.statusOverrides`，不改写 OCR 原文；返回更新后的 `ExamDocument`（含派生 status）。
+错误：400（非法状态）、401、403、404（题目 ID 不属于该任务文档）。
 
 ### #75 `PATCH /api/learn/tasks/{taskId}/document/blocks/{blockId}`
 

@@ -2,6 +2,7 @@ package com.triagedeck.learn.service;
 
 import com.triagedeck.learn.api.LearnExamBlockAddRequest;
 import com.triagedeck.learn.api.LearnExamBlockUpdateRequest;
+import com.triagedeck.learn.api.LearnExamQuestionStatusRequest;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.awt.Graphics2D;
@@ -553,7 +554,7 @@ public class LearnTaskService {
         LearnTaskRepository.TaskRow task = requireTask(actor, taskId);
         com.triagedeck.learn.api.ExamDocument document = examService.loadDocument(taskId);
         if (document.pages() != null && !document.pages().isEmpty()) {
-            return document;
+            return enrichDocument(taskId, document);
         }
         boolean backfilled = false;
         for (LearnTaskRepository.ImageRow image : taskRepository.findImages(taskId)) {
@@ -564,7 +565,7 @@ public class LearnTaskService {
             examService.backfillDocument(taskId, image.id(), image.ordinal(), image.fileName(), blocks);
             backfilled = true;
         }
-        return backfilled ? examService.loadDocument(taskId) : document;
+        return enrichDocument(taskId, backfilled ? examService.loadDocument(taskId) : document);
     }
 
     /** 全题集移除/恢复题目或块（ADR-0085）：只影响展示与打印，不删除原始试卷内容。 */
@@ -573,7 +574,7 @@ public class LearnTaskService {
                                                                         UUID targetId, boolean removed) {
         requireTask(actor, taskId);
         try {
-            return examService.setRemoved(taskId, targetId, removed);
+            return enrichDocument(taskId, examService.setRemoved(taskId, targetId, removed));
         } catch (IllegalArgumentException e) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
@@ -586,8 +587,8 @@ public class LearnTaskService {
                                                                          LearnExamBlockUpdateRequest request) {
         requireTask(actor, taskId);
         try {
-            return examService.updateBlock(taskId, blockId, request.text(), request.inline(),
-                    request.move(), request.restore());
+            return enrichDocument(taskId, examService.updateBlock(taskId, blockId, request.text(),
+                    request.inline(), request.move(), request.restore()));
         } catch (IllegalArgumentException e) {
             if ("invalid move direction".equals(e.getMessage())) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage());
@@ -602,14 +603,36 @@ public class LearnTaskService {
                                                                       LearnExamBlockAddRequest request) {
         requireTask(actor, taskId);
         try {
-            return examService.addBlock(taskId, request.containerId(), request.afterBlockId(),
-                    request.text());
+            return enrichDocument(taskId, examService.addBlock(taskId, request.containerId(),
+                    request.afterBlockId(), request.text()));
         } catch (IllegalArgumentException e) {
             if ("text is required".equals(e.getMessage())) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage());
             }
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
+    }
+
+    /** 人工改判小题错题状态（ADR-0091）。 */
+    @Transactional
+    public com.triagedeck.learn.api.ExamDocument setExamQuestionStatus(CurrentActor actor, UUID taskId,
+                                                                       LearnExamQuestionStatusRequest request) {
+        requireTask(actor, taskId);
+        try {
+            return enrichDocument(taskId, examService.setQuestionStatus(taskId,
+                    request.questionId(), request.status()));
+        } catch (IllegalArgumentException e) {
+            if ("invalid question status".equals(e.getMessage())) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage());
+            }
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+    }
+
+    /** 把标注的错题判定与人工覆盖层合入结构化试卷（只派生，不写回原文）。 */
+    private com.triagedeck.learn.api.ExamDocument enrichDocument(UUID taskId,
+                                                                 com.triagedeck.learn.api.ExamDocument doc) {
+        return examService.applyQuestionStatuses(doc, taskRepository.findAnnotations(taskId));
     }
 
     private List<OcrMarkupParser.Block> parseStoredBlocks(UUID taskId, UUID imageId) {

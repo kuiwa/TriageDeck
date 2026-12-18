@@ -185,6 +185,71 @@ class LearnExamServiceTest {
                 .extracting(ExamDocument.ExamBlock::text).containsExactly("1. 题干", "追加文字");
     }
 
+    @Test
+    void should_persist_question_status_override_and_clear_to_auto() {
+        UUID taskId = UUID.randomUUID();
+        UUID imageId = UUID.randomUUID();
+        UUID questionId = UUID.randomUUID();
+        UUID blockId = UUID.randomUUID();
+        ObjectMapper objectMapper = new ObjectMapper();
+        AtomicReference<String> stored;
+        try {
+            stored = new AtomicReference<>(json(objectMapper, imageId, questionId, blockId));
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+        LearnExamRepository repo = mock(LearnExamRepository.class);
+        when(repo.findDocuments(any())).thenAnswer(invocation ->
+                List.of(new LearnExamRepository.DocumentRow(imageId, stored.get())));
+        doAnswer(invocation -> {
+            stored.set(invocation.getArgument(2));
+            return null;
+        }).when(repo).saveDocument(any(), any(), anyString(), any());
+        LearnExamService service = new LearnExamService(repo, null, null, objectMapper);
+
+        ExamDocument wrong = service.setQuestionStatus(taskId, questionId, "WRONG");
+        assertThat(wrong.statusOverrides()).singleElement().satisfies(override -> {
+            assertThat(override.questionId()).isEqualTo(questionId);
+            assertThat(override.status()).isEqualTo("WRONG");
+        });
+
+        ExamDocument restored = service.setQuestionStatus(taskId, questionId, "AUTO");
+        assertThat(restored.statusOverrides()).isEmpty();
+
+        assertThatThrownBy(() -> service.setQuestionStatus(taskId, questionId, "BOGUS"))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> service.setQuestionStatus(taskId, UUID.randomUUID(), "WRONG"))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void should_derive_question_status_from_annotations() {
+        UUID imageId = UUID.randomUUID();
+        UUID questionId = UUID.randomUUID();
+        UUID blockId = UUID.randomUUID();
+        ObjectMapper objectMapper = new ObjectMapper();
+        ExamDocument document;
+        try {
+            document = objectMapper.readValue(json(objectMapper, imageId, questionId, blockId),
+                    ExamDocument.class);
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+        LearnExamService service = new LearnExamService(mock(LearnExamRepository.class), null, null,
+                objectMapper);
+        com.triagedeck.learn.api.LearnAnnotationView annotation =
+                new com.triagedeck.learn.api.LearnAnnotationView(UUID.randomUUID(), imageId,
+                        0.1, 0.1, 0.8, 0.05, "题目", "", "选择", "WRONG", "", null, null, null,
+                        null, 1.0, "MODEL", "WRONG", "");
+
+        ExamDocument enriched = service.applyQuestionStatuses(document, java.util.List.of(annotation));
+
+        ExamDocument.ExamQuestion question = enriched.pages().get(0).sections().get(0)
+                .questions().get(0);
+        assertThat(question.status()).isEqualTo("WRONG");
+        assertThat(question.statusSource()).isEqualTo("MODEL");
+    }
+
     private static String json(ObjectMapper mapper, UUID imageId, UUID questionId, UUID blockId) throws Exception {
         ExamDocument doc = new ExamDocument(ExamDocument.CURRENT_VERSION, List.of(
                 new ExamDocument.ExamPage(imageId, 1, "p.jpg",

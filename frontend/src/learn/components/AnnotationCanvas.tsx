@@ -61,6 +61,7 @@ export function AnnotationCanvas(props: {
   const [label, setLabel] = useState("");
   const [stem, setStem] = useState("");
   const [errorType, setErrorType] = useState(ERROR_TYPES[0]);
+  const [status, setStatus] = useState<"WRONG" | "CORRECT" | "UNSURE">("WRONG");
   const [questionType, setQuestionType] = useState(QUESTION_TYPES[QUESTION_TYPES.length - 1]);
   const [chapterId, setChapterId] = useState("");
   const [chapters, setChapters] = useState<Chapter[]>([]);
@@ -108,6 +109,7 @@ export function AnnotationCanvas(props: {
     setLabel("");
     setStem("");
     setErrorType(ERROR_TYPES[0]);
+    setStatus("WRONG");
     setQuestionType(QUESTION_TYPES[QUESTION_TYPES.length - 1]);
     setChapterId("");
     setFormOffset({ x: 0, y: 0 });
@@ -186,6 +188,7 @@ export function AnnotationCanvas(props: {
     setLabel(annotation.label);
     setStem(annotation.stem ?? "");
     setErrorType(annotation.errorType || ERROR_TYPES[0]);
+    setStatus(annotation.status === "CORRECT" || annotation.status === "UNSURE" ? annotation.status : "WRONG");
     setQuestionType(annotation.questionType || "未分类");
     setChapterId(annotation.chapterId ?? "");
   };
@@ -201,6 +204,7 @@ export function AnnotationCanvas(props: {
     ? label !== selected.label
       || stem !== (selected.stem ?? "")
       || errorType !== (selected.errorType || ERROR_TYPES[0])
+      || status !== (selected.status === "CORRECT" || selected.status === "UNSURE" ? selected.status : "WRONG")
       || questionType !== (selected.questionType || "未分类")
       || chapterId !== (selected.chapterId ?? "")
     : false;
@@ -213,6 +217,7 @@ export function AnnotationCanvas(props: {
         setLabel("");
         setStem("");
         setErrorType(ERROR_TYPES[0]);
+        setStatus("WRONG");
         setQuestionType(QUESTION_TYPES[QUESTION_TYPES.length - 1]);
         setChapterId("");
       }
@@ -312,6 +317,7 @@ export function AnnotationCanvas(props: {
       setLabel("");
       setStem("");
       setErrorType(ERROR_TYPES[0]);
+      setStatus("WRONG");
       setQuestionType(QUESTION_TYPES[QUESTION_TYPES.length - 1]);
       setChapterId("");
       setFormOffset({ x: 0, y: 0 });
@@ -364,7 +370,7 @@ export function AnnotationCanvas(props: {
         label: label.trim(),
         errorType,
         questionType,
-        status: "WRONG",
+        status,
         stem: stem.trim(),
         chapterId: chapterId || null,
         knowledgePointId: point,
@@ -400,7 +406,7 @@ export function AnnotationCanvas(props: {
         label: label.trim(),
         errorType,
         questionType,
-        status: selected.status,
+        status,
         stem: stem.trim(),
         chapterId: chapterId || null,
         knowledgePointId: keepKnowledgePoint ? selected.knowledgePointId : null,
@@ -867,6 +873,17 @@ export function AnnotationCanvas(props: {
                     maxLength={500}
                     placeholder="抄写题目原文，比「第3题错了」更容易定位到章节"
                   />
+                </label>
+                <label>
+                  判定
+                  <select
+                    value={status}
+                    onChange={e => setStatus(e.target.value as "WRONG" | "CORRECT" | "UNSURE")}
+                  >
+                    <option value="WRONG">错题</option>
+                    <option value="CORRECT">正确题</option>
+                    <option value="UNSURE">待确认</option>
+                  </select>
                 </label>
                 <label>
                   错因

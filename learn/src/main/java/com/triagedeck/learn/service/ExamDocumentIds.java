@@ -20,7 +20,7 @@ final class ExamDocumentIds {
 
     static ExamDocument assignIds(ExamDocument document) {
         if (document == null) {
-            return new ExamDocument(ExamDocument.CURRENT_VERSION, List.of(), List.of());
+            return new ExamDocument(ExamDocument.CURRENT_VERSION, List.of(), List.of(), List.of());
         }
         List<ExamDocument.ExamPage> pages = new ArrayList<>();
         if (document.pages() != null) {
@@ -30,7 +30,9 @@ final class ExamDocumentIds {
         }
         List<UUID> removed = document.removedIds() == null
                 ? List.of() : List.copyOf(document.removedIds());
-        return new ExamDocument(document.version(), pages, removed);
+        List<ExamDocument.QuestionStatusOverride> overrides = document.statusOverrides() == null
+                ? List.of() : List.copyOf(document.statusOverrides());
+        return new ExamDocument(document.version(), pages, removed, overrides);
     }
 
     static ExamDocument.ExamPage assignPageIds(ExamDocument.ExamPage page) {
@@ -53,7 +55,8 @@ final class ExamDocumentIds {
                         ? question.id() : questionId(imageId, s, q);
                 List<ExamDocument.ExamBlock> blocks =
                         assignBlocks(question.blocks(), imageId, "s" + s + ":q" + q);
-                questions.add(new ExamDocument.ExamQuestion(questionId, question.number(), blocks));
+                questions.add(new ExamDocument.ExamQuestion(questionId, question.number(), blocks,
+                        question.pageOrdinal(), question.status(), question.statusSource()));
             }
             UUID sectionId = section.id() != null
                     ? section.id() : sectionId(imageId, s);

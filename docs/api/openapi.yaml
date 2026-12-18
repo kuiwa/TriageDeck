@@ -1196,6 +1196,29 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /api/learn/tasks/{taskId}/document/question-status:
+    put:
+      tags: [learn]
+      operationId: setLearnTaskDocumentQuestionStatus
+      summary: 人工改判小题错题状态（#77，权限 learn:write，ADR-0091）
+      parameters:
+        - { name: taskId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LearnExamQuestionStatusRequest' }
+      responses:
+        '200':
+          description: 更新后的结构化试卷文档（含派生 status）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ExamDocument' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   /api/learn/tasks/{taskId}/assets/{assetId}:
     get:
       tags: [learn]
@@ -2592,7 +2615,7 @@ components:
 
     ExamDocument:
       type: object
-      required: [version, pages, removedIds]
+      required: [version, pages, removedIds, statusOverrides]
       properties:
         version: { type: integer }
         pages:
@@ -2602,6 +2625,10 @@ components:
           type: array
           description: 已被移除的大题/题目/块 ID（只影响展示与打印，不删除原文；ADR-0085/ADR-0089）
           items: { type: string, format: uuid }
+        statusOverrides:
+          type: array
+          description: 人工改判的题目状态覆盖层（只影响错题判定，不改写 OCR 原文；ADR-0091）
+          items: { $ref: '#/components/schemas/ExamQuestionStatusOverride' }
 
     LearnExamDocumentRemovedRequest:
       type: object
@@ -2617,6 +2644,13 @@ components:
         inline: { type: boolean }
         move: { type: string, enum: [up, down] }
         restore: { type: boolean }
+
+    LearnExamQuestionStatusRequest:
+      type: object
+      required: [questionId]
+      properties:
+        questionId: { type: string, format: uuid }
+        status: { type: string, nullable: true, enum: [WRONG, CORRECT, UNSURE, AUTO, null] }
 
     LearnExamBlockAddRequest:
       type: object
@@ -2672,15 +2706,26 @@ components:
           type: array
           items: { $ref: '#/components/schemas/ExamQuestion' }
 
+    ExamQuestionStatusOverride:
+      type: object
+      required: [questionId, status, updatedAt]
+      properties:
+        questionId: { type: string, format: uuid }
+        status: { type: string, enum: [WRONG, CORRECT, UNSURE] }
+        updatedAt: { type: string, format: date-time }
+
     ExamQuestion:
       type: object
-      required: [id, number, blocks]
+      required: [id, number, blocks, pageOrdinal, status, statusSource]
       properties:
         id: { type: string, format: uuid }
         number: { type: string }
         blocks:
           type: array
           items: { $ref: '#/components/schemas/ExamBlock' }
+        pageOrdinal: { type: integer }
+        status: { type: string, nullable: true, enum: [WRONG, CORRECT, UNSURE, null] }
+        statusSource: { type: string, nullable: true, enum: [OVERRIDE, MODEL, MANUAL, null] }
 
     ExamBlock:
       type: object

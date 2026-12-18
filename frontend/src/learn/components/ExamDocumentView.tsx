@@ -10,7 +10,13 @@ import {
 } from "../api";
 import { QuestionTextView } from "./QuestionTextView";
 
-type ViewMode = "full" | "kept";
+type ViewMode = "full" | "kept" | "wrong";
+
+const sourceLabel = (source?: string | null) =>
+  source === "MODEL" ? "AI 判定" : source === "MANUAL" ? "手工标注" : source === "OVERRIDE" ? "人工改判" : "";
+
+const statusLabel = (status?: string | null) =>
+  status === "WRONG" ? "错题" : status === "CORRECT" ? "正确" : status === "UNSURE" ? "待确认" : "";
 
 export function ExamDocumentView(props: {
   taskId: string;
@@ -46,11 +52,20 @@ export function ExamDocumentView(props: {
   const pages = props.document.pages ?? [];
   const removedIds = new Set(props.document.removedIds ?? []);
   const isRemoved = (id: string | null | undefined) => !!id && removedIds.has(id);
-  const sectionHasKeptContent = (section: ExamSection) =>
-    section.kind !== "part"
-    && !isRemoved(section.id)
-    && (section.questions.some(question => !isRemoved(question.id))
-      || (section.questions.length === 0 && section.shared.length > 0));
+
+  const questionInScope = (question: ExamQuestion, scope: ViewMode) => {
+    if (scope === "full") return true;
+    if (isRemoved(question.id)) return false;
+    return scope === "kept" || question.status === "WRONG";
+  };
+  const sectionInScope = (section: ExamSection, scope: ViewMode) => {
+    if (section.kind === "part") return scope === "full";
+    if (scope === "full") return true;
+    if (isRemoved(section.id)) return false;
+    const questions = section.questions.filter(question => questionInScope(question, scope));
+    if (scope === "wrong") return questions.length > 0;
+    return questions.length > 0 || (section.questions.length === 0 && section.shared.length > 0);
+  };
   const keptCount = pages.reduce(
     (total, page) =>
       total +
@@ -58,33 +73,51 @@ export function ExamDocumentView(props: {
         if (section.kind === "part" || isRemoved(section.id)) return sectionTotal;
         const keptQuestions = section.questions.filter(question => !isRemoved(question.id)).length;
         if (keptQuestions > 0) return sectionTotal + keptQuestions;
-        return sectionHasKeptContent(section) ? sectionTotal + 1 : sectionTotal;
+        return section.questions.length === 0 && section.shared.length > 0
+          ? sectionTotal + 1
+          : sectionTotal;
+      }, 0),
+    0,
+  );
+  const wrongCount = pages.reduce(
+    (total, page) =>
+      total +
+      page.sections.reduce((sectionTotal, section) => {
+        if (section.kind === "part" || isRemoved(section.id)) return sectionTotal;
+        return sectionTotal + section.questions.filter(
+          question => !isRemoved(question.id) && question.status === "WRONG",
+        ).length;
       }, 0),
     0,
   );
 
-  const keptQuestions = pages.flatMap(page =>
+  const selectableQuestions = pages.flatMap(page =>
     page.sections.flatMap(section =>
       section.kind === "part" || isRemoved(section.id)
         ? []
-        : section.questions.filter(question => !isRemoved(question.id)),
+        : section.questions.filter(question =>
+            mode === "wrong"
+              ? !isRemoved(question.id) && question.status === "WRONG"
+              : !isRemoved(question.id),
+          ),
     ),
   );
-  const keptQuestionIds = new Set(keptQuestions.map(question => question.id));
-  const selectedSet = new Set(selectedIds.filter(id => keptQuestionIds.has(id)));
-  const allSelected = keptQuestions.length > 0 && keptQuestions.every(question => selectedSet.has(question.id));
+  const selectableIds = new Set(selectableQuestions.map(question => question.id));
+  const selectedSet = new Set(selectedIds.filter(id => selectableIds.has(id)));
+  const allSelected = selectableQuestions.length > 0
+    && selectableQuestions.every(question => selectedSet.has(question.id));
 
   const toggleSelected = (questionId: string, checked: boolean) => {
     setSelectedIds(prev => {
       const next = new Set(prev);
       if (checked) next.add(questionId);
       else next.delete(questionId);
-      return [...next].filter(id => keptQuestionIds.has(id));
+      return [...next].filter(id => selectableIds.has(id));
     });
   };
 
   const toggleAllSelected = (checked: boolean) => {
-    setSelectedIds(checked ? [...keptQuestionIds] : []);
+    setSelectedIds(checked ? [...selectableIds] : []);
   };
 
   const toggleEditMode = () => {
@@ -99,6 +132,22 @@ export function ExamDocumentView(props: {
     setBusyId(targetId);
     try {
       const next = await learnApi.setExamDocumentRemoved(props.taskId, targetId, removed);
+      props.onDocumentChange?.(next);
+    } catch (e) {
+      props.onError?.(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const setQuestionStatus = async (
+    questionId: string,
+    status: "WRONG" | "CORRECT" | "UNSURE" | null,
+  ) => {
+    if (busyId) return;
+    setBusyId(questionId);
+    try {
+      const next = await learnApi.setExamQuestionStatus(props.taskId, questionId, status);
       props.onDocumentChange?.(next);
     } catch (e) {
       props.onError?.(e instanceof Error ? e.message : String(e));
@@ -372,8 +421,10 @@ export function ExamDocumentView(props: {
     printable: boolean,
   ): ReactNode => {
     const removed = isRemoved(question.id);
-    if (removed && (printable || scope === "kept")) return null;
-    const selectable = scope === "kept" && !printable && !removed;
+    if (removed && (printable || scope !== "full")) return null;
+    const selectable = (scope === "kept" || scope === "wrong") && !printable && !removed;
+    const source = sourceLabel(question.statusSource);
+    const label = statusLabel(question.status);
     return (
       <div
         key={question.id}
@@ -394,16 +445,54 @@ export function ExamDocumentView(props: {
             <span className="exam-question-label">
               {question.number ? `第 ${question.number} 题` : `第 ${index + 1} 题`}
             </span>
+            {label && (question.status === "WRONG" || editMode || question.statusSource === "OVERRIDE") && (
+              <span className={`exam-question-status exam-status-${(question.status ?? "").toLowerCase()}`}>
+                {question.status === "WRONG" ? "错题" : label}
+                {source ? ` · ${source}` : ""}
+              </span>
+            )}
             {removed && <span className="exam-question-removed-tag">已移除</span>}
             {editMode && (
-              <button
-                type="button"
-                className="learn-link-button"
-                disabled={busyId === question.id}
-                onClick={() => void toggleRemoved(question.id, !removed)}
-              >
-                {busyId === question.id ? "保存中…" : removed ? "恢复" : "移除"}
-              </button>
+              <>
+                <button
+                  type="button"
+                  className="learn-link-button"
+                  disabled={busyId === question.id}
+                  onClick={() => void toggleRemoved(question.id, !removed)}
+                >
+                  {busyId === question.id ? "保存中…" : removed ? "恢复" : "移除"}
+                </button>
+                {question.status !== "WRONG" && (
+                  <button
+                    type="button"
+                    className="learn-link-button"
+                    disabled={busyId === question.id}
+                    onClick={() => void setQuestionStatus(question.id, "WRONG")}
+                  >
+                    标记错题
+                  </button>
+                )}
+                {question.status !== "CORRECT" && (
+                  <button
+                    type="button"
+                    className="learn-link-button"
+                    disabled={busyId === question.id}
+                    onClick={() => void setQuestionStatus(question.id, "CORRECT")}
+                  >
+                    标为正确
+                  </button>
+                )}
+                {question.statusSource === "OVERRIDE" && (
+                  <button
+                    type="button"
+                    className="learn-link-button"
+                    disabled={busyId === question.id}
+                    onClick={() => void setQuestionStatus(question.id, null)}
+                  >
+                    恢复自动
+                  </button>
+                )}
+              </>
             )}
           </div>
         )}
@@ -426,7 +515,7 @@ export function ExamDocumentView(props: {
     const isPart = section.kind === "part";
     const sectionRemoved = isRemoved(section.id);
     if (isPart) {
-      if (scope === "kept") return null;
+      if (scope !== "full") return null;
       return (
         <div key={sectionIndex} className="exam-part">
           {section.title && <h3 className="exam-part-title">{section.title}</h3>}
@@ -438,17 +527,17 @@ export function ExamDocumentView(props: {
         </div>
       );
     }
-    if (sectionRemoved && (scope === "kept" || printable)) return null;
-    let questions = scope === "kept"
-      ? section.questions.filter(question => !isRemoved(question.id))
-      : section.questions;
+    if (sectionRemoved && (scope !== "full" || printable)) return null;
+    let questions = section.questions.filter(question => questionInScope(question, scope));
     if (selection) {
       questions = questions.filter(question => selection.has(question.id));
       if (questions.length === 0) return null;
     }
-    if (scope === "kept" && questions.length === 0 && !sectionHasKeptContent(section)) {
+    if (scope === "kept" && questions.length === 0
+      && !(section.questions.length === 0 && section.shared.length > 0)) {
       return null;
     }
+    if (scope === "wrong" && questions.length === 0) return null;
     const containerId = section.id ?? `section-${sectionIndex}`;
     return (
       <section key={sectionIndex} className={`exam-section${sectionRemoved ? " exam-section-is-removed" : ""}`}>
@@ -472,7 +561,7 @@ export function ExamDocumentView(props: {
           <div className="exam-question-removed-note">已移除，不显示在全题集与打印中。</div>
         ) : (
           <>
-            {section.shared.length > 0 && (!selection || questions.length > 0) && (
+            {section.shared.length > 0 && (
               <div className="exam-materials">
                 {renderBlocks(section.shared, "materials", containerId, editMode && !printable, removedIds)}
               </div>
@@ -493,13 +582,12 @@ export function ExamDocumentView(props: {
   ): ReactNode => (
     <div className="exam-document-content">
       {pages.map(page => {
-        const sections = (scope === "kept"
-          ? page.sections.filter(section => sectionHasKeptContent(section))
-          : page.sections
-        ).filter(section =>
-          !selection || section.questions.some(question => selection.has(question.id)),
-        );
-        if (scope === "kept" && sections.length === 0) return null;
+        const sections = page.sections
+          .filter(section => sectionInScope(section, scope))
+          .filter(section =>
+            !selection || section.questions.some(question => selection.has(question.id)),
+          );
+        if (scope !== "full" && sections.length === 0) return null;
         return (
           <article key={page.imageId} className="exam-page">
             {scope === "full" && page.decorations.length > 0 && (
@@ -520,11 +608,17 @@ export function ExamDocumentView(props: {
   const printContent = () =>
     renderDocument(printMode, true, printSelection ? new Set(printSelection) : null);
 
+  const title = props.showModeSwitch === false
+    ? (mode === "wrong" ? `错题集（${wrongCount} 题）` : `全题集（${keptCount} 题）`)
+    : `完整试卷（${pages.length} 页）`;
+  const selectableMode = mode === "kept" || mode === "wrong";
+  const visibleCount = mode === "wrong" ? wrongCount : keptCount;
+
   return (
     <section className="learn-exam-document">
       <div className="wrong-book-toolbar no-print">
         <div className="exam-view-controls">
-          <h3>{props.showModeSwitch === false ? `全题集（${keptCount} 题）` : `完整试卷（${pages.length} 页）`}</h3>
+          <h3>{title}</h3>
           {props.showModeSwitch !== false && (
             <div className="exam-view-tabs" role="tablist" aria-label="试卷视图">
               <button
@@ -549,12 +643,12 @@ export function ExamDocumentView(props: {
           )}
         </div>
         <div className="exam-toolbar-actions">
-          {mode === "kept" && (
+          {selectableMode && (
             <label className="exam-select-all no-print" title="全选/取消全选">
               <input
                 type="checkbox"
                 checked={allSelected}
-                disabled={keptQuestions.length === 0}
+                disabled={selectableQuestions.length === 0}
                 onChange={event => toggleAllSelected(event.target.checked)}
               />
               全选
@@ -568,10 +662,10 @@ export function ExamDocumentView(props: {
           >
             {editMode ? "退出编辑" : "编辑内容"}
           </button>
-          {mode === "kept" && (
+          {selectableMode && (
             <button
               className="learn-secondary"
-              onClick={() => startPrint("kept", [...selectedSet])}
+              onClick={() => startPrint(mode, [...selectedSet])}
               disabled={selectedSet.size === 0}
             >
               打印所选（{selectedSet.size} 题）
@@ -580,15 +674,19 @@ export function ExamDocumentView(props: {
           <button
             className="learn-secondary"
             onClick={() => startPrint(mode)}
-            disabled={pages.length === 0 || keptCount === 0}
+            disabled={pages.length === 0 || visibleCount === 0}
           >
-            {mode === "kept" ? `打印全题集（${keptCount} 题）` : "打印完整试卷"}
+            {mode === "kept"
+              ? `打印全题集（${keptCount} 题）`
+              : mode === "wrong" ? `打印错题集（${wrongCount} 题）` : "打印完整试卷"}
           </button>
         </div>
       </div>
       {pages.length === 0
         ? <p className="empty">还没有可复原的试卷内容，请先识别图片。</p>
-        : renderDocument(mode, false)}
+        : mode === "wrong" && wrongCount === 0
+          ? <p className="empty">还没有标记为错题的题目。</p>
+          : renderDocument(mode, false)}
       {printing && createPortal(
         <div className="learn-print-root exam-print-root">{printContent()}</div>,
         document.body,

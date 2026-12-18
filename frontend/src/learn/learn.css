@@ -2284,3 +2284,26 @@
   font-size: 12px;
   color: #6b7280;
 }
+
+.exam-question-status {
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  background: #eef2ff;
+  color: #4338ca;
+}
+
+.exam-question-status.exam-status-wrong {
+  background: #fef2f2;
+  color: #b91c1c;
+}
+
+.exam-question-status.exam-status-correct {
+  background: #ecfdf5;
+  color: #047857;
+}
+
+.exam-question-status.exam-status-unsure {
+  background: #fffbeb;
+  color: #b45309;
+}

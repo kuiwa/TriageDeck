@@ -7,12 +7,22 @@ import java.util.UUID;
  * 结构化试卷文档（ADR-0082 / 任务 159、ADR-0088 / 任务 167）：完整保留 OCR 内容并按阅读顺序编排。
  * 前端按页 → 部分/大题 → 资料 → 小题渲染。
  */
-public record ExamDocument(int version, List<ExamPage> pages, List<UUID> removedIds) {
+public record ExamDocument(int version, List<ExamPage> pages, List<UUID> removedIds,
+                           List<QuestionStatusOverride> statusOverrides) {
 
     public static final int CURRENT_VERSION = 3;
 
     public ExamDocument(int version, List<ExamPage> pages) {
-        this(version, pages, List.of());
+        this(version, pages, List.of(), List.of());
+    }
+
+    /** 兼容任务 159-170 的三参构造。 */
+    public ExamDocument(int version, List<ExamPage> pages, List<UUID> removedIds) {
+        this(version, pages, removedIds, List.of());
+    }
+
+    /** 人工改判的题目状态覆盖层（ADR-0091）：只保存覆盖值，不改写 OCR 原文。 */
+    public record QuestionStatusOverride(UUID questionId, String status, String updatedAt) {
     }
 
     public record ExamPage(
@@ -44,13 +54,33 @@ public record ExamDocument(int version, List<ExamPage> pages, List<UUID> removed
         }
     }
 
+    /**
+     * 小题。pageOrdinal 记录所属页（跨页合并后仍可定位标注）；
+     * status/statusSource 为读取时派生的错题判定（WRONG/CORRECT/UNSURE 或 null；
+     * 来源 OVERRIDE 人工改判 / MODEL AI 判定 / MANUAL 手工标注），不写入 OCR 原文。
+     */
     public record ExamQuestion(
             UUID id,
             String number,
-            List<ExamBlock> blocks) {
+            List<ExamBlock> blocks,
+            int pageOrdinal,
+            String status,
+            String statusSource) {
+
+        public ExamQuestion(UUID id, String number, List<ExamBlock> blocks) {
+            this(id, number, blocks, 0, null, null);
+        }
 
         public ExamQuestion(String number, List<ExamBlock> blocks) {
-            this(null, number, blocks);
+            this(null, number, blocks, 0, null, null);
+        }
+
+        public ExamQuestion withStatus(String nextStatus, String nextSource) {
+            return new ExamQuestion(id, number, blocks, pageOrdinal, nextStatus, nextSource);
+        }
+
+        public ExamQuestion withPageOrdinal(int ordinal) {
+            return new ExamQuestion(id, number, blocks, ordinal, status, statusSource);
         }
     }
 
