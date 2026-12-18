@@ -52,6 +52,139 @@ class LearnExamServiceTest {
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
+    @Test
+    void should_remove_and_restore_section() {
+        UUID taskId = UUID.randomUUID();
+        UUID imageId = UUID.randomUUID();
+        UUID questionId = UUID.randomUUID();
+        UUID blockId = UUID.randomUUID();
+        ObjectMapper objectMapper = new ObjectMapper();
+        AtomicReference<String> stored;
+        try {
+            stored = new AtomicReference<>(json(objectMapper, imageId, questionId, blockId));
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+        LearnExamRepository repo = mock(LearnExamRepository.class);
+        when(repo.findDocuments(any())).thenAnswer(invocation ->
+                List.of(new LearnExamRepository.DocumentRow(imageId, stored.get())));
+        doAnswer(invocation -> {
+            stored.set(invocation.getArgument(2));
+            return null;
+        }).when(repo).saveDocument(any(), any(), anyString(), any());
+        LearnExamService service = new LearnExamService(repo, null, null, objectMapper);
+
+        UUID sectionId = service.loadDocument(taskId).pages().get(0).sections().get(0).id();
+        ExamDocument removed = service.setRemoved(taskId, sectionId, true);
+        assertThat(removed.removedIds()).containsExactly(sectionId);
+
+        ExamDocument restored = service.setRemoved(taskId, sectionId, false);
+        assertThat(restored.removedIds()).isEmpty();
+    }
+
+    @Test
+    void should_edit_block_text_keep_original_and_restore() {
+        UUID taskId = UUID.randomUUID();
+        UUID imageId = UUID.randomUUID();
+        UUID questionId = UUID.randomUUID();
+        UUID blockId = UUID.randomUUID();
+        ObjectMapper objectMapper = new ObjectMapper();
+        AtomicReference<String> stored;
+        try {
+            stored = new AtomicReference<>(json(objectMapper, imageId, questionId, blockId));
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+        LearnExamRepository repo = mock(LearnExamRepository.class);
+        when(repo.findDocuments(any())).thenAnswer(invocation ->
+                List.of(new LearnExamRepository.DocumentRow(imageId, stored.get())));
+        doAnswer(invocation -> {
+            stored.set(invocation.getArgument(2));
+            return null;
+        }).when(repo).saveDocument(any(), any(), anyString(), any());
+        LearnExamService service = new LearnExamService(repo, null, null, objectMapper);
+
+        ExamDocument edited = service.updateBlock(taskId, blockId, "新题干", null, null, false);
+        ExamDocument.ExamBlock block = edited.pages().get(0).intro().get(0);
+        assertThat(block.text()).isEqualTo("新题干");
+        assertThat(block.originalText()).isEqualTo("页首");
+
+        ExamDocument restored = service.updateBlock(taskId, blockId, null, null, null, true);
+        ExamDocument.ExamBlock restoredBlock = restored.pages().get(0).intro().get(0);
+        assertThat(restoredBlock.text()).isEqualTo("页首");
+        assertThat(restoredBlock.originalText()).isNull();
+    }
+
+    @Test
+    void should_toggle_inline_and_reorder_blocks() {
+        UUID taskId = UUID.randomUUID();
+        UUID imageId = UUID.randomUUID();
+        UUID firstId = UUID.randomUUID();
+        UUID secondId = UUID.randomUUID();
+        ObjectMapper objectMapper = new ObjectMapper();
+        AtomicReference<String> stored;
+        try {
+            ExamDocument doc = new ExamDocument(ExamDocument.CURRENT_VERSION, List.of(
+                    new ExamDocument.ExamPage(imageId, 1, "p.jpg", List.of(), List.of(),
+                            List.of(new ExamDocument.ExamSection("", List.of(
+                                    new ExamDocument.ExamBlock(firstId, "image", "image", "",
+                                            0.1, 0.1, 0.2, 0.2, null),
+                                    new ExamDocument.ExamBlock(secondId, "image", "image", "",
+                                            0.1, 0.4, 0.2, 0.2, null)),
+                                    List.of())))), List.of());
+            stored = new AtomicReference<>(objectMapper.writeValueAsString(doc));
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+        LearnExamRepository repo = mock(LearnExamRepository.class);
+        when(repo.findDocuments(any())).thenAnswer(invocation ->
+                List.of(new LearnExamRepository.DocumentRow(imageId, stored.get())));
+        doAnswer(invocation -> {
+            stored.set(invocation.getArgument(2));
+            return null;
+        }).when(repo).saveDocument(any(), any(), anyString(), any());
+        LearnExamService service = new LearnExamService(repo, null, null, objectMapper);
+
+        ExamDocument inline = service.updateBlock(taskId, firstId, null, true, null, false);
+        assertThat(inline.pages().get(0).sections().get(0).shared().get(0).inline()).isTrue();
+
+        ExamDocument moved = service.updateBlock(taskId, firstId, null, null, "down", false);
+        assertThat(moved.pages().get(0).sections().get(0).shared().get(0).id()).isEqualTo(secondId);
+        assertThat(moved.pages().get(0).sections().get(0).shared().get(1).id()).isEqualTo(firstId);
+    }
+
+    @Test
+    void should_add_text_block_to_section_and_question() {
+        UUID taskId = UUID.randomUUID();
+        UUID imageId = UUID.randomUUID();
+        UUID questionId = UUID.randomUUID();
+        UUID blockId = UUID.randomUUID();
+        ObjectMapper objectMapper = new ObjectMapper();
+        AtomicReference<String> stored;
+        try {
+            stored = new AtomicReference<>(json(objectMapper, imageId, questionId, blockId));
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+        LearnExamRepository repo = mock(LearnExamRepository.class);
+        when(repo.findDocuments(any())).thenAnswer(invocation ->
+                List.of(new LearnExamRepository.DocumentRow(imageId, stored.get())));
+        doAnswer(invocation -> {
+            stored.set(invocation.getArgument(2));
+            return null;
+        }).when(repo).saveDocument(any(), any(), anyString(), any());
+        LearnExamService service = new LearnExamService(repo, null, null, objectMapper);
+
+        UUID sectionId = service.loadDocument(taskId).pages().get(0).sections().get(0).id();
+        ExamDocument withShared = service.addBlock(taskId, sectionId, null, "补充说明");
+        assertThat(withShared.pages().get(0).sections().get(0).shared())
+                .extracting(ExamDocument.ExamBlock::text).containsExactly("补充说明");
+
+        ExamDocument withQuestionText = service.addBlock(taskId, questionId, null, "追加文字");
+        assertThat(withQuestionText.pages().get(0).sections().get(0).questions().get(0).blocks())
+                .extracting(ExamDocument.ExamBlock::text).containsExactly("1. 题干", "追加文字");
+    }
+
     private static String json(ObjectMapper mapper, UUID imageId, UUID questionId, UUID blockId) throws Exception {
         ExamDocument doc = new ExamDocument(ExamDocument.CURRENT_VERSION, List.of(
                 new ExamDocument.ExamPage(imageId, 1, "p.jpg",

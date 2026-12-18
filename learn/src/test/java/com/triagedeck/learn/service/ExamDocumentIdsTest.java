@@ -25,6 +25,28 @@ class ExamDocumentIdsTest {
     }
 
     @Test
+    void should_preserve_block_edit_fields_when_assigning_ids() {
+        UUID imageId = UUID.randomUUID();
+        ExamDocument document = new ExamDocument(ExamDocument.CURRENT_VERSION, List.of(
+                new ExamDocument.ExamPage(imageId, 1, "p.jpg", List.of(), List.of(),
+                        List.of(new ExamDocument.ExamSection("", List.of(
+                                new ExamDocument.ExamBlock(null, "image", "image", "", 0.1, 0.1, 0.2, 0.2,
+                                        null, null, true)),
+                                List.of(new ExamDocument.ExamQuestion("1", List.of(
+                                        new ExamDocument.ExamBlock(null, "text", "text", "新文字",
+                                                0.1, 0.2, 0.8, 0.05, null, "旧文字", false)))))))),
+                List.of());
+
+        ExamDocument assigned = ExamDocumentIds.assignIds(document);
+
+        ExamDocument.ExamBlock image = assigned.pages().get(0).sections().get(0).shared().get(0);
+        ExamDocument.ExamBlock text = assigned.pages().get(0).sections().get(0).questions().get(0)
+                .blocks().get(0);
+        assertThat(image.inline()).isTrue();
+        assertThat(text.originalText()).isEqualTo("旧文字");
+    }
+
+    @Test
     void should_backfill_missing_ids_for_legacy_documents() {
         UUID imageId = UUID.randomUUID();
         ExamDocument legacy = new ExamDocument(1, List.of(new ExamDocument.ExamPage(imageId, 1, "p.jpg",

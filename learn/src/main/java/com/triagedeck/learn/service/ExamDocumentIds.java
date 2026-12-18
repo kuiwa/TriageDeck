@@ -76,7 +76,8 @@ final class ExamDocumentIds {
             ExamDocument.ExamBlock block = blocks.get(i);
             UUID id = block.id() != null ? block.id() : blockId(imageId, scope, i);
             result.add(new ExamDocument.ExamBlock(id, block.kind(), block.type(), block.text(),
-                    block.x(), block.y(), block.w(), block.h(), block.assetId()));
+                    block.x(), block.y(), block.w(), block.h(), block.assetId(),
+                    block.originalText(), block.inline()));
         }
         return result;
     }

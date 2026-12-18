@@ -124,6 +124,213 @@ public class LearnExamService {
         throw new IllegalArgumentException("exam target not found: " + targetId);
     }
 
+    /** 编辑单个内容块（文字/图片并排/移动/还原原文），保留原文以支持还原（ADR-0089）。 */
+    public ExamDocument updateBlock(UUID taskId, UUID blockId, String text, Boolean inline,
+                                    String move, Boolean restore) {
+        if (move != null && !move.isBlank() && !"up".equals(move) && !"down".equals(move)) {
+            throw new IllegalArgumentException("invalid move direction");
+        }
+        for (LearnExamRepository.DocumentRow row : examRepository.findDocuments(taskId)) {
+            try {
+                ExamDocument doc = ExamDocumentIds.assignIds(
+                        objectMapper.readValue(row.documentJson(), ExamDocument.class));
+                BlockMutation mutation = new BlockMutation(blockId, text, inline, move, restore);
+                MutationResult result = mutateDocument(doc, mutation);
+                if (!result.found()) {
+                    continue;
+                }
+                examRepository.saveDocument(taskId, row.imageId(),
+                        objectMapper.writeValueAsString(result.document()), Instant.now());
+                return loadDocument(taskId);
+            } catch (Exception e) {
+                log.warn("action=learn_exam_block_update_failed taskId={} imageId={} reason={}",
+                        taskId, row.imageId(), e.getClass().getSimpleName());
+            }
+        }
+        throw new IllegalArgumentException("exam block not found: " + blockId);
+    }
+
+    /** 向大题资料或小题追加文字块（ADR-0089）。 */
+    public ExamDocument addBlock(UUID taskId, UUID containerId, UUID afterBlockId, String text) {
+        String value = text == null ? "" : text.strip();
+        if (value.isEmpty()) {
+            throw new IllegalArgumentException("text is required");
+        }
+        for (LearnExamRepository.DocumentRow row : examRepository.findDocuments(taskId)) {
+            try {
+                ExamDocument doc = ExamDocumentIds.assignIds(
+                        objectMapper.readValue(row.documentJson(), ExamDocument.class));
+                Optional<ExamDocument> next = addBlockToDocument(doc, containerId, afterBlockId, value);
+                if (next.isEmpty()) {
+                    continue;
+                }
+                examRepository.saveDocument(taskId, row.imageId(),
+                        objectMapper.writeValueAsString(next.get()), Instant.now());
+                return loadDocument(taskId);
+            } catch (Exception e) {
+                log.warn("action=learn_exam_block_add_failed taskId={} imageId={} reason={}",
+                        taskId, row.imageId(), e.getClass().getSimpleName());
+            }
+        }
+        throw new IllegalArgumentException("exam container not found: " + containerId);
+    }
+
+    private record BlockMutation(UUID blockId, String text, Boolean inline, String move,
+                                 Boolean restore) {
+    }
+
+    private record MutationResult(ExamDocument document, boolean found) {
+    }
+
+    private static MutationResult mutateDocument(ExamDocument doc, BlockMutation mutation) {
+        List<ExamDocument.ExamPage> pages = new ArrayList<>();
+        boolean found = false;
+        for (ExamDocument.ExamPage page : doc.pages()) {
+            ListUpdate decorations = applyToList(page.decorations(), mutation);
+            ListUpdate intro = applyToList(page.intro(), mutation);
+            List<ExamDocument.ExamSection> sections = new ArrayList<>();
+            boolean pageFound = decorations.found() || intro.found();
+            for (ExamDocument.ExamSection section : page.sections()) {
+                ListUpdate shared = applyToList(section.shared(), mutation);
+                List<ExamDocument.ExamQuestion> questions = new ArrayList<>();
+                boolean sectionFound = shared.found();
+                for (ExamDocument.ExamQuestion question : section.questions()) {
+                    ListUpdate blocks = applyToList(question.blocks(), mutation);
+                    sectionFound = sectionFound || blocks.found();
+                    questions.add(new ExamDocument.ExamQuestion(question.id(), question.number(),
+                            blocks.found() ? blocks.blocks() : question.blocks()));
+                }
+                if (sectionFound) {
+                    pageFound = true;
+                }
+                sections.add(new ExamDocument.ExamSection(section.id(), section.title(),
+                        section.kind(), section.partTitle(), section.pageStart(), section.pageEnd(),
+                        shared.found() ? shared.blocks() : section.shared(), questions));
+            }
+            if (pageFound) {
+                found = true;
+            }
+            pages.add(new ExamDocument.ExamPage(page.imageId(), page.ordinal(), page.fileName(),
+                    decorations.found() ? decorations.blocks() : page.decorations(),
+                    intro.found() ? intro.blocks() : page.intro(), sections));
+        }
+        return new MutationResult(new ExamDocument(doc.version(), pages, doc.removedIds()), found);
+    }
+
+    private record ListUpdate(List<ExamDocument.ExamBlock> blocks, boolean found) {
+    }
+
+    private static ListUpdate applyToList(List<ExamDocument.ExamBlock> blocks, BlockMutation mutation) {
+        if (blocks == null) {
+            return new ListUpdate(List.of(), false);
+        }
+        int index = -1;
+        for (int i = 0; i < blocks.size(); i++) {
+            if (mutation.blockId().equals(blocks.get(i).id())) {
+                index = i;
+                break;
+            }
+        }
+        if (index < 0) {
+            return new ListUpdate(blocks, false);
+        }
+        List<ExamDocument.ExamBlock> copy = new ArrayList<>(blocks);
+        ExamDocument.ExamBlock block = copy.get(index);
+        boolean restore = Boolean.TRUE.equals(mutation.restore());
+        String nextText = block.text();
+        String nextOriginal = block.originalText();
+        boolean nextInline = block.inline();
+        if (restore) {
+            if (nextOriginal != null) {
+                nextText = nextOriginal;
+                nextOriginal = null;
+            }
+            nextInline = false;
+        } else {
+            if (mutation.text() != null) {
+                String text = mutation.text().strip();
+                if (!text.equals(nextText)) {
+                    if (nextOriginal == null) {
+                        nextOriginal = nextText;
+                    }
+                    nextText = text;
+                }
+            }
+            if (mutation.inline() != null) {
+                nextInline = mutation.inline();
+            }
+        }
+        ExamDocument.ExamBlock updated = new ExamDocument.ExamBlock(block.id(), block.kind(),
+                block.type(), nextText, block.x(), block.y(), block.w(), block.h(),
+                block.assetId(), nextOriginal, nextInline);
+        copy.set(index, updated);
+        String move = mutation.move();
+        if (move != null && !move.isBlank()) {
+            int target = "up".equals(move) ? index - 1 : index + 1;
+            if (target >= 0 && target < copy.size()) {
+                copy.set(index, copy.get(target));
+                copy.set(target, updated);
+            }
+        }
+        return new ListUpdate(List.copyOf(copy), true);
+    }
+
+    private static Optional<ExamDocument> addBlockToDocument(ExamDocument doc, UUID containerId,
+                                                              UUID afterBlockId, String text) {
+        List<ExamDocument.ExamPage> pages = new ArrayList<>();
+        boolean found = false;
+        for (ExamDocument.ExamPage page : doc.pages()) {
+            List<ExamDocument.ExamSection> sections = new ArrayList<>();
+            for (ExamDocument.ExamSection section : page.sections()) {
+                boolean sectionMatch = containerId.equals(section.id());
+                List<ExamDocument.ExamQuestion> questions = new ArrayList<>();
+                for (ExamDocument.ExamQuestion question : section.questions()) {
+                    boolean questionMatch = containerId.equals(question.id());
+                    if (questionMatch) {
+                        questions.add(new ExamDocument.ExamQuestion(question.id(), question.number(),
+                                insertBlock(question.blocks(), afterBlockId, text)));
+                        found = true;
+                    } else {
+                        questions.add(question);
+                    }
+                }
+                if (sectionMatch) {
+                    sections.add(new ExamDocument.ExamSection(section.id(), section.title(),
+                            section.kind(), section.partTitle(), section.pageStart(), section.pageEnd(),
+                            insertBlock(section.shared(), afterBlockId, text), questions));
+                    found = true;
+                } else {
+                    sections.add(new ExamDocument.ExamSection(section.id(), section.title(),
+                            section.kind(), section.partTitle(), section.pageStart(), section.pageEnd(),
+                            section.shared(), questions));
+                }
+            }
+            pages.add(new ExamDocument.ExamPage(page.imageId(), page.ordinal(), page.fileName(),
+                    page.decorations(), page.intro(), sections));
+        }
+        if (!found) {
+            return Optional.empty();
+        }
+        return Optional.of(new ExamDocument(doc.version(), pages, doc.removedIds()));
+    }
+
+    private static List<ExamDocument.ExamBlock> insertBlock(List<ExamDocument.ExamBlock> blocks,
+                                                             UUID afterBlockId, String text) {
+        List<ExamDocument.ExamBlock> copy = new ArrayList<>(blocks);
+        int insertAt = copy.size();
+        if (afterBlockId != null) {
+            for (int i = 0; i < copy.size(); i++) {
+                if (afterBlockId.equals(copy.get(i).id())) {
+                    insertAt = i + 1;
+                    break;
+                }
+            }
+        }
+        copy.add(insertAt, new ExamDocument.ExamBlock(UUID.randomUUID(), "text", "text", text,
+                0, 0, 0, 0, null, null, false));
+        return List.copyOf(copy);
+    }
+
     private static boolean containsTarget(ExamDocument doc, UUID targetId) {
         if (doc.removedIds().contains(targetId)) {
             return true;
@@ -139,7 +346,7 @@ public class LearnExamService {
                 continue;
             }
             for (ExamDocument.ExamSection section : page.sections()) {
-                if (blocksContain(section.shared(), targetId)) {
+                if (targetId.equals(section.id()) || blocksContain(section.shared(), targetId)) {
                     return true;
                 }
                 for (ExamDocument.ExamQuestion question : section.questions()) {
@@ -233,7 +440,8 @@ public class LearnExamService {
         for (ExamDocument.ExamBlock block : blocks) {
             UUID mapped = block.assetId() == null ? null : assetIdMap.get(block.assetId());
             result.add(new ExamDocument.ExamBlock(block.id(), block.kind(), block.type(), block.text(),
-                    block.x(), block.y(), block.w(), block.h(), mapped));
+                    block.x(), block.y(), block.w(), block.h(), mapped,
+                    block.originalText(), block.inline()));
         }
         return result;
     }

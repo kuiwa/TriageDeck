@@ -608,7 +608,7 @@ V11 诊断列由识别流程每图必写，仅用于排查 OCR/解析/分组/红
 | `id` | `uuid` | 否 | — | PK |
 | `task_id` | `uuid` | 否 | — | 级联删除 |
 | `image_id` | `uuid` | 否 | — | 级联删除，唯一 (task_id, image_id) |
-| `document_json` | `text` | 否 | — | `ExamDocument` JSON（页 → 部分/大题 → 资料 → 小题 → 块；含 `removedIds` 全题集移除项，ADR-0085；section 含 id/kind/partTitle/pageStart/pageEnd，ADR-0088） |
+| `document_json` | `text` | 否 | — | `ExamDocument` JSON（页 → 部分/大题 → 资料 → 小题 → 块；含 `removedIds` 全题集移除项，ADR-0085；section 含 id/kind/partTitle/pageStart/pageEnd，ADR-0088；block 含 originalText/inline，ADR-0089） |
 | `created_at` / `updated_at` | `timestamptz` | 否 | `now()` | — |
 
 ### 2.21b `learn_exam_asset`（OCR 图片裁剪资产，V19 / ADR-0082）
@@ -1455,17 +1455,32 @@ candidateCount/pipelineNote/ocrBlocks/rawText`（原始文本最多 20000 字）
 
 权限 `learn:read`。返回结构化完整试卷 `ExamDocument`（`version`、`pages[]`：imageId/ordinal/fileName/
 decorations/intro/sections[]；section 含 id/title/kind(part|section)/partTitle/pageStart/pageEnd/shared/questions[]；
-question 含 id/number/blocks；block 含 id/kind/type/text/x/y/w/h/assetId；`removedIds[]` 为全题集被移除的题目/块 ID；
+question 含 id/number/blocks；block 含 id/kind/type/text/x/y/w/h/assetId，另有 `originalText`（文字编辑前原文，可还原）与 `inline`
+（图片与相邻图片并排，ADR-0089）；`removedIds[]` 为全题集被移除的大题/题目/块 ID；
 跨页同一大题由 `pageStart/pageEnd` 记录并在读取时合并，ADR-0088）。
 旧任务未保存文档时尝试从诊断 OCR 块回建；没有可回建内容返回空 pages；旧文档缺 ID 时按页内位置推导稳定 ID。
 错误：401、403、404。
 
 ### #66 `PUT /api/learn/tasks/{taskId}/document/removed`
 
-权限 `learn:write`。请求体 `{ "targetId": "uuid", "removed": true|false }`，`targetId` 为题目 ID 或块 ID。
-只把 ID 写入 `learn_exam_document.document_json.removedIds`（ADR-0085），不删除原始 OCR 内容；返回更新后的
-`ExamDocument`。题目被移除后不影响完整试卷原文，全题集与打印过滤该题；块移除只影响文档展示。
+权限 `learn:write`。请求体 `{ "targetId": "uuid", "removed": true|false }`，`targetId` 为大题(section) ID、题目 ID 或块 ID。
+只把 ID 写入 `learn_exam_document.document_json.removedIds`（ADR-0085 / ADR-0089），不删除原始 OCR 内容；返回更新后的
+`ExamDocument`。题目/大题被移除后不影响完整试卷原文，全题集与打印过滤该项；块移除只影响文档展示。
 错误：400、401、403、404（目标 ID 不属于该任务文档）。
+
+### #75 `PATCH /api/learn/tasks/{taskId}/document/blocks/{blockId}`
+
+权限 `learn:write`。编辑结构化试卷单个内容块（ADR-0089），请求体可选字段：
+`{ "text": "新文字", "inline": true|false, "move": "up"|"down", "restore": true|false }`。
+修改 `text` 时首次编辑把原文保存到 `originalText`，`restore=true` 还原原文并清除 `originalText`；
+`inline` 控制图片与相邻图片并排显示；`move` 在当前容器内上移/下移一块。返回更新后的 `ExamDocument`。
+错误：400（move 非 up/down）、401、403、404（块 ID 不属于该任务文档）。
+
+### #76 `POST /api/learn/tasks/{taskId}/document/blocks`
+
+权限 `learn:write`。向大题资料（`containerId` 为 section ID）或小题（containerId 为 question ID）追加文字块（ADR-0089）。
+请求体 `{ "containerId": "uuid", "afterBlockId": "uuid|null", "text": "..." }`，返回更新后的 `ExamDocument`。
+错误：400、401、403、404（容器 ID 不属于该任务文档）。
 
 ### #73 `GET /api/learn/settings`
 

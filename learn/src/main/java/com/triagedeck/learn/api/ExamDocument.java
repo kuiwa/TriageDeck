@@ -56,7 +56,8 @@ public record ExamDocument(int version, List<ExamPage> pages, List<UUID> removed
 
     /**
      * 版面块。kind：text / table / image / caption / option / shared / decoration；
-     * type 为 OCR 原始类型（text/title/table/image/page_number...）；assetId 仅图片块有。
+     * type 为 OCR 原始类型（text/title/table/image/page_number...）；assetId 仅图片块有；
+     * originalText 为文字编辑前的原文（可还原，ADR-0089）；inline 表示图片与相邻并排图片同一行。
      */
     public record ExamBlock(
             UUID id,
@@ -67,11 +68,30 @@ public record ExamDocument(int version, List<ExamPage> pages, List<UUID> removed
             double y,
             double w,
             double h,
-            UUID assetId) {
+            UUID assetId,
+            String originalText,
+            boolean inline) {
 
+        /** 兼容旧文档与旧测试的 8 参构造。 */
         public ExamBlock(String kind, String type, String text, double x, double y, double w,
                          double h, UUID assetId) {
-            this(null, kind, type, text, x, y, w, h, assetId);
+            this(null, kind, type, text, x, y, w, h, assetId, null, false);
+        }
+
+        /** 兼容只带 id 的旧调用。 */
+        public ExamBlock(UUID id, String kind, String type, String text, double x, double y,
+                         double w, double h, UUID assetId) {
+            this(id, kind, type, text, x, y, w, h, assetId, null, false);
+        }
+
+        public ExamBlock withText(String nextText, String nextOriginalText) {
+            return new ExamBlock(id, kind, type, nextText, x, y, w, h, assetId,
+                    nextOriginalText, inline);
+        }
+
+        public ExamBlock withInline(boolean nextInline) {
+            return new ExamBlock(id, kind, type, text, x, y, w, h, assetId,
+                    originalText, nextInline);
         }
     }
 }

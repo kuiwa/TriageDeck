@@ -2211,3 +2211,60 @@
   padding-left: 8px;
   border-left: 2px solid #e5e7ef;
 }
+
+.exam-section-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.exam-section-is-removed {
+  opacity: 0.65;
+  border: 1px dashed #e5e7ef;
+  border-radius: 8px;
+  padding: 4px 6px;
+  background: #fafbff;
+}
+
+.exam-block-wrap {
+  position: relative;
+}
+
+.exam-block-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin: 0 0 4px;
+  font-size: 12px;
+}
+
+.exam-block-edit textarea {
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 8px;
+  border: 1px solid #d7dbe7;
+  border-radius: 6px;
+  font: inherit;
+  line-height: 1.5;
+}
+
+.exam-block-add {
+  margin: 2px 0 6px;
+}
+
+.exam-image-row {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  flex-wrap: wrap;
+}
+
+.exam-image-row-inline .exam-block-wrap {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.exam-image-row-inline .exam-image {
+  margin: 0;
+}

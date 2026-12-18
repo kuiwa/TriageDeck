@@ -839,6 +839,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/learn/tasks/{taskId}/document/blocks/{blockId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** 编辑结构化试卷内容块（#75，权限 learn:write，ADR-0089） */
+        patch: operations["updateLearnTaskDocumentBlock"];
+        trace?: never;
+    };
+    "/api/learn/tasks/{taskId}/document/blocks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 向大题资料或小题追加文字块（#76，权限 learn:write，ADR-0089） */
+        post: operations["addLearnTaskDocumentBlock"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/learn/tasks/{taskId}/assets/{assetId}": {
         parameters: {
             query?: never;
@@ -1855,13 +1889,27 @@ export interface components {
         ExamDocument: {
             version: number;
             pages: components["schemas"]["ExamPage"][];
-            /** @description 已被移除的题目/块 ID（只影响展示与打印，不删除原文；ADR-0085） */
+            /** @description 已被移除的大题/题目/块 ID（只影响展示与打印，不删除原文；ADR-0085/ADR-0089） */
             removedIds: string[];
         };
         LearnExamDocumentRemovedRequest: {
             /** Format: uuid */
             targetId: string;
             removed: boolean;
+        };
+        LearnExamBlockUpdateRequest: {
+            text?: string;
+            inline?: boolean;
+            /** @enum {string} */
+            move?: "up" | "down";
+            restore?: boolean;
+        };
+        LearnExamBlockAddRequest: {
+            /** Format: uuid */
+            containerId: string;
+            /** Format: uuid */
+            afterBlockId?: string | null;
+            text: string;
         };
         LearnSettingView: {
             ocrRetries: number;
@@ -1908,6 +1956,8 @@ export interface components {
             h: number;
             /** Format: uuid */
             assetId?: string | null;
+            originalText?: string | null;
+            inline?: boolean;
         };
         LearnTaskSummaryView: {
             /** Format: uuid */
@@ -3688,6 +3738,67 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["LearnExamDocumentRemovedRequest"];
+            };
+        };
+        responses: {
+            /** @description 更新后的结构化试卷文档 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExamDocument"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    updateLearnTaskDocumentBlock: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                taskId: string;
+                blockId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LearnExamBlockUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description 更新后的结构化试卷文档 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExamDocument"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    addLearnTaskDocumentBlock: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                taskId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LearnExamBlockAddRequest"];
             };
         };
         responses: {

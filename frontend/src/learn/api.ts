@@ -345,6 +345,8 @@ export interface ExamBlock {
   w: number;
   h: number;
   assetId: string | null;
+  originalText?: string | null;
+  inline?: boolean;
 }
 
 export interface ExamQuestion {
@@ -654,6 +656,24 @@ export const learnApi = {
       `/api/learn/tasks/${taskId}/document/removed`,
       jsonInit("PUT", { targetId, removed }),
     ).then(r => json<ExamDocument>(r, "EXAM_DOCUMENT_FAILED")),
+  /** 编辑结构化试卷单个内容块（文字/图片并排/移动/还原，ADR-0089）。 */
+  updateExamDocumentBlock: (
+    taskId: string,
+    blockId: string,
+    body: { text?: string; inline?: boolean; move?: "up" | "down"; restore?: boolean },
+  ) =>
+    learnFetch(
+      `/api/learn/tasks/${taskId}/document/blocks/${blockId}`,
+      jsonInit("PATCH", body),
+    ).then(r => json<ExamDocument>(r, "EXAM_DOCUMENT_FAILED")),
+  /** 向大题资料或小题追加文字块（ADR-0089）。 */
+  addExamDocumentBlock: (
+    taskId: string,
+    body: { containerId: string; afterBlockId?: string | null; text: string },
+  ) =>
+    learnFetch(`/api/learn/tasks/${taskId}/document/blocks`, jsonInit("POST", body)).then(r =>
+      json<ExamDocument>(r, "EXAM_DOCUMENT_FAILED"),
+    ),
 
   examAssetBlob: async (taskId: string, assetId: string): Promise<Blob> => {
     const response = await learnFetch(`/api/learn/tasks/${taskId}/assets/${assetId}`);

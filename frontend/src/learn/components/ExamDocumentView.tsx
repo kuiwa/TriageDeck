@@ -24,6 +24,10 @@ export function ExamDocumentView(props: {
   const [printing, setPrinting] = useState(false);
   const [printMode, setPrintMode] = useState<ViewMode>("full");
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [editingBlockId, setEditingBlockId] = useState<string | null>(null);
+  const [editBlockText, setEditBlockText] = useState("");
+  const [addingAfter, setAddingAfter] = useState<{ containerId: string; afterBlockId: string | null } | null>(null);
+  const [addingText, setAddingText] = useState("");
 
   useEffect(() => {
     if (!printing) return;
@@ -41,12 +45,14 @@ export function ExamDocumentView(props: {
   const isRemoved = (id: string | null | undefined) => !!id && removedIds.has(id);
   const sectionHasKeptContent = (section: ExamSection) =>
     section.kind !== "part"
+    && !isRemoved(section.id)
     && (section.questions.some(question => !isRemoved(question.id))
       || (section.questions.length === 0 && section.shared.length > 0));
   const keptCount = pages.reduce(
     (total, page) =>
       total +
       page.sections.reduce((sectionTotal, section) => {
+        if (section.kind === "part" || isRemoved(section.id)) return sectionTotal;
         const keptQuestions = section.questions.filter(question => !isRemoved(question.id)).length;
         if (keptQuestions > 0) return sectionTotal + keptQuestions;
         return sectionHasKeptContent(section) ? sectionTotal + 1 : sectionTotal;
@@ -65,6 +71,258 @@ export function ExamDocumentView(props: {
     } finally {
       setBusyId(null);
     }
+  };
+
+  const updateBlock = async (
+    blockId: string,
+    body: { text?: string; inline?: boolean; move?: "up" | "down"; restore?: boolean },
+  ) => {
+    if (busyId) return;
+    setBusyId(blockId);
+    try {
+      const next = await learnApi.updateExamDocumentBlock(props.taskId, blockId, body);
+      props.onDocumentChange?.(next);
+    } catch (e) {
+      props.onError?.(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const addBlock = async (containerId: string, afterBlockId: string | null) => {
+    const text = addingText.trim();
+    if (!text) {
+      props.onError?.("请输入要添加的文字");
+      return;
+    }
+    setBusyId(containerId);
+    try {
+      const next = await learnApi.addExamDocumentBlock(props.taskId, {
+        containerId,
+        afterBlockId,
+        text,
+      });
+      props.onDocumentChange?.(next);
+      setAddingAfter(null);
+      setAddingText("");
+    } catch (e) {
+      props.onError?.(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const startEditBlock = (block: ExamBlock) => {
+    setEditingBlockId(block.id);
+    setEditBlockText(block.text ?? "");
+  };
+
+  const saveEditBlock = async (block: ExamBlock) => {
+    if (busyId) return;
+    setBusyId(block.id);
+    try {
+      const next = await learnApi.updateExamDocumentBlock(props.taskId, block.id, {
+        text: editBlockText,
+      });
+      props.onDocumentChange?.(next);
+      setEditingBlockId(null);
+    } catch (e) {
+      props.onError?.(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const renderBlocks = (
+    blocks: ExamBlock[],
+    scope: string,
+    containerId: string,
+    editable: boolean,
+    removedFilter: Set<string>,
+  ): ReactNode => {
+    const visible = blocks.filter(block => !block.id || !removedFilter.has(block.id));
+    const items: ReactNode[] = [];
+    let i = 0;
+    while (i < visible.length) {
+      const block = visible[i];
+      if (block.kind === "image" && block.assetId) {
+        const row: ExamBlock[] = [block];
+        while (i + 1 < visible.length
+          && visible[i + 1].kind === "image"
+          && visible[i + 1].assetId
+          && visible[i + 1].inline) {
+          row.push(visible[i + 1]);
+          i++;
+        }
+        items.push(
+          <div key={block.id ?? i} className={`exam-image-row${row.length > 1 ? " exam-image-row-inline" : ""}`}>
+            {row.map(imageBlock => (
+              <div key={imageBlock.id} className="exam-block-wrap">
+                <figure className={`exam-block exam-image-block exam-${scope}`}>
+                  <ExamImage taskId={props.taskId} assetId={imageBlock.assetId ?? ""} />
+                </figure>
+                {editable && renderBlockActions(imageBlock, containerId)}
+              </div>
+            ))}
+          </div>,
+        );
+        i++;
+        continue;
+      }
+      const className = `exam-block exam-${scope} exam-kind-${block.kind}${block.kind === "decoration" ? " exam-decoration" : ""}`;
+      const isEditing = editable && editingBlockId === block.id;
+      items.push(
+        <div key={block.id ?? i} className="exam-block-wrap">
+          {isEditing ? (
+            <div className="exam-block-edit no-print">
+              <textarea
+                value={editBlockText}
+                rows={Math.min(6, Math.max(2, editBlockText.split("\n").length + 1))}
+                onChange={event => setEditBlockText(event.target.value)}
+                aria-label="编辑内容块文字"
+              />
+              <div className="exam-block-actions">
+                <button
+                  type="button"
+                  className="learn-primary"
+                  disabled={busyId === block.id}
+                  onClick={() => void saveEditBlock(block)}
+                >
+                  {busyId === block.id ? "保存中…" : "保存"}
+                </button>
+                <button type="button" className="learn-secondary" onClick={() => setEditingBlockId(null)}>
+                  取消
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className={className}>
+              <QuestionTextView text={block.text} />
+            </div>
+          )}
+          {editable && !isEditing && renderBlockActions(block, containerId)}
+        </div>,
+      );
+      i++;
+    }
+    return (
+      <>
+        {items}
+        {editable && (
+          <div className="exam-block-add no-print">
+            {addingAfter && addingAfter.containerId === containerId ? (
+              <div className="exam-block-edit">
+                <textarea
+                  value={addingText}
+                  rows={2}
+                  onChange={event => setAddingText(event.target.value)}
+                  placeholder={addingAfter.afterBlockId ? "在这条内容后添加文字" : "在末尾添加文字"}
+                  aria-label="添加文字块"
+                />
+                <div className="exam-block-actions">
+                  <button
+                    type="button"
+                    className="learn-primary"
+                    disabled={busyId === containerId}
+                    onClick={() => void addBlock(containerId, addingAfter.afterBlockId)}
+                  >
+                    {busyId === containerId ? "保存中…" : "添加"}
+                  </button>
+                  <button
+                    type="button"
+                    className="learn-secondary"
+                    onClick={() => {
+                      setAddingAfter(null);
+                      setAddingText("");
+                    }}
+                  >
+                    取消
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <button
+                type="button"
+                className="learn-link-button"
+                onClick={() => {
+                  setAddingAfter({ containerId, afterBlockId: null });
+                  setAddingText("");
+                }}
+              >
+                ＋ 添加文字
+              </button>
+            )}
+          </div>
+        )}
+      </>
+    );
+  };
+
+  const renderBlockActions = (block: ExamBlock, containerId: string): ReactNode => {
+    if (!block.id) return null;
+    const isImage = block.kind === "image";
+    const busy = busyId === block.id;
+    return (
+      <div className="exam-block-actions no-print">
+        {!isImage && (
+          <button
+            type="button"
+            className="learn-link-button"
+            disabled={busy}
+            onClick={() => startEditBlock(block)}
+          >
+            编辑
+          </button>
+        )}
+        {!isImage && block.originalText != null && (
+          <button
+            type="button"
+            className="learn-link-button"
+            disabled={busy}
+            onClick={() => void updateBlock(block.id!, { restore: true })}
+          >
+            还原原文
+          </button>
+        )}
+        {isImage && (
+          <button
+            type="button"
+            className="learn-link-button"
+            disabled={busy}
+            onClick={() => void updateBlock(block.id!, { inline: !block.inline })}
+          >
+            {block.inline ? "取消并排" : "与上图并排"}
+          </button>
+        )}
+        <button
+          type="button"
+          className="learn-link-button"
+          disabled={busy}
+          onClick={() => void updateBlock(block.id!, { move: "up" })}
+        >
+          上移
+        </button>
+        <button
+          type="button"
+          className="learn-link-button"
+          disabled={busy}
+          onClick={() => void updateBlock(block.id!, { move: "down" })}
+        >
+          下移
+        </button>
+        <button
+          type="button"
+          className="learn-link-button"
+          disabled={busy}
+          onClick={() => {
+            setAddingAfter({ containerId, afterBlockId: block.id! });
+            setAddingText("");
+          }}
+        >
+          添加文字
+        </button>
+      </div>
+    );
   };
 
   const startPrint = (scope: ViewMode) => {
@@ -104,7 +362,7 @@ export function ExamDocumentView(props: {
         {removed ? (
           <div className="exam-question-removed-note">已移除，不显示在全题集与打印中。</div>
         ) : (
-          renderBlocks(props.taskId, question.blocks, "question", removedIds)
+          renderBlocks(question.blocks, "question", question.id, !printable, removedIds)
         )}
       </div>
     );
@@ -117,9 +375,7 @@ export function ExamDocumentView(props: {
     printable: boolean,
   ): ReactNode => {
     const isPart = section.kind === "part";
-    const questions = scope === "kept"
-      ? section.questions.filter(question => !isRemoved(question.id))
-      : section.questions;
+    const sectionRemoved = isRemoved(section.id);
     if (isPart) {
       if (scope === "kept") return null;
       return (
@@ -127,25 +383,51 @@ export function ExamDocumentView(props: {
           {section.title && <h3 className="exam-part-title">{section.title}</h3>}
           {section.shared.length > 0 && (
             <div className="exam-materials">
-              {renderBlocks(props.taskId, section.shared, "materials", removedIds)}
+              {renderBlocks(section.shared, "materials", section.id ?? `part-${sectionIndex}`, !printable, removedIds)}
             </div>
           )}
         </div>
       );
     }
+    if (sectionRemoved && (scope === "kept" || printable)) return null;
+    const questions = scope === "kept"
+      ? section.questions.filter(question => !isRemoved(question.id))
+      : section.questions;
     if (scope === "kept" && questions.length === 0 && !sectionHasKeptContent(section)) {
       return null;
     }
+    const containerId = section.id ?? `section-${sectionIndex}`;
     return (
-      <section key={sectionIndex} className="exam-section">
-        {section.title && <h4 className="exam-section-title">{section.title}</h4>}
-        {section.shared.length > 0 && (
-          <div className="exam-materials">
-            {renderBlocks(props.taskId, section.shared, "materials", removedIds)}
+      <section key={sectionIndex} className={`exam-section${sectionRemoved ? " exam-section-is-removed" : ""}`}>
+        {(section.title || (!printable && section.id)) && (
+          <div className="exam-section-head">
+            {section.title && <h4 className="exam-section-title">{section.title}</h4>}
+            {sectionRemoved && <span className="exam-question-removed-tag">已移除</span>}
+            {!printable && section.id && (
+              <button
+                type="button"
+                className="learn-link-button no-print"
+                disabled={busyId === section.id}
+                onClick={() => void toggleRemoved(section.id!, !sectionRemoved)}
+              >
+                {busyId === section.id ? "保存中…" : sectionRemoved ? "恢复" : "移除"}
+              </button>
+            )}
           </div>
         )}
-        {questions.map((question, questionIndex) =>
-          renderQuestion(question, questionIndex, scope, printable),
+        {sectionRemoved ? (
+          <div className="exam-question-removed-note">已移除，不显示在全题集与打印中。</div>
+        ) : (
+          <>
+            {section.shared.length > 0 && (
+              <div className="exam-materials">
+                {renderBlocks(section.shared, "materials", containerId, !printable, removedIds)}
+              </div>
+            )}
+            {questions.map((question, questionIndex) =>
+              renderQuestion(question, questionIndex, scope, printable),
+            )}
+          </>
         )}
       </section>
     );
@@ -162,10 +444,10 @@ export function ExamDocumentView(props: {
           <article key={page.imageId} className="exam-page">
             {scope === "full" && page.decorations.length > 0 && (
               <div className="exam-decorations">
-                {renderBlocks(props.taskId, page.decorations, "decoration", removedIds)}
+                {renderBlocks(page.decorations, "decoration", page.imageId, false, removedIds)}
               </div>
             )}
-            {scope === "full" && renderBlocks(props.taskId, page.intro, "intro", removedIds)}
+            {scope === "full" && renderBlocks(page.intro, "intro", page.imageId, false, removedIds)}
             {sections.map((section, sectionIndex) =>
               renderSection(section, sectionIndex, scope, printable),
             )}
@@ -222,45 +504,6 @@ export function ExamDocumentView(props: {
       )}
     </section>
   );
-}
-
-function renderBlocks(
-  taskId: string,
-  blocks: ExamBlock[],
-  scope: string,
-  removedIds: Set<string>,
-): ReactNode {
-  return blocks
-    .filter(block => !block.id || !removedIds.has(block.id))
-    .map((block, index) => {
-      if (block.kind === "image" && block.assetId) {
-        return (
-          <figure key={block.id ?? index} className={`exam-block exam-image-block exam-${scope}`}>
-            <ExamImage taskId={taskId} assetId={block.assetId} />
-          </figure>
-        );
-      }
-      if (block.kind === "decoration") {
-        return (
-          <div key={block.id ?? index} className="exam-block exam-decoration">
-            <QuestionTextView text={block.text} />
-          </div>
-        );
-      }
-      const className = `exam-block exam-${scope} exam-kind-${block.kind}`;
-      if (block.kind === "table") {
-        return (
-          <div key={block.id ?? index} className={className}>
-            <QuestionTextView text={block.text} />
-          </div>
-        );
-      }
-      return (
-        <div key={block.id ?? index} className={className}>
-          <QuestionTextView text={block.text} />
-        </div>
-      );
-    });
 }
 
 function ExamImage(props: { taskId: string; assetId: string }) {

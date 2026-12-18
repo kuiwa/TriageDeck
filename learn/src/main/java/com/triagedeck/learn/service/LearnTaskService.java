@@ -1,5 +1,7 @@
 package com.triagedeck.learn.service;
 
+import com.triagedeck.learn.api.LearnExamBlockAddRequest;
+import com.triagedeck.learn.api.LearnExamBlockUpdateRequest;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.awt.Graphics2D;
@@ -573,6 +575,39 @@ public class LearnTaskService {
         try {
             return examService.setRemoved(taskId, targetId, removed);
         } catch (IllegalArgumentException e) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+    }
+
+    /** 编辑结构化试卷内容块（文字/图片并排/移动/还原，ADR-0089）。 */
+    @Transactional
+    public com.triagedeck.learn.api.ExamDocument updateExamDocumentBlock(CurrentActor actor, UUID taskId,
+                                                                         UUID blockId,
+                                                                         LearnExamBlockUpdateRequest request) {
+        requireTask(actor, taskId);
+        try {
+            return examService.updateBlock(taskId, blockId, request.text(), request.inline(),
+                    request.move(), request.restore());
+        } catch (IllegalArgumentException e) {
+            if ("invalid move direction".equals(e.getMessage())) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage());
+            }
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+    }
+
+    /** 向结构化试卷大题/小题追加文字块（ADR-0089）。 */
+    @Transactional
+    public com.triagedeck.learn.api.ExamDocument addExamDocumentBlock(CurrentActor actor, UUID taskId,
+                                                                      LearnExamBlockAddRequest request) {
+        requireTask(actor, taskId);
+        try {
+            return examService.addBlock(taskId, request.containerId(), request.afterBlockId(),
+                    request.text());
+        } catch (IllegalArgumentException e) {
+            if ("text is required".equals(e.getMessage())) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage());
+            }
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
     }

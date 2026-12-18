@@ -1149,6 +1149,53 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /api/learn/tasks/{taskId}/document/blocks/{blockId}:
+    patch:
+      tags: [learn]
+      operationId: updateLearnTaskDocumentBlock
+      summary: 编辑结构化试卷内容块（#75，权限 learn:write，ADR-0089）
+      parameters:
+        - { name: taskId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: blockId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LearnExamBlockUpdateRequest' }
+      responses:
+        '200':
+          description: 更新后的结构化试卷文档
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ExamDocument' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/learn/tasks/{taskId}/document/blocks:
+    post:
+      tags: [learn]
+      operationId: addLearnTaskDocumentBlock
+      summary: 向大题资料或小题追加文字块（#76，权限 learn:write，ADR-0089）
+      parameters:
+        - { name: taskId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LearnExamBlockAddRequest' }
+      responses:
+        '200':
+          description: 更新后的结构化试卷文档
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ExamDocument' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   /api/learn/tasks/{taskId}/assets/{assetId}:
     get:
       tags: [learn]
@@ -2553,7 +2600,7 @@ components:
           items: { $ref: '#/components/schemas/ExamPage' }
         removedIds:
           type: array
-          description: 已被移除的题目/块 ID（只影响展示与打印，不删除原文；ADR-0085）
+          description: 已被移除的大题/题目/块 ID（只影响展示与打印，不删除原文；ADR-0085/ADR-0089）
           items: { type: string, format: uuid }
 
     LearnExamDocumentRemovedRequest:
@@ -2562,6 +2609,22 @@ components:
       properties:
         targetId: { type: string, format: uuid }
         removed: { type: boolean }
+
+    LearnExamBlockUpdateRequest:
+      type: object
+      properties:
+        text: { type: string }
+        inline: { type: boolean }
+        move: { type: string, enum: [up, down] }
+        restore: { type: boolean }
+
+    LearnExamBlockAddRequest:
+      type: object
+      required: [containerId, text]
+      properties:
+        containerId: { type: string, format: uuid }
+        afterBlockId: { type: string, format: uuid, nullable: true }
+        text: { type: string, minLength: 1 }
 
     LearnSettingView:
       type: object
@@ -2632,6 +2695,8 @@ components:
         w: { type: number }
         h: { type: number }
         assetId: { type: string, format: uuid, nullable: true }
+        originalText: { type: string, nullable: true }
+        inline: { type: boolean }
 
     LearnTaskSummaryView:
       type: object

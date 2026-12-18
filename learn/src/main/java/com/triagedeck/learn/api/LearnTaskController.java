@@ -165,6 +165,25 @@ public class LearnTaskController {
         return service.setExamDocumentRemoved(actor, taskId, request.targetId(), request.removed());
     }
 
+    /** 编辑结构化试卷内容块：文字/图片并排/移动/还原（ADR-0089）。 */
+    @PatchMapping("/api/learn/tasks/{taskId}/document/blocks/{blockId}")
+    @RequirePermission(obj = "learn", act = "write")
+    public ExamDocument updateDocumentBlock(@AuthenticationPrincipal CurrentActor actor,
+                                            @PathVariable UUID taskId,
+                                            @PathVariable UUID blockId,
+                                            @Valid @RequestBody LearnExamBlockUpdateRequest request) {
+        return service.updateExamDocumentBlock(actor, taskId, blockId, request);
+    }
+
+    /** 向大题资料或小题追加文字块（ADR-0089）。 */
+    @PostMapping("/api/learn/tasks/{taskId}/document/blocks")
+    @RequirePermission(obj = "learn", act = "write")
+    public ExamDocument addDocumentBlock(@AuthenticationPrincipal CurrentActor actor,
+                                         @PathVariable UUID taskId,
+                                         @Valid @RequestBody LearnExamBlockAddRequest request) {
+        return service.addExamDocumentBlock(actor, taskId, request);
+    }
+
     /** OCR 图片块裁剪资产（ADR-0082 / 任务 159）。 */
     @GetMapping("/api/learn/tasks/{taskId}/assets/{assetId}")
     @RequirePermission(obj = "learn", act = "read")
