@@ -52,6 +52,7 @@ export function AnnotationCanvas(props: {
   const [hideImage, setHideImage] = useState(false);
   const [hideMarkers, setHideMarkers] = useState(false);
   const [hidePage, setHidePage] = useState(false);
+  const [editMode, setEditMode] = useState(false);
   const [singleBusy, setSingleBusy] = useState(false);
   const [recognizing, setRecognizing] = useState(false);
   const [batchRecognizing, setBatchRecognizing] = useState(false);
@@ -132,6 +133,7 @@ export function AnnotationCanvas(props: {
     setImageIndex(0);
     setHideMarkers(false);
     setHidePage(false);
+    setEditMode(false);
     setRecognizing(false);
     setBatchRecognizing(false);
     resetEditingState();
@@ -240,7 +242,7 @@ export function AnnotationCanvas(props: {
   };
 
   const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (!image) return;
+    if (!image || !editMode) return;
     if (event.button !== undefined && event.button !== 0) return;
     if (isDirty) {
       event.preventDefault();
@@ -289,6 +291,7 @@ export function AnnotationCanvas(props: {
   };
 
   const onPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (!editMode) return;
     const pan = panRef.current;
     if (pan.active) {
       if (viewportRef.current) {
@@ -342,6 +345,14 @@ export function AnnotationCanvas(props: {
   };
 
   const onPointerUp = () => {
+    if (!editMode) {
+      panRef.current.active = false;
+      if (panRef.current.timer !== null) {
+        window.clearTimeout(panRef.current.timer);
+        panRef.current.timer = null;
+      }
+      return;
+    }
     if (panRef.current.timer !== null) {
       window.clearTimeout(panRef.current.timer);
       panRef.current.timer = null;
@@ -454,6 +465,7 @@ export function AnnotationCanvas(props: {
 
   const pick = (annotation: Annotation) => {
     if (annotation.status === "DELETED") return;
+    setEditMode(true);
     setSelectedId(annotation.id);
     setDraft(null);
     setFormOffset({ x: 0, y: 0 });
@@ -473,6 +485,7 @@ export function AnnotationCanvas(props: {
     kind: "move" | "resize",
     corner?: Corner,
   ) => {
+    if (!editMode) return;
     event.stopPropagation();
     const origin = pendingById[annotation.id]
       ?? { x: annotation.x, y: annotation.y, w: annotation.w, h: annotation.h };
@@ -567,6 +580,29 @@ export function AnnotationCanvas(props: {
   const closeEditor = () => {
     stopFormDragSession();
     resetEditingState();
+  };
+
+  const switchEditMode = (next: boolean) => {
+    if (next === editMode) return;
+    if (!next && isDirty) {
+      const shouldSave = window.confirm("当前修改未保存，是否保存？");
+      void (async () => {
+        if (shouldSave) {
+          const saved = await saveCurrent();
+          if (saved) {
+            closeEditor();
+            setEditMode(false);
+          }
+        } else {
+          discardDirty();
+          closeEditor();
+          setEditMode(false);
+        }
+      })();
+      return;
+    }
+    if (!next) closeEditor();
+    setEditMode(next);
   };
 
   useEffect(() => {
@@ -858,6 +894,34 @@ export function AnnotationCanvas(props: {
         props.moreActionsHost,
       )}
 
+      {!hidePage && !hideImage && (
+        <div className="annotator-mode-bar no-print">
+          <div className="exam-view-tabs" role="tablist" aria-label="标注交互模式">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={!editMode}
+              className={!editMode ? "learn-primary" : "learn-secondary"}
+              onClick={() => switchEditMode(false)}
+            >
+              浏览
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={editMode}
+              className={editMode ? "learn-primary" : "learn-secondary"}
+              onClick={() => switchEditMode(true)}
+            >
+              编辑标注
+            </button>
+          </div>
+          <span className="annotator-mode-hint">
+            {editMode ? "可框选、拖动、缩放、编辑标注" : "滑动浏览图片，不会误触标注"}
+          </span>
+        </div>
+      )}
+
       {!hidePage && activeImageAnnotations.length > 0 && (
         <ul className="annotator-list">
           {activeImageAnnotations.map(annotation => (
@@ -888,7 +952,7 @@ export function AnnotationCanvas(props: {
         <div className="annotator-viewport" ref={viewportRef}>
           <div
             ref={surfaceRef}
-            className="annotator-surface"
+            className={`annotator-surface ${editMode ? "editing" : "viewing"}`}
             style={{ width: `${zoom * 100}%` }}
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}
@@ -944,7 +1008,7 @@ export function AnnotationCanvas(props: {
                 }}
               />
             )}
-            {(draft || selected) && (
+            {editMode && (draft || selected) && (
               <div
                 ref={formRef}
                 className={`annotator-form floating${formDragging ? " dragging" : ""}`}

@@ -632,6 +632,19 @@
   background: rgba(107, 114, 128, 0.2);
 }
 
+.annotator-mode-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.annotator-mode-hint {
+  font-size: 12px;
+  color: #6b7280;
+}
+
 .annotator-surface {
   position: relative;
   background: #0f172a;
