@@ -67,8 +67,7 @@ python3 .github/skills/github-ci-cd-release/scripts/github_release.py merge \
 
 ## 4. 触发并监控 GitHub CD
 
-`.github/workflows/cd.yml` **只支持手动触发**（`workflow_dispatch`），不会因 merge 自动运行：
-日常发布由 Gitee Go 负责；Gitee Go 额度不足/故障时用 GitHub CD 备用发布。
+`.github/workflows/cd.yml` 在 `main` 的 push CI（`ci.yml`）成功后通过 `workflow_run` 自动运行；`workflow_dispatch` 仅用于手动重发。Gitee 推送同步到 GitHub 后不再手动 dispatch CD，避免一次推送部署两次。
 
 ```bash
 # 触发 CD（默认 ref=main）

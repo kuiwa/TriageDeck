@@ -49,3 +49,11 @@
 
 - commit-id：`cfcb2bd`、`cdeadd6`（Gitee）；GitHub 同步 PR #115/#116
 - 提交信息：`ci(sync): Gitee→GitHub 同步改为 PR+squash 并触发 CI/CD`、`ci(sync): 同步 PR 自动审批 action_required CI 并等待全部检查完成`
+
+## 2026-12-18 补充：移除重复触发
+
+观察到每次 Gitee 推送后 GitHub 上会运行两次 CD（一次由 `github-actions[bot]` 的 `workflow_dispatch`、一次由 `kuiwa` 的 `workflow_run`）。原因是 `sync-from-gitee.yml` 在同步/合并后仍显式 dispatch `ci.yml` 与 `cd.yml`，而合并产生的 `main` push 已自动触发 CI，CI 成功后 `cd.yml` 的 `workflow_run` 又自动触发一次 CD。
+
+决策：`sync-from-gitee.yml` 不再手动 dispatch CD（`deploy` 输入保留兼容但已废弃）；同步/合并后仅依赖 `main` push 触发的 CI 与 `workflow_run` 自动 CD，`synced=false` 且无 push CI 时才补触发 CI。Gitee 推送一次只产生一次 CD。
+
+- 提交：见后续 commit（workflow 修复）

@@ -10,7 +10,7 @@
 
 - **日常发布**：推 Gitee `main` → Gitee Go `.workflow/MasterPipeline.yml` → 测试 → 构建镜像并推送腾讯云 TCR → `triagedeck-deploy` / `deploy-server.sh`。
 - **备用发布**：GitHub Actions `.github/workflows/cd.yml` 在 CI 于 `main` push 成功后自动触发（也可 `workflow_dispatch` 手动触发），构建并推送 GHCR，随后 SSH 调用 `deploy-server.sh`（ADR-0084；Gitee Go 主链路仍推 TCR）。
-- **代码同步**：`.github/workflows/sync-from-gitee.yml` 定时/手动把 Gitee `main` 内容同步到 GitHub `main`：生成同步提交 → 分支 + PR → dispatch `ci.yml` 等 `test` 通过 → squash merge → dispatch `main` CI；手动触发可选 `deploy=true` 同时 dispatch `cd.yml`（ADR-0083）。
+- **代码同步**：`.github/workflows/sync-from-gitee.yml` 定时/手动把 Gitee `main` 内容同步到 GitHub `main`：生成同步提交 → 分支 + PR → dispatch `ci.yml` 等 `test` 通过 → squash merge；合并产生的 main push 自动触发 CI，CI 成功后 `cd.yml` 通过 `workflow_run` 自动部署，不再手动 dispatch CD（ADR-0083）。
 - **镜像仓库**：Gitee Go 主链路推腾讯云 TCR；GitHub 备用 CD 推 GHCR（`ghcr.io/<owner>/triagedeck`），服务器 `.env` 设为 `TRIAGEDECK_IMAGE_REPOSITORY=ghcr.dockerproxy.net/kuiwa/triagedeck`（由共享 `deploy-server.sh` 用 `TRIAGEDECK_CANONICAL_REGISTRY=ghcr.io` 校验 digest，ADR-0084）。共享文件 `compose.server.yml`/`deploy-server.sh`/`ci.yml` 保持 Gitee 兼容不改。
 - **环境变量**：`TRIAGEDECK_CANONICAL_REGISTRY` 可选，仅在使用第三方 GHCR 代理时设为 `ghcr.io`；TCR 直连留空。
 - 完整方案、Gitee Go/TCR 前置步骤与额度切换流程见 [`git-hosting-failover.md`](./git-hosting-failover.md)。
@@ -386,8 +386,7 @@ curl -fsS http://127.0.0.1:8080/actuator/health
 
 [代码同步] GitHub Actions sync-from-gitee（cron 30 分钟 + 手动）
   → fetch Gitee main → 在 GitHub main 上生成同步提交 → 分支 + PR
-  → dispatch CI 等 test 通过 → squash merge → dispatch main CI
-  → 手动触发且 deploy=true 时 dispatch CD
+  → dispatch CI 等 test 通过 → squash merge（main push 自动触发 CI → CD workflow_run）
 ```
 
 PR（目标为 `main`）仍运行现有 Compose 校验和后端测试，但跳过前端构建；任何 push 到 `main`（包括 PR 合并和直接 push）都会在 CI 中运行 `npm ci` 和 `npm run build`。发布镜像构建时也会从同一提交的 `frontend/` 源码重新生成前端静态资源并打入 Boot JAR；构建产物不需要提交到仓库。
@@ -543,7 +542,7 @@ GitHub 仓库 → **Settings → Secrets and variables → Actions → Repositor
 - GitHub 备用 CD 使用 GHCR（`ghcr.io`，登录用 `GITHUB_TOKEN`）与既有 `DEPLOY_*` Secrets（ADR-0084）；Gitee Go 主链路使用「凭证管理」中的 TCR Docker Registry 凭据（`build@docker` 的 `type: cert` + `certificate`）
 - 可选：`GITEE_REPO_URL`（仅 Gitee 仓库改为私有时使用）
 
-`sync-from-gitee.yml` 使用 `GITHUB_TOKEN`，无需额外 Secret；`cd.yml` 仅 `workflow_dispatch` 手动触发。**不要把任何值发到聊天或提交到仓库。**
+`sync-from-gitee.yml` 使用 `GITHUB_TOKEN`，无需额外 Secret；`cd.yml` 在 `main` 的 push CI 成功后由 `workflow_run` 自动触发（也支持 `workflow_dispatch` 手动重发）。**不要把任何值发到聊天或提交到仓库。**
 
 各 Secret 的取值来源：
 

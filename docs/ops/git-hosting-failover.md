@@ -197,8 +197,8 @@ git branch --set-upstream-to=origin/main main
    | `GITEE_REPO_URL`（可选） | Gitee 仓库改为私有时的只读地址（含凭据），当前公共仓库无需设置 |
 
 2. `.github/workflows/cd.yml`（ADR-0084）：`workflow_run` 监听 `CI` 在 `main` 成功，`workflow_dispatch` 可手动触发；推 GHCR 后直接调用 `deploy-server.sh`（不经过校验 Gitee 权威 SHA 的 `triagedeck-deploy`）。服务器 `.env` 使用 `TRIAGEDECK_IMAGE_REPOSITORY=ghcr.dockerproxy.net/kuiwa/triagedeck`、`TRIAGEDECK_CANONICAL_REGISTRY=ghcr.io`。
-3. `.github/workflows/sync-from-gitee.yml`（ADR-0083）：用 Gitee `main` 的内容在 GitHub `main` 上生成同步提交 → 推送 `sync/gitee-main-*` 分支并创建 PR（`GITHUB_TOKEN` 创建的 PR 不会触发 `pull_request` 工作流，因此显式 `workflow_dispatch` 触发 `ci.yml`）→ 等待分支 `test` 检查通过 → squash merge PR → 删除分支 → 显式 dispatch `main` 的 `ci.yml`。
-3. 手动触发 `Sync main from Gitee` 时可传 `deploy=true`：同步完成并触发 CI 后，同时 dispatch `cd.yml` 进入 GitHub CD 部署；默认 `deploy=false` 只同步并触发 CI，避免与 Gitee Go 重复部署。
+3. `.github/workflows/sync-from-gitee.yml`（ADR-0083）：用 Gitee `main` 的内容在 GitHub `main` 上生成同步提交 → 推送 `sync/gitee-main-*` 分支并创建 PR（`GITHUB_TOKEN` 创建的 PR 不会触发 `pull_request` 工作流，因此显式 `workflow_dispatch` 触发 `ci.yml`）→ 等待分支 `test` 检查通过 → squash merge PR → 删除分支。合并产生的 main push 会自动触发 `ci.yml`，CI 成功后由 `cd.yml` 的 `workflow_run` 自动部署；同步工作流不再手动 dispatch CD。
+3. 手动触发 `Sync main from Gitee` 的 `deploy` 输入已废弃（保留兼容）；Gitee 推送进入 GitHub 后，CI 与 CD 均由 push 链路自动触发，不需要手动触发 CD。
 4. GitHub 仓库 Actions 权限：`sync-from-gitee.yml` 声明 `permissions: contents: write, pull-requests: write, actions: write, checks: read`；若组织策略限制，需在仓库设置允许 workflow 写入与创建 PR。
 5. GitHub `main` 的保护规则（ruleset `protect-default`）要求 PR + `test` 检查且只允许 squash merge；同步流程按该规则走 PR 而非直接推 `main`。2026-12-17 曾因 PR #109 squash merge 导致两边历史分叉，已用同步提交对齐内容（ADR-0083）。
 5. 首次启用：GitHub 定时/手动同步与手动 `cd.yml` 都要求对应 workflow 文件已经位于 GitHub 默认分支 `main`。因此首次需要先把本分支（含 `.github/workflows/sync-from-gitee.yml`、`cd.yml`）合并/推送到 GitHub `main`，或至少先推送一次包含这两个文件的 `main`；之后由定时任务接管。
@@ -207,11 +207,10 @@ git branch --set-upstream-to=origin/main main
 
 1. Gitee Go 额度用完（控制台显示耗尽或流水线因额度失败）：
    - 在 Gitee Go 控制台停用 `master-pipeline` 自动触发；
-   - 在 GitHub Actions 手动执行 `Sync main from Gitee`（如定时同步尚未拉到最新 `main`；可勾选 `deploy=true` 一步完成同步 + CI + CD）；
-   - 或在本地执行 `python3 .github/skills/github-ci-cd-release/scripts/github_release.py trigger-cd --ref main` 手动执行 `CD`（`workflow_dispatch`）；
+   - 在 GitHub Actions 手动执行 `Sync main from Gitee`（如定时同步尚未拉到最新 `main`）；合并后的 main push 会自动触发 CI 与 CD；
    - 合并到 GitHub `main` 后 CI 成功率会自动触发 CD（`workflow_run`），无需额外手动步骤；
    - 观察 `test → publish → deploy` 全绿，确认服务器健康。
-2. 下月 Gitee 额度恢复：重新启用 Gitee Go 自动触发；GitHub `cd.yml` 保持手动，不会自动重复部署。
+2. 下月 Gitee 额度恢复：重新启用 Gitee Go 自动触发；GitHub `cd.yml` 仍会随 GitHub main push 的 CI 自动运行，若不想重复部署需停用 GitHub 同步/CD。
 3. 若 `sync-from-gitee` 同步失败：看 workflow 日志中 PR 创建、CI 检查或 merge 哪一步失败；内容冲突或合并失败时先本地对齐 `main` 再重跑。
 4. 若 GitHub 故障/不可用：日常 Gitee Go 主链路不受影响；仅备用通道暂时不可用。
 

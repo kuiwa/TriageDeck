@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       deploy:
-        description: "同步后触发 GitHub CD 部署（默认仅同步并触发 CI）"
+        description: "（已废弃，保留兼容）GitHub CD 由 main push 自动触发，无需手动 dispatch"
         type: boolean
         default: false
 
@@ -36,7 +36,6 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITEE_REPO_URL: ${{ secrets.GITEE_REPO_URL }}
-          DEPLOY: ${{ inputs.deploy }}
           EVENT_NAME: ${{ github.event_name }}
         run: |
           set -euo pipefail
@@ -82,7 +81,6 @@ jobs:
 
           branch = os.environ.get("BRANCH", "").strip()
           synced = os.environ.get("SYNCED") == "true"
-          deploy = os.environ.get("DEPLOY", "false").lower() == "true"
           manual = os.environ.get("EVENT_NAME") == "workflow_dispatch"
           target = os.environ.get("TARGET", "")[:7]
 
@@ -152,10 +150,29 @@ jobs:
               except Exception as exc:  # noqa: BLE001
                   print("branch delete skipped", exc)
 
-          if synced or manual:
-              call("POST", f"/repos/{repo}/actions/workflows/ci.yml/dispatches", {"ref": "main"})
-              print("dispatched CI on main")
-              if deploy:
-                  call("POST", f"/repos/{repo}/actions/workflows/cd.yml/dispatches", {"ref": "main"})
-                  print("dispatched CD on main")
+          # 同步/镜像产生的 push 会自动触发 CI(push)，CI 成功后由 CD 的 workflow_run 自动运行；
+          # 因此这里不再手动 dispatch CD，避免一次推送部署两次。仅在既未合并、也没有对应 push CI
+          # 运行时才补触发 CI。
+          if synced:
+              print("merged push already triggers CI and CD(workflow_run)")
+          else:
+              main_sha = ""
+              try:
+                  main_sha = call("GET", f"/repos/{repo}/git/ref/heads/main")["object"]["sha"]
+              except Exception as exc:  # noqa: BLE001
+                  print("resolve main sha failed", exc)
+              push_runs = []
+              if main_sha:
+                  try:
+                      runs_url = (f"/repos/{repo}/actions/workflows/ci.yml/runs"
+                                  f"?event=push&head_sha={main_sha}&per_page=5")
+                      push_runs = call("GET", runs_url).get("workflow_runs", [])
+                  except Exception as exc:  # noqa: BLE001
+                      print("list push CI runs failed", exc)
+              if push_runs:
+                  print("push CI already exists for main "
+                        + main_sha[:7] + "; CD workflow_run will follow")
+              elif manual:
+                  call("POST", f"/repos/{repo}/actions/workflows/ci.yml/dispatches", {"ref": "main"})
+                  print("dispatched CI on main (no push CI run)")
           PY
