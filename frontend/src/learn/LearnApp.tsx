@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode, Fragment } from "react";
 import { createPortal } from "react-dom";
 import { Modal } from "../shared/components/Modal";
 import {
@@ -29,7 +29,7 @@ import { AnnotationCanvas } from "./components/AnnotationCanvas";
 import { MarkdownView } from "./components/MarkdownView";
 import { ExamDocumentView } from "./components/ExamDocumentView";
 
-type View = "tasks" | "stages" | "textbooks" | "settings";
+type View = "tasks" | "textbooks" | "settings";
 
 const STATUS_LABEL: Record<string, string> = {
   PENDING: "待分析",
@@ -147,6 +147,52 @@ function Section(props: {
   );
 }
 
+const SUBJECT_COLORS: Record<string, string> = {
+  "语文": "#ca8a04",
+  "数学": "#2563eb",
+  "英语": "#7c3aed",
+  "物理": "#0891b2",
+  "化学": "#d97706",
+  "生物": "#16a34a",
+  "历史": "#b45309",
+  "地理": "#0d9488",
+  "政治": "#be123c",
+  "道德与法治": "#be123c",
+};
+
+function subjectColor(subject: string): string {
+  const key = subject.trim();
+  if (SUBJECT_COLORS[key]) return SUBJECT_COLORS[key];
+  for (const [name, color] of Object.entries(SUBJECT_COLORS)) {
+    if (key.includes(name)) return color;
+  }
+  let hash = 0;
+  for (let i = 0; i < key.length; i++) {
+    hash = (hash * 31 + key.charCodeAt(i)) >>> 0;
+  }
+  const palette = Object.values(SUBJECT_COLORS);
+  return palette[hash % palette.length];
+}
+
+const STUDENT_COLORS = [
+  "#6366f1",
+  "#ec4899",
+  "#0b7285",
+  "#9a3412",
+  "#4d7c0f",
+  "#9333ea",
+  "#475569",
+];
+
+function studentColor(value: string): string {
+  const key = value.trim();
+  let hash = 0;
+  for (let i = 0; i < key.length; i++) {
+    hash = (hash * 31 + key.charCodeAt(i)) >>> 0;
+  }
+  return STUDENT_COLORS[hash % STUDENT_COLORS.length];
+}
+
 function sortGrades(values: string[]): string[] {
   const rank = (value: string) => {
     const base = baseGrade(value);
@@ -169,6 +215,8 @@ export function LearnApp() {
   const [view, setView] = useState<View>("tasks");
   const [children, setChildren] = useState<Child[]>([]);
   const [activeChildId, setActiveChildId] = useState<string | null>(null);
+  const [historyVisible, setHistoryVisible] = useState(false);
+  const [stageSubjectFilter, setStageSubjectFilter] = useState("all");
   const [tasks, setTasks] = useState<Task[]>([]);
   const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
   const [error, setError] = useState("");
@@ -191,7 +239,7 @@ export function LearnApp() {
       if (!active) return;
       setActorName(user.profile.preferred_username || user.profile.name || user.profile.email || "");
       const given = (user.profile as Record<string, unknown>).given_name;
-      setFirstName(typeof given === "string" && given.trim() ? given.trim() : user.profile.name || "");
+      setFirstName(typeof given === "string" && given.trim() ? given.trim() : "");
       setReady(true);
     })().catch(() => {
       if (active) setAuthError(true);
@@ -278,7 +326,7 @@ export function LearnApp() {
     return <div className="learn-auth">正在登录…</div>;
   }
 
-  const accountLabel = firstName || actorName || "已登录";
+  const accountLabel = actorName || firstName || "已登录";
 
   return (
     <div className="learn">
@@ -301,9 +349,6 @@ export function LearnApp() {
               设置
             </button>
           )}
-          <button className={view === "stages" ? "active" : ""} onClick={() => setView("stages")}>
-            阶段汇总
-          </button>
         </nav>
         <div className="learn-account">
           <span className="learn-user" title={actorName || accountLabel}>
@@ -329,16 +374,6 @@ export function LearnApp() {
 
       {view === "settings" && canConfigure && <SettingsPanel onError={setError} />}
 
-      {view === "stages" && (
-        <StageReportPanel
-          children={children}
-          activeChildId={activeChildId}
-          tasks={tasks}
-          modelId={modelId}
-          onError={setError}
-        />
-      )}
-
       {view === "tasks" && (
         <TasksPanel
           key={activeChildId ?? "no-child"}
@@ -349,6 +384,10 @@ export function LearnApp() {
           }}
           activeChildId={activeChildId}
           onSelectChild={setActiveChildId}
+          historyVisible={historyVisible}
+          onHistoryVisibleChange={setHistoryVisible}
+          stageSubjectFilter={stageSubjectFilter}
+          onStageSubjectFilterChange={setStageSubjectFilter}
           modelId={modelId}
           ocrPurpose={ocrPurpose}
           onOcrPurposeChange={value => {
@@ -894,6 +933,10 @@ function TasksPanel(props: {
   onProfileChanged: () => Promise<void>;
   activeChildId: string | null;
   onSelectChild: (id: string | null) => void;
+  historyVisible: boolean;
+  onHistoryVisibleChange: (visible: boolean) => void;
+  stageSubjectFilter: string;
+  onStageSubjectFilterChange: (subject: string) => void;
   modelId: string;
   ocrPurpose: string;
   onOcrPurposeChange: (value: string) => void;
@@ -909,7 +952,9 @@ function TasksPanel(props: {
   const [showStats, setShowStats] = useState<boolean>(
     () => window.localStorage.getItem("triagedeck.learn.showStats") === "true",
   );
-  const [taskFilter, setTaskFilter] = useState("");
+  const [stageModalOpen, setStageModalOpen] = useState(false);
+  const [stageReports, setStageReports] = useState<StageReport[]>([]);
+  const [activeReport, setActiveReport] = useState<StageReport | null>(null);
   const [subjectFilter, setSubjectFilter] = useState("all");
   const [uploadPercent, setUploadPercent] = useState<number | null>(null);
   const [examDocument, setExamDocument] = useState<ExamDocument | null>(null);
@@ -1005,6 +1050,27 @@ function TasksPanel(props: {
     setPickPublisher(next.publisher);
     setPickEdition(next.edition);
   };
+
+  useEffect(() => {
+    if (!props.activeChildId) {
+      setStageReports([]);
+      setActiveReport(null);
+      return;
+    }
+    let active = true;
+    void learnApi
+      .stageReports(props.activeChildId, 0, 50)
+      .then(page => {
+        if (!active) return;
+        setStageReports(page.items);
+      })
+      .catch(() => {
+        if (active) setStageReports([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [props.activeChildId]);
 
   useEffect(() => {
     setUnitChoice("");
@@ -1180,27 +1246,12 @@ function TasksPanel(props: {
   const unanalyzedCount = props.activeTask
     ? props.activeTask.images.filter(item => !item.analyzed).length
     : 0;
-  const keyword = taskFilter.trim().toLowerCase();
-  const filteredTasks = [...props.tasks]
-    .sort((a, b) => Number(a.deprecated) - Number(b.deprecated))
-    .filter(task => {
-      if (!keyword) return true;
-      const haystack = [
-        task.title,
-        task.examDate ?? "",
-        task.unitLabel,
-        task.unitNo !== null ? `单元 ${task.unitNo}` : "",
-        STATUS_LABEL[task.status] ?? task.status,
-        task.deprecated ? "已废弃" : "",
-      ].join(" ").toLowerCase();
-      return haystack.includes(keyword);
-    });
   const subjectTabs = sortSubjects(
     distinctValues(props.tasks.map(task => task.subject).filter(value => value.trim() !== "")),
   );
-  const visibleTasks = filteredTasks.filter(
-    task => subjectFilter === "all" || (task.subject || "") === subjectFilter,
-  );
+  const visibleTasks = [...props.tasks]
+    .sort((a, b) => Number(a.deprecated) - Number(b.deprecated))
+    .filter(task => subjectFilter === "all" || (task.subject || "") === subjectFilter);
   const removeTask = async () => {
     const task = props.activeTask;
     if (!task || !task.deprecated) return;
@@ -1251,72 +1302,152 @@ function TasksPanel(props: {
         onError={props.onError}
       />
 
-      <section className="learn-card">
+      <section className="learn-card learn-history-panel">
         <div className="learn-card-head">
           <h2>选择学生</h2>
-          <button
-            className="learn-primary"
-            disabled={!child}
-            onClick={() => {
-              resetNewTaskForm();
-              setNewTaskOpen(true);
-            }}
-          >
-            新建作业
-          </button>
-        </div>
-        <div className="learn-chips">
-          {props.children.map(c => (
+          <div className="learn-head-actions">
             <button
-              key={c.id}
-              className={c.id === props.activeChildId ? "chip active" : "chip"}
-              onClick={() => props.onSelectChild(c.id)}
+              className="learn-primary"
+              disabled={!child}
+              onClick={() => {
+                resetNewTaskForm();
+                setNewTaskOpen(true);
+              }}
             >
-              {c.name}
-              {c.grades.filter(g => g.effective).length > 0
-                ? ` · ${c.grades.filter(g => g.effective).map(g => `${g.subject}${g.grade}`).join("/")}`
-                : ""}
+              新建作业
             </button>
-          ))}
-          {props.children.length === 0 && <span className="empty">先在「学生档案」里添加学生。</span>}
+            <button
+              className="learn-secondary"
+              disabled={!child}
+              onClick={() => setStageModalOpen(true)}
+            >
+              生成阶段汇总
+            </button>
+          </div>
         </div>
+        <div className="learn-subject-tiles" role="group" aria-label="选择学生">
+          {props.children.map(c => {
+            const effectiveList = c.grades.filter(g => g.effective);
+            return (
+              <button
+                key={c.id}
+                type="button"
+                className={`learn-subject-tile learn-student-tile${c.id === props.activeChildId ? " active" : ""}`}
+                style={{ borderLeftColor: studentColor(c.id || c.name) }}
+                aria-expanded={c.id === props.activeChildId ? props.historyVisible : undefined}
+                onClick={() => {
+                  if (c.id === props.activeChildId) {
+                    props.onHistoryVisibleChange(!props.historyVisible);
+                  } else {
+                    props.onSelectChild(c.id);
+                    props.onHistoryVisibleChange(true);
+                    props.onStageSubjectFilterChange("all");
+                  }
+                }}
+              >
+                <strong>{c.name}</strong>
+                <small>
+                  {effectiveList.length > 0
+                    ? effectiveList.map(g => `${g.subject}${g.grade}`).join("/")
+                    : c.grades.length > 0
+                      ? c.grades.map(g => `${g.subject}${g.grade}`).join("/")
+                      : "未设置年级"}
+                  {c.id === props.activeChildId && props.historyVisible ? " · 已展开" : ""}
+                </small>
+              </button>
+            );
+          })}
+        </div>
+        {props.children.length === 0 && <span className="empty">先在「学生档案」里添加学生。</span>}
         {child && !effectiveGrade && <p className="learn-warn">该学生还没有生效年级，请先在「学生档案」里设置。</p>}
-      </section>
 
-      <Section
-        title="历史作业"
-        subtitle={`共 ${props.tasks.length} 次作业，点击查看详情`}
-        defaultOpen
-        storageKey="triagedeck.learn.section.history"
-      >
-        <div className="learn-subject-tabs" role="tablist" aria-label="按学科筛选">
-          <button
-            className={subjectFilter === "all" ? "active" : ""}
-            onClick={() => setSubjectFilter("all")}
-          >
-            全部
-          </button>
+      {props.historyVisible && (
+      <>
+        <div className="learn-subject-tiles" role="group" aria-label="按学科筛选">
           {subjectTabs.map(subject => (
-            <button
-              key={subject}
-              className={subjectFilter === subject ? "active" : ""}
-              onClick={() => setSubjectFilter(subject)}
-            >
-              {subject}
-            </button>
+            <Fragment key={`subject-pair-${subject}`}>
+              <button
+                type="button"
+                className={`learn-subject-tile${subjectFilter === subject ? " active" : ""}`}
+                style={{ borderLeftColor: subjectColor(subject) }}
+                aria-pressed={subjectFilter === subject}
+                title={subjectFilter === subject ? "再次点击取消学科筛选" : `只看${subject}作业`}
+                onClick={() => {
+                  setSubjectFilter(prev => (prev === subject ? "all" : subject));
+                  props.onStageSubjectFilterChange("all");
+                }}
+              >
+                <strong>{subject}</strong>
+                <small>
+                  {props.tasks.filter(task => (task.subject || "") === subject).length} 次作业
+                  {subjectFilter === subject ? " · 已筛选" : ""}
+                </small>
+              </button>
+              <button
+                type="button"
+                className={`learn-subject-tile learn-summary-tile${props.stageSubjectFilter === subject ? " active" : ""}`}
+                style={{ borderLeftColor: subjectColor(subject) }}
+                aria-pressed={props.stageSubjectFilter === subject}
+                title={
+                  props.stageSubjectFilter === subject
+                    ? "再次点击取消阶段汇总筛选"
+                    : `只看${subject}阶段汇总`
+                }
+                onClick={() => {
+                  props.onStageSubjectFilterChange(
+                    props.stageSubjectFilter === subject ? "all" : subject,
+                  );
+                  setSubjectFilter("all");
+                }}
+              >
+                <strong>{subject}汇总</strong>
+                <small>
+                  {props.stageSubjectFilter === subject ? "已筛选" : "按学科筛选阶段汇总"}
+                </small>
+              </button>
+            </Fragment>
           ))}
         </div>
-        <input
-          className="learn-task-filter"
-          value={taskFilter}
-          onChange={e => setTaskFilter(e.target.value)}
-          placeholder="按关键字过滤历史作业"
-        />
-        <ul>
+        {props.stageSubjectFilter !== "all" && (
+          <ul className="learn-history-list learn-report-list">
+            {stageReports
+              .filter(report => {
+                const subjectById = new Map(props.tasks.map(task => [task.id, task.subject || ""]));
+                return (report.tasks ?? []).some(task => subjectById.get(task.id) === props.stageSubjectFilter);
+              })
+              .map(report => (
+                <li
+                  key={report.id}
+                  style={{ borderLeftColor: subjectColor(props.stageSubjectFilter) }}
+                  onClick={() => setActiveReport(report)}
+                >
+                  <div className="learn-task-line">
+                    <strong>{report.from} ~ {report.to}</strong>
+                    <span className="learn-status">{report.taskCount} 次作业</span>
+                  </div>
+                  <small>
+                    {report.tasks?.length
+                      ? report.tasks.map(t => t.title).join("、")
+                      : `${report.taskCount} 个任务`}
+                  </small>
+                  <small>{new Date(report.createdAt).toLocaleString()}</small>
+                </li>
+              ))}
+            {stageReports.filter(report => {
+              const subjectById = new Map(props.tasks.map(task => [task.id, task.subject || ""]));
+              return (report.tasks ?? []).some(task => subjectById.get(task.id) === props.stageSubjectFilter);
+            }).length === 0 && (
+              <li className="empty">「{props.stageSubjectFilter}」下还没有阶段汇总记录。</li>
+            )}
+          </ul>
+        )}
+        {props.stageSubjectFilter === "all" && (
+        <ul className="learn-history-list">
           {visibleTasks.map(task => (
             <li
               key={task.id}
               className={`${task.id === props.activeTask?.id ? "active " : ""}${task.deprecated ? "deprecated" : ""}`}
+              style={task.subject ? { borderLeftColor: subjectColor(task.subject) } : undefined}
               onClick={() => props.onSelectTask(task.id)}
             >
               <div className="learn-task-line">
@@ -1342,7 +1473,10 @@ function TasksPanel(props: {
           {props.tasks.length === 0 && <li className="empty">还没有作业记录。</li>}
           {props.tasks.length > 0 && visibleTasks.length === 0 && <li className="empty">没有匹配的作业。</li>}
         </ul>
-      </Section>
+        )}
+      </>
+      )}
+      </section>
 
       {props.activeTask && (
         <div className="learn-drawer-backdrop" onClick={() => props.onSelectTask(null)}>
@@ -1438,6 +1572,7 @@ function TasksPanel(props: {
               <details className="learn-more-actions">
                 <summary>更多操作</summary>
                 <div className="learn-more-actions-body">
+                  <div className="learn-more-actions-row">
                   <button className="learn-secondary" onClick={openMetaEditor}>
                     编辑信息
                   </button>
@@ -1483,6 +1618,8 @@ function TasksPanel(props: {
                       彻底删除任务
                     </button>
                   )}
+                  <div ref={setMoreActionsHost} className="learn-more-actions-extra" />
+                  </div>
                   {props.activeTask.stats && (
                     <div className="learn-stats">
                       <label className="learn-stats-toggle">
@@ -1509,7 +1646,6 @@ function TasksPanel(props: {
                       )}
                     </div>
                   )}
-                  <div ref={setMoreActionsHost} className="learn-more-actions-extra" />
                 </div>
               </details>
               {editingMeta && (
@@ -1660,6 +1796,46 @@ function TasksPanel(props: {
             </>
             </aside>
         </div>
+      )}
+
+      {activeReport && (
+        <Modal
+          title={`阶段汇总 ${activeReport.from} ~ ${activeReport.to}`}
+          ariaLabel="阶段汇总详情"
+          closeLabel="关闭"
+          onClose={() => setActiveReport(null)}
+          overlayClassName="learn-dialog-overlay"
+          dialogClassName="learn-dialog learn-dialog-wide"
+          headerClassName="learn-dialog-header"
+        >
+          <div className="learn-dialog-body">
+            <div className="stage-report-meta">
+              <IdLine label="汇总 ID" value={activeReport.id} />
+              <span>时间窗口：{activeReport.from} ~ {activeReport.to}</span>
+              <span>
+                包含作业（{activeReport.taskCount}）：
+                {activeReport.tasks?.length
+                  ? activeReport.tasks
+                      .map(t => `${t.title}${t.examDate ? `（${t.examDate}）` : ""}`)
+                      .join("、")
+                  : `${activeReport.taskCount} 个任务`}
+              </span>
+              <span>生成时间：{new Date(activeReport.createdAt).toLocaleString()}</span>
+            </div>
+            <MarkdownView text={activeReport.content} />
+          </div>
+        </Modal>
+      )}
+
+      {stageModalOpen && child && (
+        <StageReportDialog
+          childId={child.id}
+          tasks={props.tasks}
+          subjectFilter={subjectFilter}
+          modelId={props.modelId}
+          onError={props.onError}
+          onClose={() => setStageModalOpen(false)}
+        />
       )}
 
       {newTaskOpen && (
@@ -1844,70 +2020,47 @@ function saveStageWindow(from: string, to: string) {
   }
 }
 
-/** 阶段汇总独立标签页（ADR-0058 #96 / ADR-0061 #99 #100）。 */
-function StageReportPanel(props: {
-  children: Child[];
-  activeChildId: string | null;
+/** 生成阶段汇总弹窗：学生档案页触发，生成后回到阶段汇总页查看。 */
+function StageReportDialog(props: {
+  childId: string;
   tasks: Task[];
+  subjectFilter: string;
   modelId: string;
   onError: (message: string) => void;
+  onClose: () => void;
 }) {
   const [stageFrom, setStageFrom] = useState(() => readStageWindow().from);
   const [stageTo, setStageTo] = useState(() => readStageWindow().to);
-  const [stageModalOpen, setStageModalOpen] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
-  const [reports, setReports] = useState<StageReport[]>([]);
-  const [activeReport, setActiveReport] = useState<StageReport | null>(null);
   const [generating, setGenerating] = useState(false);
-  const child = props.children.find(c => c.id === props.activeChildId) ?? null;
 
   useEffect(() => {
     saveStageWindow(stageFrom, stageTo);
   }, [stageFrom, stageTo]);
 
-  useEffect(() => {
-    if (!child) {
-      setReports([]);
-      setActiveReport(null);
-      return;
-    }
-    let active = true;
-    void learnApi
-      .stageReports(child.id, 0, 50)
-      .then(page => {
-        if (!active) return;
-        setReports(page.items);
-        setActiveReport(prev => {
-          if (prev && page.items.some(item => item.id === prev.id)) return prev;
-          return page.items[0] ?? null;
-        });
-      })
-      .catch(e => props.onError(e instanceof Error ? e.message : String(e)));
-    return () => {
-      active = false;
-    };
-  }, [child?.id]);
-
-  const canGenerate = !!child && (selected.length > 0 || (!!stageFrom && !!stageTo));
+  const selectableTasks = props.tasks.filter(
+    t =>
+      !t.deprecated &&
+      (t.status === "ANALYZED" || t.status === "SUMMARIZED") &&
+      (props.subjectFilter === "all" || (t.subject || "") === props.subjectFilter),
+  );
+  const canGenerate = selected.length > 0 || (!!stageFrom && !!stageTo);
 
   const generate = async () => {
-    if (!child || !canGenerate || generating) return;
+    if (!canGenerate || generating) return;
     setGenerating(true);
     try {
-      const report = await learnApi.createStageReport(
+      await learnApi.createStageReport(
         {
-          childId: child.id,
+          childId: props.childId,
           from: stageFrom || undefined,
           to: stageTo || undefined,
           taskIds: selected,
         },
         props.modelId,
       );
-      setActiveReport(report);
-      setReports(prev => [report, ...prev.filter(item => item.id !== report.id)]);
       saveStageWindow(stageFrom, stageTo);
-      setStageModalOpen(false);
-      setSelected([]);
+      props.onClose();
     } catch (e) {
       props.onError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -1916,125 +2069,64 @@ function StageReportPanel(props: {
   };
 
   return (
-    <main className="learn-main">
-      <div className="learn-card-head stage-report-toolbar">
-        <h2>阶段汇总</h2>
-        <button
-          type="button"
-          className="learn-primary"
-          onClick={() => setStageModalOpen(true)}
-        >
-          生成阶段汇总
-        </button>
-      </div>
-
-      <div className="learn-split">
-        <Section title="历史阶段汇总" defaultOpen storageKey="triagedeck.learn.section.stageHistory">
-          <ul className="stage-timeline">
-            {reports.map(report => (
-              <li
-                key={report.id}
-                className={activeReport?.id === report.id ? "active" : ""}
-                onClick={() => setActiveReport(report)}
-              >
-                <div className="learn-task-line">
-                  <strong>{report.from} ~ {report.to}</strong>
-                  <span className="learn-status">{report.taskCount} 次作业</span>
-                </div>
-                <small>
-                  {report.tasks?.length
-                    ? report.tasks.map(t => t.title).join("、")
-                    : `${report.taskCount} 个任务`}
-                </small>
-                <small>{new Date(report.createdAt).toLocaleString()}</small>
-              </li>
-            ))}
-            {reports.length === 0 && <li className="empty">还没有阶段汇总记录。</li>}
-          </ul>
-        </Section>
-
-        <section className="learn-card learn-detail">
-          {!activeReport && <p className="empty">生成或选择一条阶段汇总查看结果。</p>}
-          {activeReport && (
-            <>
-              <div className="stage-report-meta">
-                <IdLine label="汇总 ID" value={activeReport.id} />
-                <span>时间窗口：{activeReport.from} ~ {activeReport.to}</span>
-                <span>
-                  包含作业（{activeReport.taskCount}）：
-                  {activeReport.tasks?.length
-                    ? activeReport.tasks
-                        .map(t => `${t.title}${t.examDate ? `（${t.examDate}）` : ""}`)
-                        .join("、")
-                    : `${activeReport.taskCount} 个任务`}
-                </span>
-                <span>生成时间：{new Date(activeReport.createdAt).toLocaleString()}</span>
-              </div>
-              <MarkdownView text={activeReport.content} />
-            </>
-          )}
-        </section>
-      </div>
-
-      {stageModalOpen && (
-        <Modal
-          title="生成阶段汇总"
-          ariaLabel="生成阶段汇总"
-          closeLabel="关闭"
-          onClose={() => setStageModalOpen(false)}
-          overlayClassName="learn-dialog-overlay"
-          dialogClassName="learn-dialog learn-dialog-wide"
-          headerClassName="learn-dialog-header"
-        >
-          <div className="learn-dialog-body">
-            <p className="learn-hint">
-              选择时间窗口（或勾选下面的作业），汇总这段时间的进步与重复错误。上次选择的时间窗口会自动填入。
-            </p>
-            <div className="learn-form">
+    <Modal
+      title="生成阶段汇总"
+      ariaLabel="生成阶段汇总"
+      closeLabel="关闭"
+      onClose={props.onClose}
+      overlayClassName="learn-dialog-overlay"
+      dialogClassName="learn-dialog learn-dialog-wide"
+      headerClassName="learn-dialog-header"
+    >
+      <div className="learn-dialog-body">
+        <p className="learn-hint">
+          选择时间窗口（或勾选下面的作业），汇总这段时间的进步与重复错误。上次选择的时间窗口会自动填入。
+        </p>
+        <div className="learn-form">
+          <label>
+            从
+            <input type="date" value={stageFrom} onChange={e => setStageFrom(e.target.value)} />
+          </label>
+          <label>
+            到
+            <input type="date" value={stageTo} onChange={e => setStageTo(e.target.value)} />
+          </label>
+        </div>
+        <ul className="learn-selectable">
+          {selectableTasks.map(t => (
+            <li key={t.id}>
               <label>
-                从
-                <input type="date" value={stageFrom} onChange={e => setStageFrom(e.target.value)} />
+                <input
+                  type="checkbox"
+                  checked={selected.includes(t.id)}
+                  onChange={e =>
+                    setSelected(prev => (e.target.checked ? [...prev, t.id] : prev.filter(id => id !== t.id)))
+                  }
+                />
+                {t.title}（{t.examDate ?? new Date(t.createdAt).toLocaleDateString()}）
               </label>
-              <label>
-                到
-                <input type="date" value={stageTo} onChange={e => setStageTo(e.target.value)} />
-              </label>
-            </div>
-            <ul className="learn-selectable">
-              {props.tasks
-                .filter(t => !t.deprecated && (t.status === "ANALYZED" || t.status === "SUMMARIZED"))
-                .map(t => (
-                  <li key={t.id}>
-                    <label>
-                      <input
-                        type="checkbox"
-                        checked={selected.includes(t.id)}
-                        onChange={e =>
-                          setSelected(prev => (e.target.checked ? [...prev, t.id] : prev.filter(id => id !== t.id)))
-                        }
-                      />
-                      {t.title}（{t.examDate ?? new Date(t.createdAt).toLocaleDateString()}）
-                    </label>
-                  </li>
-                ))}
-            </ul>
-            {props.tasks.filter(t => !t.deprecated && (t.status === "ANALYZED" || t.status === "SUMMARIZED")).length === 0 && (
-              <p className="empty">还没有可汇总的作业。</p>
-            )}
-            <div className="learn-dialog-actions">
-              <button
-                type="button"
-                className="learn-primary"
-                disabled={!canGenerate || generating}
-                onClick={() => void generate()}
-              >
-                {generating ? "生成中…" : "生成阶段汇总"}
-              </button>
-            </div>
-          </div>
-        </Modal>
-      )}
-    </main>
+            </li>
+          ))}
+        </ul>
+        {selectableTasks.length === 0 && (
+          <p className="empty">
+            {props.subjectFilter === "all"
+              ? "还没有可汇总的作业。"
+              : `「${props.subjectFilter}」下还没有可汇总的作业。`}
+          </p>
+        )}
+        <div className="learn-dialog-actions">
+          <button
+            type="button"
+            className="learn-primary"
+            disabled={!canGenerate || generating}
+            onClick={() => void generate()}
+          >
+            {generating ? "生成中…" : "生成阶段汇总"}
+          </button>
+        </div>
+      </div>
+    </Modal>
   );
 }
 
@@ -2227,6 +2319,7 @@ function TextbookPanel(props: {
   const [metaPublisher, setMetaPublisher] = useState(TEXTBOOK_PUBLISHERS[0]);
   const [metaPublisherCustom, setMetaPublisherCustom] = useState("");
   const [metaEdition, setMetaEdition] = useState("");
+  const [importOpen, setImportOpen] = useState(false);
 
   const publisherValue = metaPublisher === CUSTOM_PUBLISHER ? metaPublisherCustom.trim() : metaPublisher;
   const generatedTitle =
@@ -2431,35 +2524,46 @@ function TextbookPanel(props: {
 
   return (
     <main className="learn-main">
-      <Section
-        title="教材知识库"
-        subtitle="仓库自带的是自编示例教材；真实教材由管理员导入已获授权的内容。错题定位会在这些章节与知识点里检索。"
-        defaultOpen
-        storageKey="triagedeck.learn.section.textbooks"
-      >
-        <ul className="learn-textbooks">
+      <section className="learn-card">
+        <div className="learn-subject-tiles" role="group" aria-label="教材知识库">
+          {props.canCurate && (
+            <button
+              type="button"
+              className={`learn-subject-tile learn-import-tile${importOpen ? " active" : ""}`}
+              aria-expanded={importOpen}
+              onClick={() => setImportOpen(prev => !prev)}
+            >
+              <strong>导入 / 更新教材</strong>
+              <small>{importOpen ? "点击收起导入表单" : "JSON / docx / pdf"}</small>
+            </button>
+          )}
           {textbooks.map(book => (
-            <li key={book.id}>
-              <button onClick={() => void learnApi.textbook(book.id).then(setDetail).catch(fail)}>
-                <strong>{book.title}</strong>
-                <span>
-                  {book.subject} · {book.grade} · {book.publisher || "未标注出版社"}
-                </span>
-                <small>
-                  {book.chapterCount} 章 / {book.knowledgePointCount} 个知识点 / {book.chunkCount} 条切片 ·{" "}
-                  {book.source === "BUILTIN" ? "内置示例" : "已导入"}
-                </small>
-              </button>
-            </li>
+            <button
+              key={book.id}
+              type="button"
+              className={`learn-subject-tile${detail?.id === book.id ? " active" : ""}`}
+              style={{ borderLeftColor: subjectColor(book.subject) }}
+              title={`${book.subject} · ${book.grade} · ${book.publisher || "未标注出版社"}`}
+              onClick={() => void learnApi.textbook(book.id).then(setDetail).catch(fail)}
+            >
+              <strong>{book.title}</strong>
+              <small>
+                {book.subject} · {book.grade} · {book.publisher || "未标注出版社"}
+              </small>
+              <small>
+                {book.chapterCount} 章 / {book.knowledgePointCount} 个知识点 ·{" "}
+                {book.source === "BUILTIN" ? "内置示例" : "已导入"}
+              </small>
+            </button>
           ))}
-          {textbooks.length === 0 && <li className="empty">还没有教材。</li>}
-        </ul>
-      </Section>
+        </div>
+        {textbooks.length === 0 && <span className="empty">还没有教材。</span>}
+      </section>
 
-      {props.canCurate && (
+      {props.canCurate && importOpen && (
         <Section
           title="导入 / 更新教材"
-          defaultOpen={false}
+          defaultOpen
           storageKey="triagedeck.learn.section.importTextbook"
         >
           <p className="learn-hint">

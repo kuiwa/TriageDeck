@@ -795,6 +795,15 @@ export function AnnotationCanvas(props: {
         ref={tabsRef}
         className={`annotator-tabs${canReorderImages ? " annotator-tabs-reorderable" : ""}`}
       >
+        <button
+          type="button"
+          className={`annotator-mode-toggle${editMode ? " active" : ""}`}
+          aria-pressed={editMode}
+          title={editMode ? "当前可框选、拖动、缩放、编辑标注，点击切回浏览" : "当前为浏览模式，不会误触标注，点击进入编辑标注"}
+          onClick={() => switchEditMode(!editMode)}
+        >
+          {editMode ? "完成编辑" : "编辑标注"}
+        </button>
         {task.images.map((item, index) => (
           <button
             key={item.id}
@@ -892,34 +901,6 @@ export function AnnotationCanvas(props: {
           </div>
         </div>,
         props.moreActionsHost,
-      )}
-
-      {!hidePage && !hideImage && (
-        <div className="annotator-mode-bar no-print">
-          <div className="exam-view-tabs" role="tablist" aria-label="标注交互模式">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={!editMode}
-              className={!editMode ? "learn-primary" : "learn-secondary"}
-              onClick={() => switchEditMode(false)}
-            >
-              浏览
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={editMode}
-              className={editMode ? "learn-primary" : "learn-secondary"}
-              onClick={() => switchEditMode(true)}
-            >
-              编辑标注
-            </button>
-          </div>
-          <span className="annotator-mode-hint">
-            {editMode ? "可框选、拖动、缩放、编辑标注" : "滑动浏览图片，不会误触标注"}
-          </span>
-        </div>
       )}
 
       {!hidePage && activeImageAnnotations.length > 0 && (

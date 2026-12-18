@@ -13,7 +13,7 @@
 
 ## 决策
 
-1. 标注画布增加显式「浏览 / 编辑标注」模式开关，默认**浏览**态。
+1. 标注画布增加单按钮「编辑标注 / 完成编辑」开关，默认**浏览**态；按钮放在页号 tab 行最前面。
 2. 浏览态：`annotator-surface` 使用 `viewing` 类（`touch-action: auto`、`.box { pointer-events: none }`），
    `onPointerDown/onPointerMove` 与框交互直接返回，不框选、不选中、不拖动/缩放，单指滑动即原生滚动浏览；
    标注框仍可见，缩放/隐藏按钮可用，编辑表单不渲染。
@@ -24,8 +24,8 @@
 
 ## 契约/代码改动清单
 
-- 前端：`AnnotationCanvas.tsx`（`editMode` 状态、模式开关、浏览态禁用画布/框交互、列表点选进入编辑态）、
-  `learn.css`（`.annotator-mode-bar`、`.annotator-mode-hint`）
+- 前端：`AnnotationCanvas.tsx`（`editMode` 状态、页号行首单按钮开关、浏览态禁用画布/框交互、列表点选进入编辑态）、
+  `learn.css`（`.annotator-tabs` 换行与 `.annotator-mode-toggle` 样式；页码拖拽仅作用于 `[data-tab-index]` 按钮）
 - 无后端/接口/契约/OpenAPI 变更
 - 文档：本 ADR
 
@@ -46,5 +46,5 @@
 
 ## 提交记录
 
-- commit-id：（待回填）
+- commit-id：`69cf0eb`
 - 提交信息：`T179(learn): 标注画布浏览/编辑模式切换`

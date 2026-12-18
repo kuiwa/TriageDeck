@@ -481,6 +481,8 @@
 
 .annotator-tabs {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 6px;
   margin-bottom: 8px;
 }
@@ -630,19 +632,6 @@
 .legend-deleted::before {
   border-color: #6b7280;
   background: rgba(107, 114, 128, 0.2);
-}
-
-.annotator-mode-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 8px;
-}
-
-.annotator-mode-hint {
-  font-size: 12px;
-  color: #6b7280;
 }
 
 .annotator-surface {
@@ -842,22 +831,14 @@
   list-style: none;
   padding: 0;
   margin: 0 0 10px;
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
   gap: 6px;
 }
 
 .annotator-list li {
-  border-left: 4px solid transparent;
+  border-left: 4px solid #dc2626;
   border-radius: 10px;
-}
-
-.annotator-list li.source-model {
-  border-left-color: #3b5bdb;
-}
-
-.annotator-list li.source-manual {
-  border-left-color: #16a34a;
 }
 
 .annotator-list li.source-correct {
@@ -867,6 +848,7 @@
 
 .annotator-list button {
   width: 100%;
+  height: 100%;
   text-align: left;
   border: 1px solid #eceef5;
   border-radius: 10px;
@@ -1385,14 +1367,150 @@
 }
 
 /* ADR-0061 #98 #101 #104 #105：历史作业过滤/废弃/错题集与阶段汇总 */
-.learn-task-filter {
-  width: 100%;
+.learn-history-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 8px;
+  max-height: 460px;
+  overflow: auto;
+}
+
+.learn-history-list li {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
   box-sizing: border-box;
-  padding: 7px 10px;
-  margin-bottom: 10px;
-  border: 1px solid #cbd5e1;
-  border-radius: 8px;
+  border: 1px solid #eceef5;
+  border-left: 4px solid #94a3b8;
+  border-radius: 10px;
+  background: #fff;
+  padding: 8px 12px;
+  cursor: pointer;
+}
+
+.learn-history-list li:hover {
+  border-color: #c7d2fe;
+}
+
+.learn-history-list li.active {
+  border-color: #a5b4fc;
+  background: #f5f7ff;
+}
+
+.learn-history-list li.deprecated {
+  opacity: 0.55;
+  filter: grayscale(1);
+}
+
+.learn-subject-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.learn-subject-tiles .learn-subject-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+  box-sizing: border-box;
+  min-height: 54px;
+  padding: 8px 12px;
+  border: 1px solid #eceef5;
+  border-left: 4px solid #94a3b8;
+  border-radius: 10px;
+  background: #fafbff;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.learn-subject-tiles .learn-subject-tile:hover {
+  border-color: #c7d2fe;
+  background: #f2f5ff;
+}
+
+.learn-subject-tiles .learn-subject-tile.active {
+  border-color: #a5b4fc;
+  background: #eef2ff;
+  box-shadow: inset 0 0 0 1px #a5b4fc;
+  font-weight: 600;
+}
+
+.learn-history-list li.empty {
+  grid-column: 1 / -1;
+  cursor: default;
+  border-style: dashed;
+  color: #6b7280;
+}
+
+.learn-history-list .learn-task-line {
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+
+.learn-history-list .learn-task-line strong {
+  overflow-wrap: anywhere;
+}
+
+.learn-history-list .learn-task-tags {
+  flex-wrap: wrap;
+}
+
+.learn-history-list small {
+  font-size: 12px;
+}
+
+.stage-subject-tiles {
+  margin-top: 8px;
+  margin-bottom: 0;
+}
+
+.learn-report-list {
+  margin-bottom: 8px;
+}
+
+.learn-import-tile {
+  border-style: dashed;
+  background: #fafbff;
+}
+
+.learn-subject-tiles .learn-subject-tile strong {
+  overflow-wrap: anywhere;
+}
+
+.learn-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.learn-subject-tiles .learn-summary-tile {
+  border-style: dashed;
+  background: #fafbff;
+}
+
+.learn-subject-tiles .learn-summary-tile strong {
   font-size: 13px;
+  font-weight: 600;
+  color: #4b5563;
+}
+
+.learn-subject-tiles .learn-summary-tile.active strong {
+  color: #2f45c5;
+}
+
+.learn-history-panel {
+  margin-bottom: 14px;
 }
 
 .learn-task-tags {
@@ -1839,43 +1957,159 @@
 }
 
 .learn-more-actions {
-  margin: 8px 0 12px;
-  padding: 8px 12px;
-  border: 1px solid #e5e7ef;
-  border-radius: 10px;
+  margin: 10px 0 14px;
+  border: 1px solid #e2e6f3;
+  border-radius: 14px;
   background: #fff;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
   font-size: 13px;
+  overflow: hidden;
 }
 
 .learn-more-actions summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
   cursor: pointer;
-  color: #4b5563;
+  user-select: none;
+  list-style: none;
+  font-weight: 600;
+  color: #2f3b52;
+  background: linear-gradient(180deg, #f7f9ff 0%, #ffffff 100%);
+}
+
+.learn-more-actions summary::-webkit-details-marker {
+  display: none;
+}
+
+.learn-more-actions summary::before {
+  content: "▸";
+  display: inline-block;
+  font-size: 11px;
+  color: #5b6b8c;
+  transition: transform 0.15s ease;
+}
+
+.learn-more-actions[open] summary::before {
+  transform: rotate(90deg);
+}
+
+.learn-more-actions[open] summary {
+  border-bottom: 1px solid #eef0f7;
+}
+
+.learn-more-actions summary:hover {
+  color: #1f2a44;
 }
 
 .learn-more-actions-body {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
+  flex-direction: column;
   gap: 8px;
-  margin-top: 10px;
+  padding: 8px 10px 10px;
+  background: #fcfcfe;
+}
+
+.learn-more-actions-row {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+  -webkit-overflow-scrolling: touch;
+}
+
+.learn-more-actions-row > .learn-secondary,
+.learn-more-actions-row > .learn-danger {
+  flex: 0 0 auto;
+  min-height: 30px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 1.2;
+  text-align: center;
+  white-space: nowrap;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.learn-more-actions-row .learn-secondary:hover:not(:disabled) {
+  border-color: #b9c4f5;
+  background: #f2f5ff;
+  color: #2f45c5;
+  box-shadow: 0 1px 3px rgba(47, 69, 197, 0.12);
+}
+
+.learn-more-actions-row .learn-secondary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.learn-more-actions-row .learn-danger:hover:not(:disabled) {
+  background: #fef2f2;
+  border-color: #fca5a5;
 }
 
 .learn-more-actions-extra {
   display: contents;
 }
 
-.learn-more-actions-body .learn-stats {
-  width: 100%;
-  margin: 0;
+.learn-more-actions-row .annotator-more-actions-body {
+  display: contents;
 }
 
-.learn-more-actions-body .annotator-more-actions-body {
-  display: flex;
-  flex-wrap: wrap;
+.learn-more-actions-body .learn-stats {
+  margin: 0;
+  padding: 6px 8px;
+  border-color: #e6e8f0;
+  background: #fff;
+}
+
+.learn-more-actions-row .annotator-more-actions-body > .learn-secondary {
+  flex: 0 0 auto;
+  min-height: 30px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.learn-more-actions-row .annotator-more-actions-body > .learn-secondary:hover:not(:disabled) {
+  border-color: #b9c4f5;
+  background: #f2f5ff;
+  color: #2f45c5;
+  box-shadow: 0 1px 3px rgba(47, 69, 197, 0.12);
+}
+
+.learn-more-actions-row .annotator-more-actions-body .annotator-zoom {
+  flex: 0 0 auto;
+  display: inline-flex;
   align-items: center;
-  gap: 8px;
-  width: 100%;
-  margin-top: 0;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid #e2e6f3;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.learn-more-actions-row .annotator-more-actions-body .annotator-zoom button {
+  border: none;
+  background: transparent;
+  padding: 3px 6px;
+  border-radius: 6px;
+  font-size: 12px;
+}
+
+.learn-more-actions-row .annotator-more-actions-body .annotator-zoom button:hover:not(:disabled) {
+  background: #f2f5ff;
+}
+
+.learn-more-actions-row .annotator-more-actions-body .annotator-zoom span {
+  min-width: 36px;
+  text-align: center;
+  font-size: 12px;
+  color: #4b5563;
 }
 
 .learn-secondary {
@@ -2321,10 +2555,24 @@
   color: #b45309;
 }
 
-.annotator-tabs-reorderable button {
+.annotator-tabs-reorderable button[data-tab-index] {
   touch-action: none;
   user-select: none;
   cursor: grab;
+}
+
+.annotator-tabs .annotator-mode-toggle {
+  border-color: #a5b4fc;
+  background: #eef2ff;
+  color: #2f45c5;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.annotator-tabs .annotator-mode-toggle.active {
+  background: #2f45c5;
+  border-color: #2f45c5;
+  color: #fff;
 }
 
 .annotator-tabs button.dragging {

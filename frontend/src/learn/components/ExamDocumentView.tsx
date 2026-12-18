@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import {
   examAssetObjectUrl,
@@ -28,8 +28,10 @@ export function ExamDocumentView(props: {
 }) {
   const [mode, setMode] = useState<ViewMode>(props.initialMode ?? "full");
   const [printing, setPrinting] = useState(false);
+  const [printSeq, setPrintSeq] = useState(0);
   const [printMode, setPrintMode] = useState<ViewMode>("full");
   const [printSelection, setPrintSelection] = useState<string[] | null>(null);
+  const printOwnerId = useRef(`exam-print-${Math.random().toString(36).slice(2)}`);
   const [editMode, setEditMode] = useState(false);
   const [cleaned, setCleaned] = useState(true);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -40,15 +42,20 @@ export function ExamDocumentView(props: {
   const [addingText, setAddingText] = useState("");
 
   useEffect(() => {
-    if (!printing) return;
-    const finish = () => setPrinting(false);
-    window.addEventListener("afterprint", finish);
+    if (printSeq === 0) return;
     const timer = window.setTimeout(() => window.print(), 80);
-    return () => {
-      window.clearTimeout(timer);
-      window.removeEventListener("afterprint", finish);
+    return () => window.clearTimeout(timer);
+  }, [printSeq]);
+
+  useEffect(() => {
+    const onOtherPrint = (event: Event) => {
+      if ((event as CustomEvent<string>).detail !== printOwnerId.current) {
+        setPrinting(false);
+      }
     };
-  }, [printing]);
+    window.addEventListener("triagedeck:print-start", onOtherPrint);
+    return () => window.removeEventListener("triagedeck:print-start", onOtherPrint);
+  }, []);
 
   const pages = props.document.pages ?? [];
   const removedIds = new Set(props.document.removedIds ?? []);
@@ -436,9 +443,11 @@ export function ExamDocumentView(props: {
   };
 
   const startPrint = (scope: ViewMode, selection: string[] | null = null) => {
+    window.dispatchEvent(new CustomEvent("triagedeck:print-start", { detail: printOwnerId.current }));
     setPrintMode(scope);
     setPrintSelection(selection);
     setPrinting(true);
+    setPrintSeq(prev => prev + 1);
   };
 
   const renderQuestion = (
