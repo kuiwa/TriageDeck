@@ -23,6 +23,9 @@ export function ExamDocumentView(props: {
   const [mode, setMode] = useState<ViewMode>(props.initialMode ?? "full");
   const [printing, setPrinting] = useState(false);
   const [printMode, setPrintMode] = useState<ViewMode>("full");
+  const [printSelection, setPrintSelection] = useState<string[] | null>(null);
+  const [editMode, setEditMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [editingBlockId, setEditingBlockId] = useState<string | null>(null);
   const [editBlockText, setEditBlockText] = useState("");
@@ -59,6 +62,37 @@ export function ExamDocumentView(props: {
       }, 0),
     0,
   );
+
+  const keptQuestions = pages.flatMap(page =>
+    page.sections.flatMap(section =>
+      section.kind === "part" || isRemoved(section.id)
+        ? []
+        : section.questions.filter(question => !isRemoved(question.id)),
+    ),
+  );
+  const keptQuestionIds = new Set(keptQuestions.map(question => question.id));
+  const selectedSet = new Set(selectedIds.filter(id => keptQuestionIds.has(id)));
+  const allSelected = keptQuestions.length > 0 && keptQuestions.every(question => selectedSet.has(question.id));
+
+  const toggleSelected = (questionId: string, checked: boolean) => {
+    setSelectedIds(prev => {
+      const next = new Set(prev);
+      if (checked) next.add(questionId);
+      else next.delete(questionId);
+      return [...next].filter(id => keptQuestionIds.has(id));
+    });
+  };
+
+  const toggleAllSelected = (checked: boolean) => {
+    setSelectedIds(checked ? [...keptQuestionIds] : []);
+  };
+
+  const toggleEditMode = () => {
+    setEditingBlockId(null);
+    setAddingAfter(null);
+    setAddingText("");
+    setEditMode(prev => !prev);
+  };
 
   const toggleRemoved = async (targetId: string, removed: boolean) => {
     if (busyId) return;
@@ -325,8 +359,9 @@ export function ExamDocumentView(props: {
     );
   };
 
-  const startPrint = (scope: ViewMode) => {
+  const startPrint = (scope: ViewMode, selection: string[] | null = null) => {
     setPrintMode(scope);
+    setPrintSelection(selection);
     setPrinting(true);
   };
 
@@ -338,6 +373,7 @@ export function ExamDocumentView(props: {
   ): ReactNode => {
     const removed = isRemoved(question.id);
     if (removed && (printable || scope === "kept")) return null;
+    const selectable = scope === "kept" && !printable && !removed;
     return (
       <div
         key={question.id}
@@ -345,24 +381,36 @@ export function ExamDocumentView(props: {
       >
         {!printable && (
           <div className="exam-question-head no-print">
+            {selectable && (
+              <label className="exam-question-check" title="选择打印">
+                <input
+                  type="checkbox"
+                  checked={selectedSet.has(question.id)}
+                  onChange={event => toggleSelected(question.id, event.target.checked)}
+                  aria-label={`选择第 ${question.number || index + 1} 题`}
+                />
+              </label>
+            )}
             <span className="exam-question-label">
               {question.number ? `第 ${question.number} 题` : `第 ${index + 1} 题`}
             </span>
             {removed && <span className="exam-question-removed-tag">已移除</span>}
-            <button
-              type="button"
-              className="learn-link-button"
-              disabled={busyId === question.id}
-              onClick={() => void toggleRemoved(question.id, !removed)}
-            >
-              {busyId === question.id ? "保存中…" : removed ? "恢复" : "移除"}
-            </button>
+            {editMode && (
+              <button
+                type="button"
+                className="learn-link-button"
+                disabled={busyId === question.id}
+                onClick={() => void toggleRemoved(question.id, !removed)}
+              >
+                {busyId === question.id ? "保存中…" : removed ? "恢复" : "移除"}
+              </button>
+            )}
           </div>
         )}
         {removed ? (
           <div className="exam-question-removed-note">已移除，不显示在全题集与打印中。</div>
         ) : (
-          renderBlocks(question.blocks, "question", question.id, !printable, removedIds)
+          renderBlocks(question.blocks, "question", question.id, editMode && !printable, removedIds)
         )}
       </div>
     );
@@ -373,6 +421,7 @@ export function ExamDocumentView(props: {
     sectionIndex: number,
     scope: ViewMode,
     printable: boolean,
+    selection: Set<string> | null = null,
   ): ReactNode => {
     const isPart = section.kind === "part";
     const sectionRemoved = isRemoved(section.id);
@@ -383,27 +432,31 @@ export function ExamDocumentView(props: {
           {section.title && <h3 className="exam-part-title">{section.title}</h3>}
           {section.shared.length > 0 && (
             <div className="exam-materials">
-              {renderBlocks(section.shared, "materials", section.id ?? `part-${sectionIndex}`, !printable, removedIds)}
+              {renderBlocks(section.shared, "materials", section.id ?? `part-${sectionIndex}`, editMode && !printable, removedIds)}
             </div>
           )}
         </div>
       );
     }
     if (sectionRemoved && (scope === "kept" || printable)) return null;
-    const questions = scope === "kept"
+    let questions = scope === "kept"
       ? section.questions.filter(question => !isRemoved(question.id))
       : section.questions;
+    if (selection) {
+      questions = questions.filter(question => selection.has(question.id));
+      if (questions.length === 0) return null;
+    }
     if (scope === "kept" && questions.length === 0 && !sectionHasKeptContent(section)) {
       return null;
     }
     const containerId = section.id ?? `section-${sectionIndex}`;
     return (
       <section key={sectionIndex} className={`exam-section${sectionRemoved ? " exam-section-is-removed" : ""}`}>
-        {(section.title || (!printable && section.id)) && (
+        {(section.title || (!printable && section.id && editMode)) && (
           <div className="exam-section-head">
             {section.title && <h4 className="exam-section-title">{section.title}</h4>}
             {sectionRemoved && <span className="exam-question-removed-tag">已移除</span>}
-            {!printable && section.id && (
+            {!printable && editMode && section.id && (
               <button
                 type="button"
                 className="learn-link-button no-print"
@@ -419,9 +472,9 @@ export function ExamDocumentView(props: {
           <div className="exam-question-removed-note">已移除，不显示在全题集与打印中。</div>
         ) : (
           <>
-            {section.shared.length > 0 && (
+            {section.shared.length > 0 && (!selection || questions.length > 0) && (
               <div className="exam-materials">
-                {renderBlocks(section.shared, "materials", containerId, !printable, removedIds)}
+                {renderBlocks(section.shared, "materials", containerId, editMode && !printable, removedIds)}
               </div>
             )}
             {questions.map((question, questionIndex) =>
@@ -433,12 +486,19 @@ export function ExamDocumentView(props: {
     );
   };
 
-  const renderDocument = (scope: ViewMode, printable: boolean): ReactNode => (
+  const renderDocument = (
+    scope: ViewMode,
+    printable: boolean,
+    selection: Set<string> | null = null,
+  ): ReactNode => (
     <div className="exam-document-content">
       {pages.map(page => {
-        const sections = scope === "kept"
+        const sections = (scope === "kept"
           ? page.sections.filter(section => sectionHasKeptContent(section))
-          : page.sections;
+          : page.sections
+        ).filter(section =>
+          !selection || section.questions.some(question => selection.has(question.id)),
+        );
         if (scope === "kept" && sections.length === 0) return null;
         return (
           <article key={page.imageId} className="exam-page">
@@ -449,7 +509,7 @@ export function ExamDocumentView(props: {
             )}
             {scope === "full" && renderBlocks(page.intro, "intro", page.imageId, false, removedIds)}
             {sections.map((section, sectionIndex) =>
-              renderSection(section, sectionIndex, scope, printable),
+              renderSection(section, sectionIndex, scope, printable, selection),
             )}
           </article>
         );
@@ -457,7 +517,8 @@ export function ExamDocumentView(props: {
     </div>
   );
 
-  const printContent = () => renderDocument(printMode, true);
+  const printContent = () =>
+    renderDocument(printMode, true, printSelection ? new Set(printSelection) : null);
 
   return (
     <section className="learn-exam-document">
@@ -487,13 +548,43 @@ export function ExamDocumentView(props: {
             </div>
           )}
         </div>
-        <button
-          className="learn-secondary"
-          onClick={() => startPrint(mode)}
-          disabled={pages.length === 0 || keptCount === 0}
-        >
-          {mode === "kept" ? `打印全题集（${keptCount} 题）` : "打印完整试卷"}
-        </button>
+        <div className="exam-toolbar-actions">
+          {mode === "kept" && (
+            <label className="exam-select-all no-print" title="全选/取消全选">
+              <input
+                type="checkbox"
+                checked={allSelected}
+                disabled={keptQuestions.length === 0}
+                onChange={event => toggleAllSelected(event.target.checked)}
+              />
+              全选
+            </label>
+          )}
+          <button
+            type="button"
+            className={editMode ? "learn-primary" : "learn-secondary"}
+            onClick={toggleEditMode}
+            disabled={pages.length === 0}
+          >
+            {editMode ? "退出编辑" : "编辑内容"}
+          </button>
+          {mode === "kept" && (
+            <button
+              className="learn-secondary"
+              onClick={() => startPrint("kept", [...selectedSet])}
+              disabled={selectedSet.size === 0}
+            >
+              打印所选（{selectedSet.size} 题）
+            </button>
+          )}
+          <button
+            className="learn-secondary"
+            onClick={() => startPrint(mode)}
+            disabled={pages.length === 0 || keptCount === 0}
+          >
+            {mode === "kept" ? `打印全题集（${keptCount} 题）` : "打印完整试卷"}
+          </button>
+        </div>
       </div>
       {pages.length === 0
         ? <p className="empty">还没有可复原的试卷内容，请先识别图片。</p>

@@ -2268,3 +2268,19 @@
 .exam-image-row-inline .exam-image {
   margin: 0;
 }
+
+.exam-toolbar-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.exam-select-all,
+.exam-question-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: #6b7280;
+}
