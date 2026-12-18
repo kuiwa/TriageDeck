@@ -1958,16 +1958,24 @@ function TasksPanel(props: {
                   <MarkdownView text={summary.content} />
                 </div>
               )}
-              <QuestionBookSection
+              <Section
                 title="全题集"
+                defaultOpen={false}
                 storageKey="triagedeck.learn.section.allBook"
-                task={props.activeTask}
-                items={allBook}
-                emptyText="还没有识别出的题目。"
-                showStatus
-                onChanged={() => props.onReload(props.activeChildId)}
-                onError={props.onError}
-              />
+              >
+                {examDocument ? (
+                  <ExamDocumentView
+                    taskId={props.activeTask.id}
+                    document={examDocument}
+                    initialMode="kept"
+                    showModeSwitch={false}
+                    onDocumentChange={setExamDocument}
+                    onError={props.onError}
+                  />
+                ) : (
+                  <p className="empty">还没有可复原的试卷内容，请先识别图片。</p>
+                )}
+              </Section>
             </>
             </aside>
         </div>

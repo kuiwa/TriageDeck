@@ -15,10 +15,12 @@ type ViewMode = "full" | "kept";
 export function ExamDocumentView(props: {
   taskId: string;
   document: ExamDocument;
+  initialMode?: ViewMode;
+  showModeSwitch?: boolean;
   onDocumentChange?: (document: ExamDocument) => void;
   onError?: (message: string) => void;
 }) {
-  const [mode, setMode] = useState<ViewMode>("full");
+  const [mode, setMode] = useState<ViewMode>(props.initialMode ?? "full");
   const [printing, setPrinting] = useState(false);
   const [printMode, setPrintMode] = useState<ViewMode>("full");
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -37,14 +39,17 @@ export function ExamDocumentView(props: {
   const pages = props.document.pages ?? [];
   const removedIds = new Set(props.document.removedIds ?? []);
   const isRemoved = (id: string | null | undefined) => !!id && removedIds.has(id);
+  const sectionHasKeptContent = (section: ExamSection) =>
+    section.questions.some(question => !isRemoved(question.id))
+    || (section.questions.length === 0 && section.shared.length > 0);
   const keptCount = pages.reduce(
     (total, page) =>
       total +
-      page.sections.reduce(
-        (sectionTotal, section) =>
-          sectionTotal + section.questions.filter(question => !isRemoved(question.id)).length,
-        0,
-      ),
+      page.sections.reduce((sectionTotal, section) => {
+        const keptQuestions = section.questions.filter(question => !isRemoved(question.id)).length;
+        if (keptQuestions > 0) return sectionTotal + keptQuestions;
+        return sectionHasKeptContent(section) ? sectionTotal + 1 : sectionTotal;
+      }, 0),
     0,
   );
 
@@ -113,7 +118,9 @@ export function ExamDocumentView(props: {
     const questions = scope === "kept"
       ? section.questions.filter(question => !isRemoved(question.id))
       : section.questions;
-    if (scope === "kept" && questions.length === 0) return null;
+    if (scope === "kept" && questions.length === 0 && !sectionHasKeptContent(section)) {
+      return null;
+    }
     return (
       <section key={sectionIndex} className="exam-section">
         {section.title && <h4 className="exam-section-title">{section.title}</h4>}
@@ -133,9 +140,7 @@ export function ExamDocumentView(props: {
     <div className="exam-document-content">
       {pages.map(page => {
         const sections = scope === "kept"
-          ? page.sections.filter(
-              section => section.questions.some(question => !isRemoved(question.id)),
-            )
+          ? page.sections.filter(section => sectionHasKeptContent(section))
           : page.sections;
         if (scope === "kept" && sections.length === 0) return null;
         return (
@@ -161,27 +166,29 @@ export function ExamDocumentView(props: {
     <section className="learn-exam-document">
       <div className="wrong-book-toolbar no-print">
         <div className="exam-view-controls">
-          <h3>完整试卷（{pages.length} 页）</h3>
-          <div className="exam-view-tabs" role="tablist" aria-label="试卷视图">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mode === "full"}
-              className={mode === "full" ? "learn-primary" : "learn-secondary"}
-              onClick={() => setMode("full")}
-            >
-              完整试卷
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mode === "kept"}
-              className={mode === "kept" ? "learn-primary" : "learn-secondary"}
-              onClick={() => setMode("kept")}
-            >
-              全题集（{keptCount} 题）
-            </button>
-          </div>
+          <h3>{props.showModeSwitch === false ? `全题集（${keptCount} 题）` : `完整试卷（${pages.length} 页）`}</h3>
+          {props.showModeSwitch !== false && (
+            <div className="exam-view-tabs" role="tablist" aria-label="试卷视图">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mode === "full"}
+                className={mode === "full" ? "learn-primary" : "learn-secondary"}
+                onClick={() => setMode("full")}
+              >
+                完整试卷
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mode === "kept"}
+                className={mode === "kept" ? "learn-primary" : "learn-secondary"}
+                onClick={() => setMode("kept")}
+              >
+                全题集（{keptCount} 题）
+              </button>
+            </div>
+          )}
         </div>
         <button
           className="learn-secondary"
