@@ -116,7 +116,7 @@ final class ExamQuestionStatusResolver {
                     page.decorations(), page.intro(), sections));
         }
         return new ExamDocument(document.version(), pages, document.removedIds(),
-                document.statusOverrides());
+                document.statusOverrides(), document.handwritingRestoredIds());
     }
 
     private static AutoStatus autoStatus(List<LearnAnnotationView> linked) {

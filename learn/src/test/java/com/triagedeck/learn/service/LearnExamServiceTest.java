@@ -250,6 +250,57 @@ class LearnExamServiceTest {
         assertThat(question.statusSource()).isEqualTo("MODEL");
     }
 
+    @Test
+    void should_derive_clean_text_and_persist_handwriting_restore() {
+        UUID taskId = UUID.randomUUID();
+        UUID imageId = UUID.randomUUID();
+        UUID questionId = UUID.randomUUID();
+        UUID blockId = UUID.randomUUID();
+        ObjectMapper objectMapper = new ObjectMapper();
+        AtomicReference<String> stored;
+        try {
+            stored = new AtomicReference<>(jsonWithBlock(objectMapper, imageId, questionId, blockId,
+                    "(B) 11. What's Sarah like?"));
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+        LearnExamRepository repo = mock(LearnExamRepository.class);
+        when(repo.findDocuments(any())).thenAnswer(invocation ->
+                List.of(new LearnExamRepository.DocumentRow(imageId, stored.get())));
+        doAnswer(invocation -> {
+            stored.set(invocation.getArgument(2));
+            return null;
+        }).when(repo).saveDocument(any(), any(), anyString(), any());
+        LearnExamService service = new LearnExamService(repo, null, null, objectMapper);
+
+        ExamDocument loaded = service.loadDocument(taskId);
+        ExamDocument.ExamBlock block = loaded.pages().get(0).sections().get(0).questions().get(0).blocks().get(0);
+        assertThat(block.text()).isEqualTo("(B) 11. What's Sarah like?");
+        assertThat(block.cleanText()).isEqualTo("11. What's Sarah like?");
+
+        ExamDocument restored = service.setHandwritingRestored(taskId, blockId, true);
+        assertThat(restored.handwritingRestoredIds()).containsExactly(blockId);
+        assertThat(restored.pages().get(0).sections().get(0).questions().get(0).blocks().get(0).cleanText())
+                .isNull();
+
+        ExamDocument cleanedAgain = service.setHandwritingRestored(taskId, blockId, false);
+        assertThat(cleanedAgain.handwritingRestoredIds()).isEmpty();
+        assertThat(cleanedAgain.pages().get(0).sections().get(0).questions().get(0).blocks().get(0).cleanText())
+                .isEqualTo("11. What's Sarah like?");
+    }
+
+    private static String jsonWithBlock(ObjectMapper mapper, UUID imageId, UUID questionId, UUID blockId,
+                                        String text) throws Exception {
+        ExamDocument doc = new ExamDocument(ExamDocument.CURRENT_VERSION, List.of(
+                new ExamDocument.ExamPage(imageId, 1, "p.jpg", List.of(), List.of(),
+                        List.of(new ExamDocument.ExamSection(UUID.randomUUID(), "三、听力", "section", "", 1, 1,
+                                List.of(), List.of(new ExamDocument.ExamQuestion(questionId, "11",
+                                        List.of(new ExamDocument.ExamBlock(blockId, "text", "text", text,
+                                                0.1, 0.1, 0.8, 0.05, null)))))))),
+                List.of());
+        return mapper.writeValueAsString(doc);
+    }
+
     private static String json(ObjectMapper mapper, UUID imageId, UUID questionId, UUID blockId) throws Exception {
         ExamDocument doc = new ExamDocument(ExamDocument.CURRENT_VERSION, List.of(
                 new ExamDocument.ExamPage(imageId, 1, "p.jpg",

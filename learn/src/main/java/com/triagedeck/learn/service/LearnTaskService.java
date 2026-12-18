@@ -33,6 +33,7 @@ import com.triagedeck.learn.api.LearnAnnotationView;
 import com.triagedeck.learn.api.LearnBoxOverrideRequest;
 import com.triagedeck.learn.api.LearnBoxRecognizeRequest;
 import com.triagedeck.learn.api.LearnBoxRecognizeView;
+import com.triagedeck.learn.api.LearnExamBlockHandwritingRequest;
 import com.triagedeck.learn.api.LearnImageDiagnosticsView;
 import com.triagedeck.learn.api.LearnChapterView;
 import com.triagedeck.learn.api.LearnGradeView;
@@ -626,6 +627,19 @@ public class LearnTaskService {
             if ("invalid question status".equals(e.getMessage())) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage());
             }
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+    }
+
+    /** 去手写单块保留原文/重新清洗（ADR-0095）。 */
+    @Transactional
+    public com.triagedeck.learn.api.ExamDocument setExamBlockHandwriting(CurrentActor actor, UUID taskId,
+                                                                         LearnExamBlockHandwritingRequest request) {
+        requireTask(actor, taskId);
+        try {
+            return enrichDocument(taskId, examService.setHandwritingRestored(taskId,
+                    request.blockId(), Boolean.TRUE.equals(request.restore())));
+        } catch (IllegalArgumentException e) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
     }

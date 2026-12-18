@@ -20,7 +20,8 @@ final class ExamDocumentIds {
 
     static ExamDocument assignIds(ExamDocument document) {
         if (document == null) {
-            return new ExamDocument(ExamDocument.CURRENT_VERSION, List.of(), List.of(), List.of());
+            return new ExamDocument(ExamDocument.CURRENT_VERSION, List.of(), List.of(), List.of(),
+                List.of());
         }
         List<ExamDocument.ExamPage> pages = new ArrayList<>();
         if (document.pages() != null) {
@@ -32,7 +33,9 @@ final class ExamDocumentIds {
                 ? List.of() : List.copyOf(document.removedIds());
         List<ExamDocument.QuestionStatusOverride> overrides = document.statusOverrides() == null
                 ? List.of() : List.copyOf(document.statusOverrides());
-        return new ExamDocument(document.version(), pages, removed, overrides);
+        List<UUID> restored = document.handwritingRestoredIds() == null
+                ? List.of() : List.copyOf(document.handwritingRestoredIds());
+        return new ExamDocument(document.version(), pages, removed, overrides, restored);
     }
 
     static ExamDocument.ExamPage assignPageIds(ExamDocument.ExamPage page) {
@@ -80,7 +83,7 @@ final class ExamDocumentIds {
             UUID id = block.id() != null ? block.id() : blockId(imageId, scope, i);
             result.add(new ExamDocument.ExamBlock(id, block.kind(), block.type(), block.text(),
                     block.x(), block.y(), block.w(), block.h(), block.assetId(),
-                    block.originalText(), block.inline()));
+                    block.originalText(), block.inline(), block.cleanText()));
         }
         return result;
     }

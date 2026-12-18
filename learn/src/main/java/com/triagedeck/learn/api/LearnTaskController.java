@@ -193,6 +193,15 @@ public class LearnTaskController {
         return service.setExamQuestionStatus(actor, taskId, request);
     }
 
+    /** 去手写单块保留原文/重新清洗（ADR-0095）。 */
+    @PutMapping("/api/learn/tasks/{taskId}/document/handwriting")
+    @RequirePermission(obj = "learn", act = "write")
+    public ExamDocument setDocumentBlockHandwriting(@AuthenticationPrincipal CurrentActor actor,
+                                                    @PathVariable UUID taskId,
+                                                    @Valid @RequestBody LearnExamBlockHandwritingRequest request) {
+        return service.setExamBlockHandwriting(actor, taskId, request);
+    }
+
     /** 向大题资料或小题追加文字块（ADR-0089）。 */
     @PostMapping("/api/learn/tasks/{taskId}/document/blocks")
     @RequirePermission(obj = "learn", act = "write")

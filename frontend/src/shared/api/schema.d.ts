@@ -873,6 +873,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/learn/tasks/{taskId}/document/handwriting": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** 去手写单块保留原文/重新清洗（#79，权限 learn:write，ADR-0095） */
+        put: operations["setLearnTaskDocumentBlockHandwriting"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/learn/tasks/{taskId}/document/question-status": {
         parameters: {
             query?: never;
@@ -1927,6 +1944,13 @@ export interface components {
             removedIds: string[];
             /** @description 人工改判的题目状态覆盖层（只影响错题判定，不改写 OCR 原文；ADR-0091） */
             statusOverrides: components["schemas"]["ExamQuestionStatusOverride"][];
+            /** @description 去手写模式下保留原文的块 ID（ADR-0095） */
+            handwritingRestoredIds: string[];
+        };
+        LearnExamBlockHandwritingRequest: {
+            /** Format: uuid */
+            blockId: string;
+            restore: boolean;
         };
         LearnExamDocumentRemovedRequest: {
             /** Format: uuid */
@@ -2016,6 +2040,7 @@ export interface components {
             assetId?: string | null;
             originalText?: string | null;
             inline?: boolean;
+            cleanText?: string | null;
         };
         LearnTaskSummaryView: {
             /** Format: uuid */
@@ -3857,6 +3882,36 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["LearnExamBlockAddRequest"];
+            };
+        };
+        responses: {
+            /** @description 更新后的结构化试卷文档 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExamDocument"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    setLearnTaskDocumentBlockHandwriting: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                taskId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LearnExamBlockHandwritingRequest"];
             };
         };
         responses: {

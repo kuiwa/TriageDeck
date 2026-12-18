@@ -79,6 +79,7 @@ public class LearnExamService {
         List<ExamDocument.ExamPage> pages = new ArrayList<>();
         LinkedHashSet<UUID> removed = new LinkedHashSet<>();
         Map<UUID, ExamDocument.QuestionStatusOverride> overrides = new LinkedHashMap<>();
+        LinkedHashSet<UUID> restored = new LinkedHashSet<>();
         for (LearnExamRepository.DocumentRow row : examRepository.findDocuments(taskId)) {
             try {
                 ExamDocument doc = ExamDocumentIds.assignIds(
@@ -92,6 +93,9 @@ public class LearnExamService {
                         overrides.put(override.questionId(), override);
                     }
                 }
+                if (doc.handwritingRestoredIds() != null) {
+                    restored.addAll(doc.handwritingRestoredIds());
+                }
             } catch (Exception e) {
                 log.warn("action=learn_exam_document_parse_failed taskId={} imageId={} reason={}",
                         taskId, row.imageId(), e.getClass().getSimpleName());
@@ -99,8 +103,11 @@ public class LearnExamService {
         }
         List<ExamDocument.ExamPage> merged = ExamSectionNormalizer.normalize(
                 ExamDocumentMerger.merge(pages));
+        List<ExamDocument.ExamPage> withIds = ExamDocumentIds.assignIds(
+                new ExamDocument(ExamDocument.CURRENT_VERSION, merged)).pages();
+        List<ExamDocument.ExamPage> cleaned = ExamHandwritingCleaner.apply(withIds, restored);
         return ExamDocumentIds.assignIds(new ExamDocument(ExamDocument.CURRENT_VERSION,
-                merged, List.copyOf(removed), List.copyOf(overrides.values())));
+                cleaned, List.copyOf(removed), List.copyOf(overrides.values()), List.copyOf(restored)));
     }
 
     /**
@@ -122,7 +129,7 @@ public class LearnExamService {
                     next.remove(targetId);
                 }
                 ExamDocument updated = new ExamDocument(doc.version(), doc.pages(), List.copyOf(next),
-                        doc.statusOverrides());
+                        doc.statusOverrides(), doc.handwritingRestoredIds());
                 examRepository.saveDocument(taskId, row.imageId(),
                         objectMapper.writeValueAsString(updated), Instant.now());
                 return loadDocument(taskId);
@@ -132,6 +139,63 @@ public class LearnExamService {
             }
         }
         throw new IllegalArgumentException("exam target not found: " + targetId);
+    }
+
+    /**
+     * 保留/恢复单个块的去手写文本（ADR-0095）：restore=true 表示该块在去手写模式下仍显示原文。
+     * 只写入 document_json.handwritingRestoredIds，不修改 OCR 原文。
+     */
+    public ExamDocument setHandwritingRestored(UUID taskId, UUID blockId, boolean restore) {
+        for (LearnExamRepository.DocumentRow row : examRepository.findDocuments(taskId)) {
+            try {
+                ExamDocument doc = ExamDocumentIds.assignIds(
+                        objectMapper.readValue(row.documentJson(), ExamDocument.class));
+                if (!containsBlock(doc, blockId)) {
+                    continue;
+                }
+                LinkedHashSet<UUID> next = new LinkedHashSet<>(doc.handwritingRestoredIds() == null
+                        ? List.of() : doc.handwritingRestoredIds());
+                if (restore) {
+                    next.add(blockId);
+                } else {
+                    next.remove(blockId);
+                }
+                ExamDocument updated = new ExamDocument(doc.version(), doc.pages(), doc.removedIds(),
+                        doc.statusOverrides(), List.copyOf(next));
+                examRepository.saveDocument(taskId, row.imageId(),
+                        objectMapper.writeValueAsString(updated), Instant.now());
+                return loadDocument(taskId);
+            } catch (Exception e) {
+                log.warn("action=learn_exam_handwriting_update_failed taskId={} imageId={} reason={}",
+                        taskId, row.imageId(), e.getClass().getSimpleName());
+            }
+        }
+        throw new IllegalArgumentException("exam block not found: " + blockId);
+    }
+
+    private static boolean containsBlock(ExamDocument doc, UUID blockId) {
+        if (doc.pages() == null) {
+            return false;
+        }
+        for (ExamDocument.ExamPage page : doc.pages()) {
+            if (blocksContain(page.decorations(), blockId) || blocksContain(page.intro(), blockId)) {
+                return true;
+            }
+            if (page.sections() == null) {
+                continue;
+            }
+            for (ExamDocument.ExamSection section : page.sections()) {
+                if (blocksContain(section.shared(), blockId)) {
+                    return true;
+                }
+                for (ExamDocument.ExamQuestion question : section.questions()) {
+                    if (blocksContain(question.blocks(), blockId)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
     }
 
     /** 编辑单个内容块（文字/图片并排/移动/还原原文），保留原文以支持还原（ADR-0089）。 */
@@ -226,7 +290,7 @@ public class LearnExamService {
                     intro.found() ? intro.blocks() : page.intro(), sections));
         }
         return new MutationResult(new ExamDocument(doc.version(), pages, doc.removedIds(),
-                doc.statusOverrides()), found);
+                doc.statusOverrides(), doc.handwritingRestoredIds()), found);
     }
 
     private record ListUpdate(List<ExamDocument.ExamBlock> blocks, boolean found) {
@@ -325,7 +389,7 @@ public class LearnExamService {
             return Optional.empty();
         }
         return Optional.of(new ExamDocument(doc.version(), pages, doc.removedIds(),
-                doc.statusOverrides()));
+                doc.statusOverrides(), doc.handwritingRestoredIds()));
     }
 
     private static List<ExamDocument.ExamBlock> insertBlock(List<ExamDocument.ExamBlock> blocks,
@@ -380,7 +444,7 @@ public class LearnExamService {
                             questionId, normalized, Instant.now().toString()));
                 }
                 ExamDocument updated = new ExamDocument(doc.version(), doc.pages(), doc.removedIds(),
-                        List.copyOf(overrides.values()));
+                        List.copyOf(overrides.values()), doc.handwritingRestoredIds());
                 examRepository.saveDocument(taskId, row.imageId(),
                         objectMapper.writeValueAsString(updated), Instant.now());
                 return loadDocument(taskId);
@@ -507,7 +571,7 @@ public class LearnExamService {
                 }
                 examRepository.saveDocument(targetTaskId, targetImageId,
                         objectMapper.writeValueAsString(new ExamDocument(doc.version(), pages, doc.removedIds(),
-                                doc.statusOverrides())), now);
+                                doc.statusOverrides(), doc.handwritingRestoredIds())), now);
             }
         } catch (Exception e) {
             log.warn("action=learn_exam_document_copy_failed taskId={} imageId={} reason={}",

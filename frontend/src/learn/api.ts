@@ -347,6 +347,8 @@ export interface ExamBlock {
   assetId: string | null;
   originalText?: string | null;
   inline?: boolean;
+  /** 读取时派生的去手写文本（ADR-0095），与 text 不同时才存在。 */
+  cleanText?: string | null;
 }
 
 export interface ExamQuestion {
@@ -387,6 +389,8 @@ export interface ExamDocument {
   removedIds: string[];
   /** 人工改判的题目状态覆盖层（ADR-0091）。 */
   statusOverrides?: { questionId: string; status: string; updatedAt: string }[];
+  /** 去手写模式下保留原文的块 ID（ADR-0095）。 */
+  handwritingRestoredIds?: string[];
 }
 
 export interface ImageDiagnostics {
@@ -683,6 +687,12 @@ export const learnApi = {
     learnFetch(
       `/api/learn/tasks/${taskId}/document/question-status`,
       jsonInit("PUT", { questionId, status }),
+    ).then(r => json<ExamDocument>(r, "EXAM_DOCUMENT_FAILED")),
+  /** 去手写单块保留原文/重新清洗（ADR-0095）。 */
+  setExamBlockHandwriting: (taskId: string, blockId: string, restore: boolean) =>
+    learnFetch(
+      `/api/learn/tasks/${taskId}/document/handwriting`,
+      jsonInit("PUT", { blockId, restore }),
     ).then(r => json<ExamDocument>(r, "EXAM_DOCUMENT_FAILED")),
   /** 向大题资料或小题追加文字块（ADR-0089）。 */
   addExamDocumentBlock: (

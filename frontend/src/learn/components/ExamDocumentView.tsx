@@ -31,6 +31,7 @@ export function ExamDocumentView(props: {
   const [printMode, setPrintMode] = useState<ViewMode>("full");
   const [printSelection, setPrintSelection] = useState<string[] | null>(null);
   const [editMode, setEditMode] = useState(false);
+  const [cleaned, setCleaned] = useState(true);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [editingBlockId, setEditingBlockId] = useState<string | null>(null);
@@ -195,9 +196,22 @@ export function ExamDocumentView(props: {
     }
   };
 
-  const startEditBlock = (block: ExamBlock) => {
+  const startEditBlock = (block: ExamBlock, text: string) => {
     setEditingBlockId(block.id);
-    setEditBlockText(block.text ?? "");
+    setEditBlockText(text);
+  };
+
+  const setBlockHandwriting = async (blockId: string, restore: boolean) => {
+    if (busyId) return;
+    setBusyId(blockId);
+    try {
+      const next = await learnApi.setExamBlockHandwriting(props.taskId, blockId, restore);
+      props.onDocumentChange?.(next);
+    } catch (e) {
+      props.onError?.(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusyId(null);
+    }
   };
 
   const saveEditBlock = async (block: ExamBlock) => {
@@ -222,6 +236,7 @@ export function ExamDocumentView(props: {
     containerId: string,
     editable: boolean,
     removedFilter: Set<string>,
+    showCleaned: boolean,
   ): ReactNode => {
     const visible = blocks.filter(block => !block.id || !removedFilter.has(block.id));
     const items: ReactNode[] = [];
@@ -254,6 +269,7 @@ export function ExamDocumentView(props: {
       }
       const className = `exam-block exam-${scope} exam-kind-${block.kind}${block.kind === "decoration" ? " exam-decoration" : ""}`;
       const isEditing = editable && editingBlockId === block.id;
+      const displayText = showCleaned ? (block.cleanText ?? block.text) : block.text;
       items.push(
         <div key={block.id ?? i} className="exam-block-wrap">
           {isEditing ? (
@@ -280,10 +296,10 @@ export function ExamDocumentView(props: {
             </div>
           ) : (
             <div className={className}>
-              <QuestionTextView text={block.text} />
+              <QuestionTextView text={displayText} />
             </div>
           )}
-          {editable && !isEditing && renderBlockActions(block, containerId)}
+          {editable && !isEditing && renderBlockActions(block, containerId, displayText)}
         </div>,
       );
       i++;
@@ -341,10 +357,11 @@ export function ExamDocumentView(props: {
     );
   };
 
-  const renderBlockActions = (block: ExamBlock, containerId: string): ReactNode => {
+  const renderBlockActions = (block: ExamBlock, containerId: string, displayText?: string): ReactNode => {
     if (!block.id) return null;
     const isImage = block.kind === "image";
     const busy = busyId === block.id;
+    const restored = (props.document.handwritingRestoredIds ?? []).includes(block.id);
     return (
       <div className="exam-block-actions no-print">
         {!isImage && (
@@ -352,9 +369,19 @@ export function ExamDocumentView(props: {
             type="button"
             className="learn-link-button"
             disabled={busy}
-            onClick={() => startEditBlock(block)}
+            onClick={() => startEditBlock(block, displayText ?? block.text ?? "")}
           >
             编辑
+          </button>
+        )}
+        {!isImage && block.type !== "table" && (block.cleanText != null || restored) && (
+          <button
+            type="button"
+            className="learn-link-button"
+            disabled={busy}
+            onClick={() => void setBlockHandwriting(block.id!, !restored)}
+          >
+            {restored ? "恢复去手写" : "保留原文"}
           </button>
         )}
         {!isImage && block.originalText != null && (
@@ -419,6 +446,7 @@ export function ExamDocumentView(props: {
     index: number,
     scope: ViewMode,
     printable: boolean,
+    showCleaned: boolean,
   ): ReactNode => {
     const removed = isRemoved(question.id);
     if (removed && (printable || scope !== "full")) return null;
@@ -499,7 +527,7 @@ export function ExamDocumentView(props: {
         {removed ? (
           <div className="exam-question-removed-note">已移除，不显示在全题集与打印中。</div>
         ) : (
-          renderBlocks(question.blocks, "question", question.id, editMode && !printable, removedIds)
+          renderBlocks(question.blocks, "question", question.id, editMode && !printable, removedIds, showCleaned)
         )}
       </div>
     );
@@ -511,6 +539,7 @@ export function ExamDocumentView(props: {
     scope: ViewMode,
     printable: boolean,
     selection: Set<string> | null = null,
+    showCleaned = false,
   ): ReactNode => {
     const isPart = section.kind === "part";
     const sectionRemoved = isRemoved(section.id);
@@ -521,7 +550,7 @@ export function ExamDocumentView(props: {
           {section.title && <h3 className="exam-part-title">{section.title}</h3>}
           {section.shared.length > 0 && (
             <div className="exam-materials">
-              {renderBlocks(section.shared, "materials", section.id ?? `part-${sectionIndex}`, editMode && !printable, removedIds)}
+              {renderBlocks(section.shared, "materials", section.id ?? `part-${sectionIndex}`, editMode && !printable, removedIds, showCleaned)}
             </div>
           )}
         </div>
@@ -563,11 +592,11 @@ export function ExamDocumentView(props: {
           <>
             {section.shared.length > 0 && (
               <div className="exam-materials">
-                {renderBlocks(section.shared, "materials", containerId, editMode && !printable, removedIds)}
+                {renderBlocks(section.shared, "materials", containerId, editMode && !printable, removedIds, showCleaned)}
               </div>
             )}
             {questions.map((question, questionIndex) =>
-              renderQuestion(question, questionIndex, scope, printable),
+              renderQuestion(question, questionIndex, scope, printable, showCleaned),
             )}
           </>
         )}
@@ -579,7 +608,9 @@ export function ExamDocumentView(props: {
     scope: ViewMode,
     printable: boolean,
     selection: Set<string> | null = null,
-  ): ReactNode => (
+  ): ReactNode => {
+    const showCleaned = scope !== "full" && cleaned;
+    return (
     <div className="exam-document-content">
       {pages.map(page => {
         const sections = page.sections
@@ -592,18 +623,19 @@ export function ExamDocumentView(props: {
           <article key={page.imageId} className="exam-page">
             {scope === "full" && page.decorations.length > 0 && (
               <div className="exam-decorations">
-                {renderBlocks(page.decorations, "decoration", page.imageId, false, removedIds)}
+                {renderBlocks(page.decorations, "decoration", page.imageId, false, removedIds, showCleaned)}
               </div>
             )}
-            {scope === "full" && renderBlocks(page.intro, "intro", page.imageId, false, removedIds)}
+            {scope === "full" && renderBlocks(page.intro, "intro", page.imageId, false, removedIds, showCleaned)}
             {sections.map((section, sectionIndex) =>
-              renderSection(section, sectionIndex, scope, printable, selection),
+              renderSection(section, sectionIndex, scope, printable, selection, showCleaned),
             )}
           </article>
         );
       })}
     </div>
-  );
+    );
+  };
 
   const printContent = () =>
     renderDocument(printMode, true, printSelection ? new Set(printSelection) : null);
@@ -643,6 +675,28 @@ export function ExamDocumentView(props: {
           )}
         </div>
         <div className="exam-toolbar-actions">
+          {selectableMode && (
+            <div className="exam-view-tabs" role="tablist" aria-label="手写答案显示">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={cleaned}
+                className={cleaned ? "learn-primary" : "learn-secondary"}
+                onClick={() => setCleaned(true)}
+              >
+                去手写
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={!cleaned}
+                className={!cleaned ? "learn-primary" : "learn-secondary"}
+                onClick={() => setCleaned(false)}
+              >
+                原文
+              </button>
+            </div>
+          )}
           {selectableMode && (
             <label className="exam-select-all no-print" title="全选/取消全选">
               <input

@@ -608,7 +608,7 @@ V11 诊断列由识别流程每图必写，仅用于排查 OCR/解析/分组/红
 | `id` | `uuid` | 否 | — | PK |
 | `task_id` | `uuid` | 否 | — | 级联删除 |
 | `image_id` | `uuid` | 否 | — | 级联删除，唯一 (task_id, image_id) |
-| `document_json` | `text` | 否 | — | `ExamDocument` JSON（页 → 部分/大题 → 资料 → 小题 → 块；含 `removedIds` 全题集移除项，ADR-0085；section 含 id/kind/partTitle/pageStart/pageEnd，ADR-0088；block 含 originalText/inline，ADR-0089；含 statusOverrides 人工改判覆盖层，ADR-0091） |
+| `document_json` | `text` | 否 | — | `ExamDocument` JSON（页 → 部分/大题 → 资料 → 小题 → 块；含 `removedIds` 全题集移除项，ADR-0085；section 含 id/kind/partTitle/pageStart/pageEnd，ADR-0088；block 含 originalText/inline，ADR-0089；含 statusOverrides 人工改判覆盖层，ADR-0091；含 handwritingRestoredIds 去手写保留原文块，ADR-0095） |
 | `created_at` / `updated_at` | `timestamptz` | 否 | `now()` | — |
 
 ### 2.21b `learn_exam_asset`（OCR 图片裁剪资产，V19 / ADR-0082）
@@ -1483,6 +1483,12 @@ question 含 id/number/blocks，读取时派生 `pageOrdinal`（所属页）、`
 `{ "questionId": "uuid", "status": "WRONG"|"CORRECT"|"UNSURE"|null }`；`status` 为 null/空/`AUTO` 时清除人工覆盖并恢复自动判定。
 只写 `document_json.statusOverrides`，不改写 OCR 原文；返回更新后的 `ExamDocument`（含派生 status）。
 错误：400（非法状态）、401、403、404（题目 ID 不属于该任务文档）。
+
+### #79 `PUT /api/learn/tasks/{taskId}/document/handwriting`
+
+权限 `learn:write`。去手写单块保留原文/重新清洗（ADR-0095），请求体 `{ "blockId": "uuid", "restore": true|false }`；
+`restore=true` 该块在去手写模式下显示原文，`false` 恢复去手写。只写 `document_json.handwritingRestoredIds`，不修改 OCR 原文；
+返回更新后的 `ExamDocument`。错误：400、401、403、404（块 ID 不属于该任务文档）。
 
 ### #75 `PATCH /api/learn/tasks/{taskId}/document/blocks/{blockId}`
 
