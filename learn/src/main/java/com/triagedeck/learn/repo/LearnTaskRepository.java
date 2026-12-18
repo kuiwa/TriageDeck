@@ -288,6 +288,16 @@ public class LearnTaskRepository {
                 (rs, rowNum) -> imageRow(rs));
     }
 
+    public boolean updateImageOrdinal(UUID taskId, UUID imageId, int ordinal) {
+        return jdbc.update(
+                "update learn_task_image set ordinal = :ordinal "
+                        + "where task_id = :taskId and id = :imageId",
+                new MapSqlParameterSource()
+                        .addValue("taskId", taskId)
+                        .addValue("imageId", imageId)
+                        .addValue("ordinal", ordinal)) > 0;
+    }
+
     public Optional<ImageRow> findImage(UUID taskId, UUID imageId) {
         return jdbc.query(
                 "select id, task_id, ordinal, file_name, content_type, byte_size, storage_path, analyzed_at "

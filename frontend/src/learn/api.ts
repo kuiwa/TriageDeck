@@ -631,6 +631,11 @@ export const learnApi = {
     );
   },
   /** 单张图片识别（每页只能识别一次，ADR-0069 #122）。 */
+  /** 识别前拖动图片页码排序（ADR-0093 / 任务 172）：仅未识别任务可用，顺序即识别顺序。 */
+  reorderImages: (taskId: string, imageIds: string[]) =>
+    learnFetch(`/api/learn/tasks/${taskId}/images/order`, jsonInit("PATCH", { imageIds })).then(r =>
+      json<Task>(r, "IMAGE_ORDER_FAILED"),
+    ),
   analyzeImage: (
     taskId: string,
     imageId: string,

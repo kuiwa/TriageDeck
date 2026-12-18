@@ -96,6 +96,24 @@ class ExamStructureBuilderTest {
     }
 
     @Test
+    void should_treat_zero_in_parentheses_as_handwritten_mark_not_question_number() {
+        List<OcrMarkupParser.Block> blocks = List.of(
+                new OcrMarkupParser.Block("一、听句子,选择正确答语。", 0.05, 0.05, 0.90, 0.02, "title"),
+                new OcrMarkupParser.Block("(0) 4. A. I'm sorry, Mr Lee.", 0.05, 0.10, 0.60, 0.02, "text"),
+                new OcrMarkupParser.Block("B. You're welcome, Mr Lee.", 0.53, 0.10, 0.35, 0.02, "text"),
+                new OcrMarkupParser.Block("(A) 5. A. Oh, my mistake.", 0.05, 0.14, 0.60, 0.02, "text"));
+
+        ExamDocument doc = ExamStructureBuilder.build(UUID.randomUUID(), 1, "p1.jpg", blocks, Map.of());
+
+        ExamDocument.ExamSection section = doc.pages().get(0).sections().stream()
+                .filter(item -> item.title().contains("一、听句子")).findFirst().orElseThrow();
+        assertThat(section.questions()).extracting(ExamDocument.ExamQuestion::number)
+                .containsExactly("4", "5");
+        assertThat(section.questions().get(0).blocks()).extracting(ExamDocument.ExamBlock::text)
+                .contains("(0) 4. A. I'm sorry, Mr Lee.", "B. You're welcome, Mr Lee.");
+    }
+
+    @Test
     void should_recognize_answer_line_without_numbered_questions() {
         assertThat(ExamStructureBuilder.isAnswerLine("6. 7. B 8. A 9. D 10. C")).isTrue();
         assertThat(ExamStructureBuilder.isAnswerLine("26. C 27. A 28. E 29. B 30. D")).isTrue();

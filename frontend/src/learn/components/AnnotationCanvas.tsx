@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { imageObjectUrl, learnApi, type Annotation, type Chapter, type Task } from "../api";
+import { imageObjectUrl, learnApi, type Annotation, type Chapter, type Task, type TaskImage } from "../api";
 
 /**
  * 在原图上查看/标注错题（ADR-0051 / ADR-0052）。
@@ -55,6 +55,7 @@ export function AnnotationCanvas(props: {
   const [singleBusy, setSingleBusy] = useState(false);
   const [recognizing, setRecognizing] = useState(false);
   const [batchRecognizing, setBatchRecognizing] = useState(false);
+  const [dragTab, setDragTab] = useState<{ id: string; overIndex: number } | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [pendingById, setPendingById] = useState<Record<string, Draft>>({});
@@ -68,6 +69,16 @@ export function AnnotationCanvas(props: {
   const [formOffset, setFormOffset] = useState({ x: 0, y: 0 });
   const [formDragging, setFormDragging] = useState(false);
   const surfaceRef = useRef<HTMLDivElement>(null);
+  const tabsRef = useRef<HTMLDivElement>(null);
+  const tabDragRef = useRef<{
+    id: string;
+    startX: number;
+    startY: number;
+    index: number;
+    moved: boolean;
+    pointerId: number;
+  } | null>(null);
+  const suppressTabClickRef = useRef(false);
   const viewportRef = useRef<HTMLDivElement>(null);
   const formRef = useRef<HTMLDivElement>(null);
   const stemRef = useRef<HTMLTextAreaElement>(null);
@@ -676,15 +687,101 @@ export function AnnotationCanvas(props: {
       }
     : undefined;
 
+  const canReorderImages = task.images.length > 1
+    && task.status !== "ANALYZING"
+    && task.images.every(item => !item.analyzed);
+
+  const startTabDrag = (event: React.PointerEvent<HTMLButtonElement>, item: TaskImage, index: number) => {
+    if (!canReorderImages) return;
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    tabDragRef.current = {
+      id: item.id,
+      startX: event.clientX,
+      startY: event.clientY,
+      index,
+      moved: false,
+      pointerId: event.pointerId,
+    };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+
+  const moveTabDrag = (event: React.PointerEvent<HTMLButtonElement>) => {
+    const drag = tabDragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    if (!drag.moved && Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) < 8) {
+      return;
+    }
+    drag.moved = true;
+    let overIndex = drag.index;
+    const buttons = tabsRef.current?.querySelectorAll<HTMLElement>("[data-tab-index]");
+    buttons?.forEach((element, idx) => {
+      const rect = element.getBoundingClientRect();
+      if (event.clientX >= rect.left && event.clientX <= rect.right) {
+        overIndex = idx;
+      }
+    });
+    setDragTab({ id: drag.id, overIndex });
+  };
+
+  const endTabDrag = async (event: React.PointerEvent<HTMLButtonElement>) => {
+    const drag = tabDragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    tabDragRef.current = null;
+    if (event.currentTarget.hasPointerCapture?.(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+    if (!drag.moved) {
+      setDragTab(null);
+      return;
+    }
+    const overIndex = dragTab?.overIndex ?? drag.index;
+    setDragTab(null);
+    suppressTabClickRef.current = true;
+    window.setTimeout(() => {
+      suppressTabClickRef.current = false;
+    }, 0);
+    if (overIndex === drag.index || overIndex < 0 || overIndex >= task.images.length) return;
+    const orderedIds = task.images.map(item => item.id);
+    const [moved] = orderedIds.splice(drag.index, 1);
+    orderedIds.splice(overIndex, 0, moved);
+    try {
+      await learnApi.reorderImages(task.id, orderedIds);
+      setImageIndex(overIndex);
+      await props.onChanged();
+    } catch (e) {
+      props.onError(e instanceof Error ? e.message : String(e));
+    }
+  };
+
   return (
     <div className="annotator">
-      <div className="annotator-tabs">
+      <div
+        ref={tabsRef}
+        className={`annotator-tabs${canReorderImages ? " annotator-tabs-reorderable" : ""}`}
+      >
         {task.images.map((item, index) => (
           <button
             key={item.id}
-            className={index === imageIndex ? "active" : ""}
-            title={index === imageIndex ? "点击显示/隐藏图片与错题标签" : `切换到第 ${item.ordinal} 页`}
+            data-tab-index={index}
+            className={
+              `${index === imageIndex ? "active" : ""}`
+              + `${dragTab?.id === item.id ? " dragging" : ""}`
+              + `${dragTab && dragTab.id !== item.id && dragTab.overIndex === index ? " drop-target" : ""}`
+            }
+            title={
+              canReorderImages
+                ? `第 ${item.ordinal} 页：拖动调整识别顺序，点击切换`
+                : index === imageIndex ? "点击显示/隐藏图片与错题标签" : `切换到第 ${item.ordinal} 页`
+            }
+            onPointerDown={event => startTabDrag(event, item, index)}
+            onPointerMove={moveTabDrag}
+            onPointerUp={event => void endTabDrag(event)}
+            onPointerCancel={event => void endTabDrag(event)}
             onClick={() => {
+              if (suppressTabClickRef.current) {
+                suppressTabClickRef.current = false;
+                return;
+              }
               if (index === imageIndex) {
                 setHidePage(prev => !prev);
                 return;
@@ -709,6 +806,9 @@ export function AnnotationCanvas(props: {
             })()}
           </button>
         ))}
+        {canReorderImages && (
+          <span className="annotator-tabs-hint no-print">拖动页码调整识别顺序</span>
+        )}
       </div>
 
       {props.moreActionsHost && createPortal(

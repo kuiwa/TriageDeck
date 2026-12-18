@@ -24,7 +24,7 @@ import com.triagedeck.learn.api.ExamDocument;
 final class ExamStructureBuilder {
 
     private static final Pattern QUESTION_START = Pattern.compile(
-            "^\\s*(?:[（(]\\s*([A-Fa-f○\\(\\)（） ]{0,3})\\s*[)）]\\s*|[A-Fa-f]\\s*(?=\\d))?"
+            "^\\s*(?:[（(]\\s*([A-Fa-f0Oo○\\(\\)（） ]{0,3})\\s*[)）]\\s*|[A-Fa-f]\\s*(?=\\d))?"
                     + "(?:(\\d+)\\s*[.、．)）]|[（(]\\s*(\\d+)\\s*[)）])"
                     + "(.*)$");
     private static final Pattern OPTION_START = Pattern.compile(

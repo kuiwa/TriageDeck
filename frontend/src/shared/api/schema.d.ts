@@ -907,6 +907,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/learn/tasks/{taskId}/images/order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** 识别前拖动图片页码排序（#78，权限 learn:write，ADR-0093） */
+        patch: operations["reorderLearnTaskImages"];
+        trace?: never;
+    };
     "/api/learn/tasks/{taskId}/images/{imageId}": {
         parameters: {
             query?: never;
@@ -1915,6 +1932,9 @@ export interface components {
             /** Format: uuid */
             targetId: string;
             removed: boolean;
+        };
+        LearnImageOrderRequest: {
+            imageIds: string[];
         };
         LearnExamBlockUpdateRequest: {
             text?: string;
@@ -3909,6 +3929,45 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    reorderLearnTaskImages: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                taskId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LearnImageOrderRequest"];
+            };
+        };
+        responses: {
+            /** @description 更新后的任务视图 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearnTaskView"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description 任务识别中或已有图片完成识别，不能调整顺序 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
         };
     };
     getLearnTaskImage: {

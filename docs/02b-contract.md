@@ -1444,6 +1444,13 @@ OCR 未配置/为空/失败返回 400，消息提示用户手动修改，不覆�
 任务处于 `ANALYZING` 或该图 `analyzed=true`（已识别页不可再次点击）时返回 409；其余参数与 `#43` 一致。
 识别后写该图 `analyzed_at`。错误：400、401、403、404、409。
 
+### #78 `PATCH /api/learn/tasks/{taskId}/images/order`
+
+权限 `learn:write`。识别前拖动图片页码排序（ADR-0093 任务 172）：请求体 `{ "imageIds": ["uuid", ...] }`
+必须包含该任务全部图片且不重复；仅任务为 `PENDING`/`FAILED` 且没有任何图片已识别时允许，否则返回 409 CONFLICT；
+按新顺序重写 `learn_task_image.ordinal`，后续整任务/单页识别按该页序执行；返回更新后的任务视图（与 `#36` 相同结构）。
+错误：400（列表与任务图片不一致）、401、403、404、409。
+
 ### #63 `GET /api/learn/tasks/{taskId}/images/{imageId}/diagnostics`
 
 权限 `learn:read`。返回 `LearnImageDiagnosticsView`：`markerCount/ocrBlockCount/droppedCount/ocrGroupCount/

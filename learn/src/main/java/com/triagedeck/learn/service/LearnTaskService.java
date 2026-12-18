@@ -36,6 +36,7 @@ import com.triagedeck.learn.api.LearnBoxRecognizeView;
 import com.triagedeck.learn.api.LearnImageDiagnosticsView;
 import com.triagedeck.learn.api.LearnChapterView;
 import com.triagedeck.learn.api.LearnGradeView;
+import com.triagedeck.learn.api.LearnImageOrderRequest;
 import com.triagedeck.learn.api.LearnImageView;
 import com.triagedeck.learn.api.LearnRetrievalCandidate;
 import com.triagedeck.learn.api.LearnTaskCreateRequest;
@@ -1174,6 +1175,40 @@ public class LearnTaskService {
         taskRepository.markAnnotationsMerged(taskId, ids.subList(1, ids.size()), targetId, now);
         log.info("action=learn_questions_merged taskId={} targetId={} sources={}",
                 taskId, targetId, ids.size() - 1);
+        return detail(actor, taskId);
+    }
+
+    /**
+     * 识别前拖动图片页码排序（ADR-0093 / 任务 172）：仅未识别（PENDING/FAILED 且无已识别页）允许，
+     * 按新顺序重写 ordinal；整任务/单页识别都按 ordinal 顺序执行。
+     */
+    @Transactional
+    public LearnTaskView reorderImages(CurrentActor actor, UUID taskId,
+                                       LearnImageOrderRequest request) {
+        LearnTaskRepository.TaskRow task = requireTask(actor, taskId);
+        if (!LearnTaskStatus.PENDING.name().equals(task.status())
+                && !LearnTaskStatus.FAILED.name().equals(task.status())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "识别中或已识别的任务不能调整图片顺序");
+        }
+        List<LearnTaskRepository.ImageRow> images = taskRepository.findImages(taskId);
+        if (images.stream().anyMatch(image -> image.analyzedAt() != null)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "已有图片完成识别，不能调整图片顺序");
+        }
+        List<UUID> ids = request.imageIds().stream().distinct().toList();
+        Set<UUID> owned = new java.util.LinkedHashSet<>();
+        for (LearnTaskRepository.ImageRow image : images) {
+            owned.add(image.id());
+        }
+        if (ids.size() != images.size() || !owned.containsAll(ids)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "图片列表与任务当前图片不一致");
+        }
+        int offset = 100000 + images.size();
+        for (int i = 0; i < ids.size(); i++) {
+            taskRepository.updateImageOrdinal(taskId, ids.get(i), offset + i);
+        }
+        for (int i = 0; i < ids.size(); i++) {
+            taskRepository.updateImageOrdinal(taskId, ids.get(i), i + 1);
+        }
         return detail(actor, taskId);
     }
 

@@ -97,8 +97,10 @@ public class LearnExamService {
                         taskId, row.imageId(), e.getClass().getSimpleName());
             }
         }
-        return new ExamDocument(ExamDocument.CURRENT_VERSION,
-                ExamDocumentMerger.merge(pages), List.copyOf(removed), List.copyOf(overrides.values()));
+        List<ExamDocument.ExamPage> merged = ExamSectionNormalizer.normalize(
+                ExamDocumentMerger.merge(pages));
+        return ExamDocumentIds.assignIds(new ExamDocument(ExamDocument.CURRENT_VERSION,
+                merged, List.copyOf(removed), List.copyOf(overrides.values())));
     }
 
     /**

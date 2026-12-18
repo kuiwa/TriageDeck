@@ -123,6 +123,15 @@ public class LearnTaskController {
         return service.addImage(actor, taskId, file);
     }
 
+    /** 识别前拖动图片页码排序（ADR-0093 / 任务 172）。 */
+    @PatchMapping("/api/learn/tasks/{taskId}/images/order")
+    @RequirePermission(obj = "learn", act = "write")
+    public LearnTaskView reorderImages(@AuthenticationPrincipal CurrentActor actor,
+                                       @PathVariable UUID taskId,
+                                       @Valid @RequestBody LearnImageOrderRequest request) {
+        return service.reorderImages(actor, taskId, request);
+    }
+
     /** 图片必须带 Bearer 才能读：不暴露可猜的静态 URL。 */
     /** 读取图片：variant=preview 返回缩放预览；带 ETag 支持 304 缓存（ADR-0056 #88）。 */
     @GetMapping("/api/learn/tasks/{taskId}/images/{imageId}")
