@@ -71,6 +71,7 @@ public class LearnAnalysisService {
     private final LearnImageCropper imageCropper;
     private final DeepSeekOcrClient ocrClient;
     private final LearnExamService examService;
+    private final LearnSettingService settingService;
     private final ModelAnnotationParser parser;
     private final ObjectMapper objectMapper;
     private final TransactionTemplate transactionTemplate;
@@ -83,6 +84,7 @@ public class LearnAnalysisService {
                                 LearnImageCropper imageCropper,
                                 DeepSeekOcrClient ocrClient,
                                 LearnExamService examService,
+                                LearnSettingService settingService,
                                 ObjectMapper objectMapper,
                                 PlatformTransactionManager transactionManager) {
         this.taskRepository = taskRepository;
@@ -93,6 +95,7 @@ public class LearnAnalysisService {
         this.imageCropper = imageCropper;
         this.ocrClient = ocrClient;
         this.examService = examService;
+        this.settingService = settingService;
         this.parser = new ModelAnnotationParser(objectMapper);
         this.objectMapper = objectMapper;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
@@ -215,7 +218,8 @@ public class LearnAnalysisService {
         }
         byte[] prepared = imagePreprocessor.prepare(bytes, image.contentType());
         DeepSeekOcrClient.Result ocr = ocrClient
-                .recognize(prepared, image.contentType(), image.fileName(), purpose)
+                .recognize(prepared, image.contentType(), image.fileName(), purpose,
+                        settingService.ocrRetries())
                 .orElse(DeepSeekOcrClient.Result.EMPTY);
         boolean signal = ocr.hasText();
         // ADR-0082 / 任务 159：保留全部 OCR 内容并裁剪图片资产，生成结构化试卷文档
@@ -228,7 +232,7 @@ public class LearnAnalysisService {
         GroupBuild build = buildCandidates(ocr.blocks());
         List<Candidate> candidates = build.candidates();
         QuestionBlockGrouper.GroupStats groupStats = build.stats();
-        String note = "";
+        String note = ocrNote(ocr);
         if (modelUsable) {
             if (candidates.isEmpty()) {
                 Optional<String> reply = modelGateway.describeImage(modelId, FULL_SYSTEM,
@@ -380,7 +384,7 @@ public class LearnAnalysisService {
         }
         LearnImageCropper.CompositeImage image = composite.get();
         Optional<DeepSeekOcrClient.Result> ocr = ocrClient.recognize(
-                image.jpeg(), "image/jpeg", "boxes.jpg", purpose);
+                image.jpeg(), "image/jpeg", "boxes.jpg", purpose, settingService.ocrRetries());
         if (ocr.isEmpty()) {
             for (PreparedBox box : chunk) {
                 results.put(box.annotationId(), failed(box.annotationId(),
@@ -440,7 +444,7 @@ public class LearnAnalysisService {
 
     private void recognizeSingle(PreparedBox box, String purpose, Map<UUID, BoxRecognition> results) {
         Optional<DeepSeekOcrClient.Result> ocr = ocrClient.recognize(
-                box.crop(), "image/jpeg", "box.jpg", purpose);
+                box.crop(), "image/jpeg", "box.jpg", purpose, settingService.ocrRetries());
         if (ocr.isEmpty()) {
             results.put(box.annotationId(), failed(box.annotationId(),
                     "OCR 未配置或识别失败，请手动修改题目"));
@@ -508,6 +512,17 @@ public class LearnAnalysisService {
         } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
             return "[]";
         }
+    }
+
+    private static String ocrNote(DeepSeekOcrClient.Result ocr) {
+        String note = "";
+        if (ocr.degenerate()) {
+            note = appendNote(note, "ocr-degenerate");
+        }
+        if (ocr.attempts() > 1) {
+            note = appendNote(note, "ocrAttempts=" + ocr.attempts());
+        }
+        return note;
     }
 
     private static String appendNote(String note, String extra) {

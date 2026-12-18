@@ -624,6 +624,16 @@ V11 诊断列由识别流程每图必写，仅用于排查 OCR/解析/分组/红
 
 索引 `idx_learn_exam_asset_task_image (task_id, image_id)`。
 
+### 2.21c `learn_setting`（学习中心全局设置，V20 / ADR-0086）
+
+| 列 | 类型 | 可空 | 默认 | 说明 |
+|---|---|---|---|---|
+| `key` | `text` | 否 | — | PK，设置键（当前 `ocr_retries`） |
+| `value` | `text` | 否 | — | 设置值（`ocr_retries` 取 `0`/`1`/`2`） |
+| `updated_at` | `timestamptz` | 否 | `now()` | 最近修改时间 |
+
+V20 初始化 `('ocr_retries','1')`；缺失/非法值读取时回退默认 1。
+
 ### 2.22 `learn_summary`（单任务总结）
 
 | 列 | 类型 | 可空 | 默认 | 说明 |
@@ -1210,8 +1220,8 @@ V11 诊断列由识别流程每图必写，仅用于排查 OCR/解析/分组/红
 
 ### #54 `GET /api/learn/capabilities`
 
-权限 `learn:read`。返回 `{"canCurate": true|false}`，供学习中心前端显隐教材管理区。
-这只是体验层开关，导入/删除仍由 Casbin 的 `learn:curate` 把关。
+权限 `learn:read`。返回 `{"canCurate": true|false, "canConfigure": true|false}`，供学习中心前端显隐教材管理区与设置区。
+这只是体验层开关，导入/删除/设置修改仍由 Casbin 的 `learn:curate` / `learn:configure` 把关。
 
 ### #36 `POST /api/learn/tasks`
 
@@ -1456,6 +1466,16 @@ block 含 id/kind/type/text/x/y/w/h/assetId；`removedIds[]` 为全题集被移�
 `ExamDocument`。题目被移除后不影响完整试卷原文，全题集与打印过滤该题；块移除只影响文档展示。
 错误：400、401、403、404（目标 ID 不属于该任务文档）。
 
+### #73 `GET /api/learn/settings`
+
+权限 `learn:configure`（仅 admin，由 Casbin 分配，ADR-0086）。返回全局设置 `{ "ocrRetries": 0|1|2 }`
+（默认 1，对所有用户生效）。错误：401、403。
+
+### #74 `PUT /api/learn/settings`
+
+权限 `learn:configure`。请求体 `{ "ocrRetries": 0|1|2 }`（越界或缺失返回 400 VALIDATION_FAILED），
+持久化到 `learn_setting` 并返回更新后的 `{ "ocrRetries": n }`；下次 OCR 识别时生效。错误：400、401、403。
+
 ### #65 `GET /api/learn/tasks/{taskId}/assets/{assetId}`
 
 权限 `learn:read`。返回 OCR 图片块裁剪出的 JPEG（Cache-Control private，必须带 Bearer）。
@@ -1529,7 +1549,7 @@ block 含 id/kind/type/text/x/y/w/h/assetId；`removedIds[]` 为全题集被移�
 | `_perm` | 权限调试端点 | `check` |
 | `guestbook` | 登录用户留言 | `read`、`write` |
 | `weather` | 天气配置 | `configure` |
-| `learn` | 学习中心（教材/任务/标注/总结） | `read`、`write`、`curate` |
+| `learn` | 学习中心（教材/任务/标注/总结/设置） | `read`、`write`、`curate`、`configure` |
 
 ### 5.2 `model.conf`
 
@@ -1593,7 +1613,7 @@ p, learner,  learn,   write
 - `weather:configure`：仅 admin；前端的天气门限与手动采集入口依赖它。
 - `guestbook:read`：仅 admin；`guestbook:write`：admin / operator / viewer（guest 的 realm 角色就是 viewer）。这是 guest「只读」的唯一例外，范围仅限 append-only 留言表（ADR-0035）。
 - `learn:read` / `learn:write`：`learner`（自助注册的默认角色）与 admin；**guest/viewer 无 learn 权限**，游客不能进入学习中心。
-  `learn:curate`（教材导入/删除）仅 admin（ADR-0037 §1）。
+  `learn:curate`（教材导入/删除）仅 admin（ADR-0037 §1）；`learn:configure`（学习中心全局设置，ADR-0086）仅 admin。
 - 新增 obj / act 必须同时改 `PermissionService.ACTIONS` 白名单，否则即使策略文件允许也会被判 403。
 - `viewer` 无 `alert:clear`、无 `audit:export`（US-A3/US-C4 的最小权限解释）。
 - 演示「改配置即改行为」（US-A5）：给 `viewer` 加 `p, viewer, alert, clear` 后重启，`#12` 由 `false` 变 `true`，`#4` 由 403 变 200。

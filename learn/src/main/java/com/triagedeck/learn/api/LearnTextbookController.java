@@ -105,7 +105,8 @@ public class LearnTextbookController {
     @RequirePermission(obj = "learn", act = "read")
     public LearnCapabilitiesView capabilities(@AuthenticationPrincipal CurrentActor actor) {
         return new LearnCapabilitiesView(
-                permissionService.isAllowed(Set.copyOf(actor.roles()), "learn", "curate"));
+                permissionService.isAllowed(Set.copyOf(actor.roles()), "learn", "curate"),
+                permissionService.isAllowed(Set.copyOf(actor.roles()), "learn", "configure"));
     }
 
     /** #53 导出为与导入同构的结构，供管理员修改后回传。 */

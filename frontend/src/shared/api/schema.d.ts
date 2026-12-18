@@ -628,6 +628,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/learn/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 学习中心全局设置（#73，权限 learn:configure） */
+        get: operations["getLearnSettings"];
+        /** 更新学习中心全局设置（#74，权限 learn:configure） */
+        put: operations["updateLearnSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/learn/models": {
         parameters: {
             query?: never;
@@ -1844,6 +1862,12 @@ export interface components {
             /** Format: uuid */
             targetId: string;
             removed: boolean;
+        };
+        LearnSettingView: {
+            ocrRetries: number;
+        };
+        LearnSettingUpdateRequest: {
+            ocrRetries: number;
         };
         ExamPage: {
             /** Format: uuid */
@@ -3238,10 +3262,60 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        canCurate?: boolean;
+                        canCurate: boolean;
+                        canConfigure: boolean;
                     };
                 };
             };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getLearnSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 当前全局设置 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearnSettingView"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    updateLearnSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LearnSettingUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description 更新后的全局设置 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearnSettingView"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
         };

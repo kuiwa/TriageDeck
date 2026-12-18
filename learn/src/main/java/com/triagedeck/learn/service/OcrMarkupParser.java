@@ -25,9 +25,14 @@ final class OcrMarkupParser {
         }
     }
 
-    record Parsed(String plainText, List<Block> blocks, int markerCount, int droppedCount) {
+    record Parsed(String plainText, List<Block> blocks, int markerCount, int droppedCount,
+                  int zeroAreaCount, int duplicateCount, int maxRepeatRun) {
         Parsed(String plainText, List<Block> blocks) {
-            this(plainText, blocks, blocks.size(), 0);
+            this(plainText, blocks, blocks.size(), 0, 0, 0, 0);
+        }
+
+        Parsed(String plainText, List<Block> blocks, int markerCount, int droppedCount) {
+            this(plainText, blocks, markerCount, droppedCount, 0, 0, 0);
         }
     }
 
@@ -59,6 +64,11 @@ final class OcrMarkupParser {
         List<Block> blocks = new ArrayList<>();
         StringBuilder plain = new StringBuilder();
         String lastKey = "";
+        int zeroAreaCount = 0;
+        int duplicateCount = 0;
+        int maxRepeatRun = 0;
+        int repeatRun = 0;
+        String lastRepeatText = "";
         for (int i = 0; i < markers.size(); i++) {
             Marker marker = markers.get(i);
             int nextStart = i + 1 < markers.size() ? markers.get(i + 1).start() : normalized.length();
@@ -76,13 +86,28 @@ final class OcrMarkupParser {
             } else {
                 continue;
             }
+            String strippedText = text.strip();
+            if (!strippedText.isEmpty()) {
+                if (strippedText.equals(lastRepeatText)) {
+                    repeatRun++;
+                } else {
+                    lastRepeatText = strippedText;
+                    repeatRun = 1;
+                }
+                maxRepeatRun = Math.max(maxRepeatRun, repeatRun);
+            } else {
+                lastRepeatText = "";
+                repeatRun = 0;
+            }
             Block block = toBlock(text, marker, type);
             if (block.w() <= 0 || block.h() <= 0) {
+                zeroAreaCount++;
                 continue;
             }
             String key = block.text() + "|" + block.x() + "|" + block.y() + "|"
                     + block.w() + "|" + block.h();
             if (key.equals(lastKey)) {
+                duplicateCount++;
                 continue;
             }
             lastKey = key;
@@ -97,9 +122,11 @@ final class OcrMarkupParser {
                     .replaceAll("<\\|ref\\|>.*?<\\|/ref\\|>", " ")
                     .replace("<|box|>", " ").replace("<|/box|>", " ")
                     .strip();
-            return new Parsed(stripped, List.of(), markerCount, droppedCount);
+            return new Parsed(stripped, List.of(), markerCount, droppedCount,
+                    zeroAreaCount, duplicateCount, maxRepeatRun);
         }
-        return new Parsed(plain.toString().strip(), blocks, markerCount, droppedCount);
+        return new Parsed(plain.toString().strip(), blocks, markerCount, droppedCount,
+                zeroAreaCount, duplicateCount, maxRepeatRun);
     }
 
     private static int markerCount(String normalized) {

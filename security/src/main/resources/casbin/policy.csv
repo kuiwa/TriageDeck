@@ -31,5 +31,6 @@ p, viewer, guestbook, write
 p, admin, learn, read
 p, admin, learn, write
 p, admin, learn, curate
+p, admin, learn, configure
 p, learner, learn, read
 p, learner, learn, write

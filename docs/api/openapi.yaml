@@ -848,8 +848,42 @@ paths:
             application/json:
               schema:
                 type: object
+                required: [canCurate, canConfigure]
                 properties:
                   canCurate: { type: boolean }
+                  canConfigure: { type: boolean }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/learn/settings:
+    get:
+      tags: [learn]
+      operationId: getLearnSettings
+      summary: 学习中心全局设置（#73，权限 learn:configure）
+      responses:
+        '200':
+          description: 当前全局设置
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LearnSettingView' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    put:
+      tags: [learn]
+      operationId: updateLearnSettings
+      summary: 更新学习中心全局设置（#74，权限 learn:configure）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LearnSettingUpdateRequest' }
+      responses:
+        '200':
+          description: 更新后的全局设置
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LearnSettingView' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
 
@@ -2528,6 +2562,18 @@ components:
       properties:
         targetId: { type: string, format: uuid }
         removed: { type: boolean }
+
+    LearnSettingView:
+      type: object
+      required: [ocrRetries]
+      properties:
+        ocrRetries: { type: integer, minimum: 0, maximum: 2 }
+
+    LearnSettingUpdateRequest:
+      type: object
+      required: [ocrRetries]
+      properties:
+        ocrRetries: { type: integer, minimum: 0, maximum: 2 }
 
     ExamPage:
       type: object

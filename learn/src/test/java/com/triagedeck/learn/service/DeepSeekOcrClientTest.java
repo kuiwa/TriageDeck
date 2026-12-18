@@ -1,5 +1,7 @@
 package com.triagedeck.learn.service;
 
+import java.util.List;
+
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.triagedeck.learn.config.LearnProperties;
 
@@ -72,5 +74,73 @@ class DeepSeekOcrClientTest {
                 "https://api.deepseek.com", "key");
 
         assertThat(client.isConfigured()).isFalse();
+    }
+
+    @Test
+    void should_mark_truncated_finish_reason_as_degenerate() throws Exception {
+        DeepSeekOcrClient client = newClient();
+        String body = """
+                {"pages":[{"text":"<｜ref｜>text<｜/ref｜><｜box｜>[[100,200,500,300]]<｜/box｜> 1. 题干","finish_reason":"length"}]}
+                """;
+
+        var result = client.parseResponse(body).orElseThrow();
+
+        assertThat(result.degenerate()).isTrue();
+    }
+
+    @Test
+    void should_mark_zero_area_repeat_loop_as_degenerate() throws Exception {
+        DeepSeekOcrClient client = newClient();
+        StringBuilder page = new StringBuilder();
+        for (int i = 0; i < 8; i++) {
+            page.append("<｜ref｜>text<｜/ref｜><｜box｜>[[87,947,589,947]]<｜/box｜> A. Her age.\\n");
+        }
+        String body = "{\"pages\":[{\"text\":\"" + page + "\",\"finish_reason\":\"stop\"}]}";
+
+        var result = client.parseResponse(body).orElseThrow();
+
+        assertThat(result.blocks()).isEmpty();
+        assertThat(result.degenerate()).isTrue();
+    }
+
+    @Test
+    void should_not_mark_healthy_rich_result_as_degenerate() throws Exception {
+        DeepSeekOcrClient client = newClient();
+        StringBuilder page = new StringBuilder();
+        for (int i = 1; i <= 10; i++) {
+            int y = 100 + i * 20;
+            page.append("<｜ref｜>text<｜/ref｜><｜box｜>[[100,").append(y)
+                    .append(",900,").append(y + 15).append("]]<｜/box｜> ").append(i)
+                    .append(". 题干\\n");
+        }
+        String body = "{\"pages\":[{\"text\":\"" + page + "\",\"finish_reason\":\"stop\"}]}";
+
+        var result = client.parseResponse(body).orElseThrow();
+
+        assertThat(result.blocks()).hasSize(10);
+        assertThat(result.degenerate()).isFalse();
+    }
+
+    @Test
+    void should_prefer_healthy_then_fewer_dropped_then_more_blocks() {
+        OcrMarkupParser.Block one = new OcrMarkupParser.Block("1. 题", 0.1, 0.1, 0.5, 0.05, "text");
+        OcrMarkupParser.Block two = new OcrMarkupParser.Block("2. 题", 0.1, 0.2, 0.5, 0.05, "text");
+        var healthy = new DeepSeekOcrClient.Result(List.of(one), "1", "1", 1, 5, 4, false, 1);
+        var degenerate = new DeepSeekOcrClient.Result(List.of(one, two), "1", "1", 1, 10, 0,
+                true, 1);
+        var fewerDropped = new DeepSeekOcrClient.Result(List.of(one), "1", "1", 1, 5, 0, false, 1);
+        var moreBlocks = new DeepSeekOcrClient.Result(List.of(one, two), "1", "1", 1, 5, 0,
+                false, 1);
+
+        assertThat(DeepSeekOcrClient.better(healthy, degenerate)).isTrue();
+        assertThat(DeepSeekOcrClient.better(degenerate, healthy)).isFalse();
+        assertThat(DeepSeekOcrClient.better(fewerDropped, healthy)).isTrue();
+        assertThat(DeepSeekOcrClient.better(moreBlocks, fewerDropped)).isTrue();
+    }
+
+    private static DeepSeekOcrClient newClient() {
+        LearnProperties properties = new LearnProperties();
+        properties.getOcr().setApiKey("ocr-key");
+        return new DeepSeekOcrClient(properties, new ObjectMapper(), "https://api.deepseek.com", "key");
     }
 }

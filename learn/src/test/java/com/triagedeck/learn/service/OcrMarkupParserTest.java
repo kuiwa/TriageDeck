@@ -122,6 +122,32 @@ class OcrMarkupParserTest {
     }
 
     @Test
+    void should_count_zero_area_and_repeat_run_blocks() {
+        String raw = "<｜ref｜>text<｜/ref｜><｜box｜>[[87,947,589,947]]<｜/box｜> A. Her age.\n"
+                + "<｜ref｜>text<｜/ref｜><｜box｜>[[87,947,589,947]]<｜/box｜> A. Her age.\n"
+                + "<｜ref｜>text<｜/ref｜><｜box｜>[[87,947,589,947]]<｜/box｜> A. Her age.";
+
+        OcrMarkupParser.Parsed parsed = OcrMarkupParser.parse(raw);
+
+        assertThat(parsed.blocks()).isEmpty();
+        assertThat(parsed.zeroAreaCount()).isEqualTo(3);
+        assertThat(parsed.maxRepeatRun()).isEqualTo(3);
+        assertThat(parsed.droppedCount()).isEqualTo(3);
+    }
+
+    @Test
+    void should_count_consecutive_duplicate_blocks() {
+        String raw = "<｜ref｜>text<｜/ref｜><｜box｜>[[100,100,500,120]]<｜/box｜> 1. 题干\n"
+                + "<｜ref｜>text<｜/ref｜><｜box｜>[[100,100,500,120]]<｜/box｜> 1. 题干";
+
+        OcrMarkupParser.Parsed parsed = OcrMarkupParser.parse(raw);
+
+        assertThat(parsed.blocks()).hasSize(1);
+        assertThat(parsed.duplicateCount()).isEqualTo(1);
+        assertThat(parsed.maxRepeatRun()).isEqualTo(2);
+    }
+
+    @Test
     void should_clamp_out_of_range_coordinates() {
         OcrMarkupParser.Parsed parsed = OcrMarkupParser.parse(
                 "<｜ref｜>题<｜/ref｜><｜box｜>[[-10, 20, 1200, 300]]<｜/box｜>");

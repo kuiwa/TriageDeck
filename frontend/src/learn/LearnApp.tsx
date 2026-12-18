@@ -30,7 +30,7 @@ import { MarkdownView } from "./components/MarkdownView";
 import { QuestionTextView } from "./components/QuestionTextView";
 import { ExamDocumentView } from "./components/ExamDocumentView";
 
-type View = "tasks" | "stages" | "textbooks";
+type View = "tasks" | "stages" | "textbooks" | "settings";
 
 const STATUS_LABEL: Record<string, string> = {
   PENDING: "待分析",
@@ -197,6 +197,7 @@ export function LearnApp() {
   const [actorName, setActorName] = useState("");
   const [firstName, setFirstName] = useState("");
   const [canCurate, setCanCurate] = useState(false);
+  const [canConfigure, setCanConfigure] = useState(false);
   const [view, setView] = useState<View>("tasks");
   const [children, setChildren] = useState<Child[]>([]);
   const [activeChildId, setActiveChildId] = useState<string | null>(null);
@@ -237,8 +238,14 @@ export function LearnApp() {
     if (!ready) return;
     void learnApi
       .capabilities()
-      .then(result => setCanCurate(result.canCurate))
-      .catch(() => setCanCurate(false));
+      .then(result => {
+        setCanCurate(result.canCurate);
+        setCanConfigure(result.canConfigure);
+      })
+      .catch(() => {
+        setCanCurate(false);
+        setCanConfigure(false);
+      });
   }, [ready]);
 
   const refreshChildren = async () => {
@@ -321,6 +328,11 @@ export function LearnApp() {
               教材知识库
             </button>
           )}
+          {canConfigure && (
+            <button className={view === "settings" ? "active" : ""} onClick={() => setView("settings")}>
+              设置
+            </button>
+          )}
           <button className={view === "stages" ? "active" : ""} onClick={() => setView("stages")}>
             阶段汇总
           </button>
@@ -346,6 +358,8 @@ export function LearnApp() {
       )}
 
       {view === "textbooks" && canCurate && <TextbookPanel canCurate={canCurate} onError={setError} />}
+
+      {view === "settings" && canConfigure && <SettingsPanel onError={setError} />}
 
       {view === "stages" && (
         <StageReportPanel
@@ -2431,6 +2445,79 @@ const JOB_STATUS_LABEL: Record<string, string> = {
 
 function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)}MB`;
+}
+
+function SettingsPanel(props: { onError: (message: string) => void }) {
+  const [retries, setRetries] = useState(1);
+  const [loaded, setLoaded] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    void learnApi
+      .settings()
+      .then(value => {
+        if (!active) return;
+        setRetries(value.ocrRetries);
+        setLoaded(true);
+      })
+      .catch(e => {
+        if (!active) return;
+        setLoaded(true);
+        props.onError(e instanceof Error ? e.message : String(e));
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const save = async () => {
+    setSaving(true);
+    setSaved(false);
+    try {
+      const value = await learnApi.updateSettings(retries);
+      setRetries(value.ocrRetries);
+      setSaved(true);
+    } catch (e) {
+      props.onError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <section className="learn-card learn-settings">
+      <h2>全局设置</h2>
+      <p className="learn-settings-hint">
+        OCR 识别结果异常（截断、重复循环、大量丢弃块）时自动重试的次数，对所有用户生效。
+      </p>
+      <div className="learn-settings-row">
+        <label htmlFor="learn-ocr-retries">OCR 退化重试次数</label>
+        <select
+          id="learn-ocr-retries"
+          value={retries}
+          disabled={!loaded || saving}
+          onChange={e => {
+            setRetries(Number(e.target.value));
+            setSaved(false);
+          }}
+        >
+          <option value={0}>0（不重试）</option>
+          <option value={1}>1（默认）</option>
+          <option value={2}>2</option>
+        </select>
+        <button
+          className="learn-primary"
+          disabled={!loaded || saving}
+          onClick={() => void save()}
+        >
+          {saving ? "保存中…" : "保存"}
+        </button>
+      </div>
+      {saved && <p className="learn-settings-msg">已保存，对所有用户生效（下次识别起）。</p>}
+    </section>
+  );
 }
 
 function TextbookPanel(props: {

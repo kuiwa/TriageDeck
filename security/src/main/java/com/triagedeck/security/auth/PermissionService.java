@@ -28,7 +28,7 @@ public class PermissionService {
             "_perm", List.of("check"),
             "guestbook", List.of("read", "write"),
             "weather", List.of("configure"),
-            "learn", List.of("read", "write", "curate"));
+            "learn", List.of("read", "write", "curate", "configure"));
 
     private final String policyDir;
     private volatile Enforcer enforcer;

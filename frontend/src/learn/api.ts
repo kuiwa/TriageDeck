@@ -207,6 +207,11 @@ export interface DraftChapter {
 
 export interface LearnCapabilities {
   canCurate: boolean;
+  canConfigure: boolean;
+}
+
+export interface LearnSettings {
+  ocrRetries: number;
 }
 
 /** 教材解析任务（ADR-0041）：大文件在后台解析，前端轮询进度。 */
@@ -493,6 +498,15 @@ export const learnApi = {
   /** 当前用户能否管理教材（导入/导出/删除）；隐藏只是体验，服务端仍以 Casbin 为准。 */
   capabilities: () =>
     learnFetch("/api/learn/capabilities").then(r => json<LearnCapabilities>(r, "CAPABILITIES_FAILED")),
+
+  /** 学习中心全局设置（ADR-0086，权限 learn:configure）。 */
+  settings: () =>
+    learnFetch("/api/learn/settings").then(r => json<LearnSettings>(r, "SETTINGS_FAILED")),
+
+  updateSettings: (ocrRetries: number) =>
+    learnFetch("/api/learn/settings", jsonInit("PUT", { ocrRetries })).then(r =>
+      json<LearnSettings>(r, "SETTINGS_FAILED"),
+    ),
 
   /** 建教材解析任务（202）：文件先落盘，解析在后台，前端按任务查进度。 */
   createTextbookJob: (file: File) => {

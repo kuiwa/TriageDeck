@@ -2168,3 +2168,31 @@
     display: none !important;
   }
 }
+
+.learn-settings {
+  max-width: 640px;
+}
+
+.learn-settings-hint {
+  color: #6b7280;
+  font-size: 13px;
+}
+
+.learn-settings-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 12px 0;
+}
+
+.learn-settings-row select {
+  padding: 6px 10px;
+  border: 1px solid #d1d5db;
+  border-radius: 8px;
+}
+
+.learn-settings-msg {
+  color: #047857;
+  font-size: 13px;
+}

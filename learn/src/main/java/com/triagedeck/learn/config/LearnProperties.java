@@ -77,6 +77,7 @@ public class LearnProperties {
         private String apiKey = "";
         private String purpose = "rich_layout_recognition";
         private Duration timeout = Duration.ofSeconds(180);
+        private int maxRetries = 1;
 
         public boolean isEnabled() {
             return enabled;
@@ -116,6 +117,14 @@ public class LearnProperties {
 
         public void setTimeout(Duration timeout) {
             this.timeout = timeout;
+        }
+
+        public int getMaxRetries() {
+            return maxRetries;
+        }
+
+        public void setMaxRetries(int maxRetries) {
+            this.maxRetries = maxRetries;
         }
     }
 

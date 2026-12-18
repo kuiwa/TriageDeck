@@ -86,6 +86,14 @@ class PermissionServiceTest {
     }
 
     @Test
+    void should_allow_learn_configure_only_for_admin() {
+        assertThat(permissionService.isAllowed(Set.of("admin"), "learn", "configure")).isTrue();
+        assertThat(permissionService.isAllowed(Set.of("learner"), "learn", "configure")).isFalse();
+        assertThat(permissionService.isAllowed(Set.of("operator"), "learn", "configure")).isFalse();
+        assertThat(permissionService.isAllowed(Set.of("viewer"), "learn", "configure")).isFalse();
+    }
+
+    @Test
     void should_reject_unknown_weather_action() {
         assertThat(permissionService.isAllowed(Set.of("admin"), "weather", "read")).isFalse();
         assertThat(permissionService.isValidObjectAndAction("weather", "configure")).isTrue();
