@@ -90,7 +90,8 @@ public class LearnExamService {
                         taskId, row.imageId(), e.getClass().getSimpleName());
             }
         }
-        return new ExamDocument(ExamDocument.CURRENT_VERSION, pages, List.copyOf(removed));
+        return new ExamDocument(ExamDocument.CURRENT_VERSION,
+                ExamDocumentMerger.merge(pages), List.copyOf(removed));
     }
 
     /**
@@ -249,7 +250,8 @@ public class LearnExamService {
                 questions.add(new ExamDocument.ExamQuestion(question.id(), question.number(),
                         remapBlocks(question.blocks(), assetIdMap)));
             }
-            result.add(new ExamDocument.ExamSection(section.title(),
+            result.add(new ExamDocument.ExamSection(section.id(), section.title(), section.kind(),
+                    section.partTitle(), section.pageStart(), section.pageEnd(),
                     remapBlocks(section.shared(), assetIdMap), questions));
         }
         return result;

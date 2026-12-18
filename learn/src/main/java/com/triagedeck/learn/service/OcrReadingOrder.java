@@ -67,6 +67,7 @@ final class OcrReadingOrder {
         }
         List<OcrMarkupParser.Block> valid = blocks.stream()
                 .filter(block -> block != null && block.w() > 0 && block.h() > 0)
+                .filter(OcrReadingOrder::hasReadableContent)
                 .toList();
         if (valid.isEmpty()) {
             return List.of();
@@ -90,6 +91,15 @@ final class OcrReadingOrder {
             return result;
         }
         return lineGroups(valid);
+    }
+
+    /** 空正文容器块（list/title 等）不参与行聚类，避免跨多行的大容器把整页合并成一行。 */
+    private static boolean hasReadableContent(OcrMarkupParser.Block block) {
+        if (block.text() != null && !block.text().isBlank()) {
+            return true;
+        }
+        String type = block.type() == null ? "" : block.type().toLowerCase(java.util.Locale.ROOT);
+        return "image".equals(type) || "table".equals(type);
     }
 
     private static List<List<OcrMarkupParser.Block>> lineGroups(List<OcrMarkupParser.Block> blocks) {

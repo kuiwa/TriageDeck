@@ -2594,9 +2594,14 @@ components:
 
     ExamSection:
       type: object
-      required: [title, shared, questions]
+      required: [id, title, kind, partTitle, pageStart, pageEnd, shared, questions]
       properties:
+        id: { type: string, format: uuid, nullable: true }
         title: { type: string }
+        kind: { type: string, enum: [part, section] }
+        partTitle: { type: string }
+        pageStart: { type: integer }
+        pageEnd: { type: integer }
         shared:
           type: array
           items: { $ref: '#/components/schemas/ExamBlock' }

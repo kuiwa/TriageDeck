@@ -2196,3 +2196,18 @@
   color: #047857;
   font-size: 13px;
 }
+
+.exam-part {
+  margin: 12px 0 4px;
+}
+
+.exam-part-title {
+  margin: 0 0 4px;
+  font-size: 16px;
+}
+
+.exam-materials {
+  margin: 4px 0 8px;
+  padding-left: 8px;
+  border-left: 2px solid #e5e7ef;
+}

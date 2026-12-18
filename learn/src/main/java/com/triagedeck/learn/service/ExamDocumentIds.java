@@ -8,7 +8,7 @@ import java.util.UUID;
 import com.triagedeck.learn.api.ExamDocument;
 
 /**
- * 为结构化试卷的题目与块分配稳定 ID，并兼容升级前缺少 ID 的文档（ADR-0085）。
+ * 为结构化试卷的题目与块分配稳定 ID，并兼容升级前缺少 ID 的文档（ADR-0085 / ADR-0088）。
  * 旧文档按页内位置推导同一套确定性 UUID，前端即可直接持久化移除/保留状态。
  */
 final class ExamDocumentIds {
@@ -55,7 +55,12 @@ final class ExamDocumentIds {
                         assignBlocks(question.blocks(), imageId, "s" + s + ":q" + q);
                 questions.add(new ExamDocument.ExamQuestion(questionId, question.number(), blocks));
             }
-            sections.add(new ExamDocument.ExamSection(section.title(), shared, questions));
+            UUID sectionId = section.id() != null
+                    ? section.id() : sectionId(imageId, s);
+            sections.add(new ExamDocument.ExamSection(sectionId, section.title(),
+                    section.kind() == null || section.kind().isBlank() ? "section" : section.kind(),
+                    section.partTitle() == null ? "" : section.partTitle(),
+                    section.pageStart(), section.pageEnd(), shared, questions));
         }
         return new ExamDocument.ExamPage(imageId, page.ordinal(), page.fileName(),
                 decorations, intro, sections);
@@ -74,6 +79,10 @@ final class ExamDocumentIds {
                     block.x(), block.y(), block.w(), block.h(), block.assetId()));
         }
         return result;
+    }
+
+    static UUID sectionId(UUID imageId, int sectionIndex) {
+        return stableId("exam-section:" + imageId + ":" + sectionIndex);
     }
 
     static UUID questionId(UUID imageId, int sectionIndex, int questionIndex) {

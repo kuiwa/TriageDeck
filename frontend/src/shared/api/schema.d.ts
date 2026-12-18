@@ -1879,7 +1879,14 @@ export interface components {
             sections: components["schemas"]["ExamSection"][];
         };
         ExamSection: {
+            /** Format: uuid */
+            id: string | null;
             title: string;
+            /** @enum {string} */
+            kind: "part" | "section";
+            partTitle: string;
+            pageStart: number;
+            pageEnd: number;
             shared: components["schemas"]["ExamBlock"][];
             questions: components["schemas"]["ExamQuestion"][];
         };

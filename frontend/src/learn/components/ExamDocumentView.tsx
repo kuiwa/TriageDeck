@@ -40,8 +40,9 @@ export function ExamDocumentView(props: {
   const removedIds = new Set(props.document.removedIds ?? []);
   const isRemoved = (id: string | null | undefined) => !!id && removedIds.has(id);
   const sectionHasKeptContent = (section: ExamSection) =>
-    section.questions.some(question => !isRemoved(question.id))
-    || (section.questions.length === 0 && section.shared.length > 0);
+    section.kind !== "part"
+    && (section.questions.some(question => !isRemoved(question.id))
+      || (section.questions.length === 0 && section.shared.length > 0));
   const keptCount = pages.reduce(
     (total, page) =>
       total +
@@ -115,9 +116,23 @@ export function ExamDocumentView(props: {
     scope: ViewMode,
     printable: boolean,
   ): ReactNode => {
+    const isPart = section.kind === "part";
     const questions = scope === "kept"
       ? section.questions.filter(question => !isRemoved(question.id))
       : section.questions;
+    if (isPart) {
+      if (scope === "kept") return null;
+      return (
+        <div key={sectionIndex} className="exam-part">
+          {section.title && <h3 className="exam-part-title">{section.title}</h3>}
+          {section.shared.length > 0 && (
+            <div className="exam-materials">
+              {renderBlocks(props.taskId, section.shared, "materials", removedIds)}
+            </div>
+          )}
+        </div>
+      );
+    }
     if (scope === "kept" && questions.length === 0 && !sectionHasKeptContent(section)) {
       return null;
     }
@@ -125,8 +140,8 @@ export function ExamDocumentView(props: {
       <section key={sectionIndex} className="exam-section">
         {section.title && <h4 className="exam-section-title">{section.title}</h4>}
         {section.shared.length > 0 && (
-          <div className="exam-shared">
-            {renderBlocks(props.taskId, section.shared, "shared", removedIds)}
+          <div className="exam-materials">
+            {renderBlocks(props.taskId, section.shared, "materials", removedIds)}
           </div>
         )}
         {questions.map((question, questionIndex) =>

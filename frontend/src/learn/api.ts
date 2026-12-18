@@ -354,7 +354,12 @@ export interface ExamQuestion {
 }
 
 export interface ExamSection {
+  id: string | null;
   title: string;
+  kind: "part" | "section" | string;
+  partTitle: string;
+  pageStart: number;
+  pageEnd: number;
   shared: ExamBlock[];
   questions: ExamQuestion[];
 }
