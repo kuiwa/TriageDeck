@@ -37,7 +37,7 @@ final class QuestionBlockGrouper {
 
     /** 题号开头；兼容题号前有手写答案字母，如 (A) 1. (ADR-0082 / 任务 159)。 */
     private static final Pattern QUESTION_START = Pattern.compile(
-            "^\\s*(?:[（(]\\s*[A-Fa-f]\\s*[)）]\\s*)?"
+            "^\\s*(?:(?:[（(]\\s*[A-Fa-f]\\s*[)）]\\s*)|(?:[A-Fa-f]\\s*(?=\\d)))?"
                     + "(\\d+\\s*[.、．)）]|[（(]\\s*\\d+\\s*[)）]|[一二三四五六七八九十]+\\s*[、.．])");
     private static final Pattern SECTION_HEADER = Pattern.compile(
             "^\\s*([一二三四五六七八九十]+\\s*[、.．]|第[一二三四五六七八九十]+[部分大题节])\\s*(.*)$");

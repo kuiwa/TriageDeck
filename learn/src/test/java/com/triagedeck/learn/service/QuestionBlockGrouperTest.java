@@ -141,6 +141,24 @@ class QuestionBlockGrouperTest {
     }
 
     @Test
+    void should_split_question_without_parentheses_letter_prefix() {
+        List<OcrMarkupParser.Block> blocks = List.of(
+                block("三、听对话,根据对话内容及问题选择正确答案。", 0.05, 0.05, 0.90, 0.02),
+                block("B11. What's Sarah like?", 0.05, 0.10, 0.45, 0.02),
+                block("A. She's tall.", 0.05, 0.12, 0.35, 0.02),
+                block("B. She's short.", 0.46, 0.12, 0.35, 0.02),
+                block("(A)12. Where is Sarah from?", 0.05, 0.14, 0.45, 0.02),
+                block("A. Australia.", 0.05, 0.16, 0.30, 0.02));
+
+        var grouped = QuestionBlockGrouper.group(blocks);
+
+        assertThat(grouped).hasSize(2);
+        assertThat(grouped.get(0).text()).contains("B11. What's Sarah like?")
+                .contains("A. She's tall.").contains("B. She's short.");
+        assertThat(grouped.get(1).text()).contains("(A)12. Where is Sarah from?");
+    }
+
+    @Test
     void should_keep_table_html_inside_question() {
         List<OcrMarkupParser.Block> blocks = List.of(
                 block("四、听短文,完成图表。", 0.05, 0.05, 0.90, 0.02),

@@ -72,6 +72,30 @@ class ExamStructureBuilderTest {
     }
 
     @Test
+    void should_recognize_question_when_handwritten_letter_prefix_lost_parentheses() {
+        List<OcrMarkupParser.Block> blocks = List.of(
+                new OcrMarkupParser.Block("三、听对话,根据对话内容及问题选择正确答案。", 0.05, 0.05, 0.90, 0.02, "title"),
+                new OcrMarkupParser.Block("听第1段对话，回答第11、12小题。", 0.05, 0.08, 0.60, 0.02, "text"),
+                new OcrMarkupParser.Block("B11. What's Sarah like?", 0.05, 0.10, 0.45, 0.02, "text"),
+                new OcrMarkupParser.Block("A. She's tall.", 0.05, 0.12, 0.35, 0.02, "text"),
+                new OcrMarkupParser.Block("B. She's short.", 0.46, 0.12, 0.35, 0.02, "text"),
+                new OcrMarkupParser.Block("(A)12. Where is Sarah from?", 0.05, 0.14, 0.45, 0.02, "text"),
+                new OcrMarkupParser.Block("A. Australia.", 0.05, 0.16, 0.30, 0.02, "text"),
+                new OcrMarkupParser.Block("B. China.", 0.46, 0.16, 0.30, 0.02, "text"));
+
+        ExamDocument doc = ExamStructureBuilder.build(UUID.randomUUID(), 1, "p1.jpg", blocks, Map.of());
+
+        ExamDocument.ExamSection section = doc.pages().get(0).sections().stream()
+                .filter(item -> item.title().contains("三、听对话")).findFirst().orElseThrow();
+        assertThat(section.questions()).extracting(ExamDocument.ExamQuestion::number)
+                .containsExactly("11", "12");
+        assertThat(section.questions().get(0).blocks()).extracting(ExamDocument.ExamBlock::text)
+                .contains("B11. What's Sarah like?", "A. She's tall.", "B. She's short.");
+        assertThat(section.questions().get(1).blocks()).extracting(ExamDocument.ExamBlock::text)
+                .contains("(A)12. Where is Sarah from?", "A. Australia.", "B. China.");
+    }
+
+    @Test
     void should_recognize_answer_line_without_numbered_questions() {
         assertThat(ExamStructureBuilder.isAnswerLine("6. 7. B 8. A 9. D 10. C")).isTrue();
         assertThat(ExamStructureBuilder.isAnswerLine("26. C 27. A 28. E 29. B 30. D")).isTrue();

@@ -42,6 +42,14 @@ class CrossPageQuestionMergerTest {
     }
 
     @Test
+    void should_not_merge_question_with_parenthesisless_letter_prefix() {
+        LearnAnalysisService.Candidate previous = candidate("10. 题目\nA. 甲\nB. 乙");
+        LearnAnalysisService.Candidate next = candidate("B11. What's Sarah like?\nA. She's tall.\nB. She's short.");
+
+        assertThat(CrossPageQuestionMerger.canMerge(previous, next)).isFalse();
+    }
+
+    @Test
     void should_not_merge_when_previous_question_already_has_all_options() {
         LearnAnalysisService.Candidate previous = candidate(
                 "1. 题目\nA. 甲\nB. 乙\nC. 丙\nD. 丁");

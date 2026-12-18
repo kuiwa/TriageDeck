@@ -35,25 +35,25 @@ TriageDeck：一个告警分诊台 + 统一审计的控制台。单进程 Spring
 
 ---
 
-## 2. 硬约束（违反即不合格）
+## 2. 硬约束
 
-### 2.1 不许做的事
+### 2.1 以下不许是禁止的事
+1. **不许跨模块 import**。`alert` 不能 import `audit`，`audit` 不能 import `alert`，谁都不能 import 别人的 Repository。
+2. **不许在 Controller 里写业务逻辑**，不许在 Controller 里开事务。
+3. **不许"先 select 再 insert"做去重**。必须用 `insert ... on conflict (fingerprint) do update`。
+4. **不许前端直接请求 Keycloak Admin API**，也不许把 access token 放 localStorage / sessionStorage。
+5. **不许手写 `ProducerFactory` / `KafkaTemplate` bean**，用 Spring Boot 自动配置 + `application.yaml`。
+6. **不许 AI 模块调用任何写服务**。AI 只能读和生成文本，不能 ack / clear / 改状态。
+7. **不许为了让测试通过而修改已完成任务的测试断言**。测试是验收标准，不是产出物。
+8. **不许"顺手重构"或"顺便加功能"**。只改当前任务白名单里的文件。
+9. **不许用 `any`（TypeScript）**，不许 `@ts-ignore`。
+10. **不许在日志里打印 token、请求体、完整 IP、密码**。
 
-1. **不许直接新增依赖**。需要的部分库已在 §4 列全；如果确实需要添加的话，要先通过我的批准后可以添加，并且更新在这个文档里。
-2. **不许改 DDL 字段名/类型**。表结构以 `02b-contract.md §2` 为准（`02-design.md §2` 只描述不变量）；改字段必须先改契约、再补 ADR，确实需要修改DDL时需要得到我的确认再开始。
-3. **不许跨模块 import**。`alert` 不能 import `audit`，`audit` 不能 import `alert`，谁都不能 import 别人的 Repository。
-4. **不许在 Controller 里写业务逻辑**，不许在 Controller 里开事务。
-5. **不许"先 select 再 insert"做去重**。必须用 `insert ... on conflict (fingerprint) do update`。
-6. **不许前端直接请求 Keycloak Admin API**，也不许把 access token 放 localStorage / sessionStorage。
-7. **不许手写 `ProducerFactory` / `KafkaTemplate` bean**，用 Spring Boot 自动配置 + `application.yaml`。
-8. **不许 AI 模块调用任何写服务**。AI 只能读和生成文本，不能 ack / clear / 改状态。
-9. **不许为了让测试通过而修改已完成任务的测试断言**。测试是验收标准，不是产出物。
-10. **不许"顺手重构"或"顺便加功能"**。只改当前任务白名单里的文件。
-11. **不许用 `any`（TypeScript）**，不许 `@ts-ignore`。
-12. **不许在日志里打印 token、请求体、完整 IP、密码**。
+### 2.2 受约束的事（需要询问得到确认后才能行动）
+1. **新增依赖**。需要的部分库已在 §4 列全；如果确实需要添加的话，要先通过我的批准后可以添加，并且更新在这个文档里。
+2. **改 DDL 字段名/类型**。表结构以 `02b-contract.md §2` 为准（`02-design.md §2` 只描述不变量）；改字段必须先改契约、再补 ADR，确实需要修改DDL时需要得到我的确认再开始。
 
-### 2.2 必须做的事
-
+### 2.3 必须做的事（代码）
 1. 每个任务先给**实现计划（不超过 10 行）**，等确认后再写代码。
 3. 改完必须能编译、对应测试必须通过；跑不过不许声称完成。
 4. 所有对外接口错误响应统一为 `{"code","message","traceId"}`。
@@ -62,26 +62,29 @@ TriageDeck：一个告警分诊台 + 统一审计的控制台。单进程 Spring
 7. 事务注解只标在 **service 的 public 方法** 上，且不允许同类自调用。
 8. **写新代码前先搜一遍仓库**：已有同类实现就复用或改造，不要重写一份。重复的行为第 2 次出现就抽取，见 §5.1。
 9. **抽象只在消除重复时引入**，不许为"将来可能复用"提前设计。判据见 §5.1。
-10. **每次新增或优化功能前，必须在 `docs/adr/` 生成一份 ADR 决策记录文档**，文件名按 `00NN-<短描述>.md` 顺延，内容至少包含：背景、决策、契约/代码改动清单、测试计划、替代方案、后果、提交记录。功能提交完成后，在该 ADR 底部追加 **commit-id** 和提交信息，作为本次变更的可复盘记录，供后期复盘及其他 agent 阅读。先写需求功能测试用例，再写代码，确保满足需求。
-11. **提交代码前要运行CI阶段会跑的测试**， 确保所有CI测试通过，避免推送后CI报错，保证每次推送都是有效的。**每次推送 Gitee 或 GitHub 前必须运行 `local-pipeline-test` skill**（`.github/skills/local-pipeline-test/SKILL.md`），本地执行 `.workflow/MasterPipeline.yml` 的 test 阶段（`python3 .github/skills/local-pipeline-test/scripts/run_master_pipeline_test.py`，等价 `./gradlew test --no-daemon`）；失败不得推送，修复后重跑直到通过。即使后续从 MasterPipeline 移除 test 阶段节省 Gitee Go 额度，推送前本地测试门禁仍保留。
-11. **Github**：连接失败时多次重试。
-12. **Github**：除非任务特殊说明，同一批次任务一律基于最新主分支创建一个新branch分次提交，统一推送，减少CI和CD的次数。
-13. **Github**：提交、推送、PR、合并、触发并监控 CI/CD 直到成功，**统一使用 `github-ci-cd-release` skill**（`.github/skills/github-ci-cd-release/SKILL.md`）：
-    - 按 skill 流程推送功能分支 → 创建/更新 PR → 等待检查通过 → squash merge 到 `github/main`（`main` 受保护不可直推）；
+10. **每次新增或优化功能前，必须在 `docs/adr/` 生成一份 ADR 决策记录文档**，文件名按 `00NN-<短描述>.md` 顺延，内容至少包含：背景、决策、契约/代码改动清单、测试计划、替代方案、后果、提交记录。功能提交完成后，在该 ADR 底部追加 **commit-id** 和提交信息，作为本次变更的可复盘记录，供后期复盘及其他 agent 阅读。**回填 ADR 的 commit-id 不要单独提交/推送**，避免多一次 CI/CD；留到下一次任务提交时一起提交推送（若本批次已结束且无后续提交，可等下次改动再一并回填）。先写需求功能测试用例，再写代码，确保满足需求。
+
+
+### 2.4 必须做的事（提交推送）
+1. **提交代码前要运行CI阶段会跑的测试**， 确保所有CI测试通过，避免推送后CI报错，保证每次推送都是有效的。**每次推送 Gitee 或 GitHub 前必须运行 `local-pipeline-test` skill**（`.github/skills/local-pipeline-test/SKILL.md`），本地执行 `.workflow/MasterPipeline.yml` 的 test 阶段（`python3 .github/skills/local-pipeline-test/scripts/run_master_pipeline_test.py`，等价 `./gradlew test --no-daemon`）；失败不得推送，修复后重跑直到通过。即使后续从 MasterPipeline 移除 test 阶段节省 Gitee Go 额度，推送前本地测试门禁仍保留。
+2. **同批次任务单分支提交**：除非任务特殊说明，同一批次任务一律基于最新主分支创建一个新branch分次提交，统一推送，减少CI和CD的次数。
+3. **Github可多次重试**：GitHub连接有问题，连接失败时多次重试。
+4. **推送到Gitee / Gitee push到GitHub main 触发cicd / 监控cicd状态**：
+    - 主仓库为 `origin=https://gitee.com/altitude2021/TriageDeck.git`，日常推送 `main` 后由 Gitee Go 自动构建部署。
+    - Gitee-go 的流水线由于额度和时间过长问题已废弃，不再使用。
+    <!-- - 推送 Gitee `main` 后**必须**使用 `gitee-pipeline-monitor` skill（`.github/skills/gitee-pipeline-monitor/SKILL.md`）监控 Gitee Go 流水线状态与失败日志，直到 `SUCCESS`/`FAILED`/`CANCELED` 并确认部署结果；不要只看服务器或臆测。 -->
+    <!-- - 监控优先运行 `python3 .github/skills/gitee-pipeline-monitor/scripts/gitee_pipeline_status.py`；若 Cookie 过期（返回 401/请先登录），按 skill 文档用本机调试 Chrome（`--remote-debugging-port=9222 --user-data-dir="$HOME/.triagedeck-gitee-chrome"`）重新导出 `.local/gitee-cookie.txt`。 -->
+    - 禁止把 Gitee Cookie、Token、私钥写入仓库、文档或聊天；`.local/` 已被 Git 忽略。
+    - 推送 Gitee 前先按 §2.2 #11 运行 `local-pipeline-test` skill 本地测试通过。
+    - GitHub 备用发布：推送 Gitee `main` 后，可触发 GitHub `Sync main from Gitee` 工作流（`workflow_dispatch` 可传 `deploy=true`）同步到 GitHub 并按需触发 CI/CD（ADR-0083、`docs/ops/git-hosting-failover.md`）。
+5. **Github**：提交、推送、PR、合并、触发并监控 CI/CD 直到成功，**统一使用 `github-ci-cd-release` skill**（`.github/skills/github-ci-cd-release/SKILL.md`）：
+    - 暂时通过gitee，此条忽略。按 skill 流程推送功能分支 → 创建/更新 PR → 等待检查通过 → squash merge 到 `github/main`（`main` 受保护不可直推）；
     - `cd.yml` 仅支持手动触发：merge 后用 skill 脚本 `trigger-cd` 触发并 `wait-run` 监控，直到部署成功；
     - CI 失败、merge 失败或部署失败：修复后重新走 skill 流程，直到全部成功；
     - 始终无法自动解决或需要人工操作时，写出具体步骤供我操作；
     - 判断部署成功优先看 CD 状态；GitHub 连接失败时可 SSH 服务器核对运行容器镜像 tag 是否为本次提交，并检查健康端点。
 
-14. **Gitee / Gitee Go**：
-    - 主仓库为 `origin=https://gitee.com/altitude2021/TriageDeck.git`，日常推送 `main` 后由 Gitee Go 自动构建部署。
-    - 推送 Gitee `main` 后**必须**使用 `gitee-pipeline-monitor` skill（`.github/skills/gitee-pipeline-monitor/SKILL.md`）监控 Gitee Go 流水线状态与失败日志，直到 `SUCCESS`/`FAILED`/`CANCELED` 并确认部署结果；不要只看服务器或臆测。
-    - 监控优先运行 `python3 .github/skills/gitee-pipeline-monitor/scripts/gitee_pipeline_status.py`；若 Cookie 过期（返回 401/请先登录），按 skill 文档用本机调试 Chrome（`--remote-debugging-port=9222 --user-data-dir="$HOME/.triagedeck-gitee-chrome"`）重新导出 `.local/gitee-cookie.txt`。
-    - 禁止把 Gitee Cookie、Token、私钥写入仓库、文档或聊天；`.local/` 已被 Git 忽略。
-    - 推送 Gitee 前先按 §2.2 #11 运行 `local-pipeline-test` skill 本地测试通过。
-    - GitHub 备用发布：推送 Gitee `main` 后，可触发 GitHub `Sync main from Gitee` 工作流（`workflow_dispatch` 可传 `deploy=true`）同步到 GitHub 并按需触发 CI/CD（ADR-0083、`docs/ops/git-hosting-failover.md`）。
-
-### 2.3 复用与抽象的分线（重要，两个方向都算违规）
+### 2.5 复用与抽象的分线（重要，两个方向都算违规）
 
 | 该做 | 不该做 |
 |---|---|

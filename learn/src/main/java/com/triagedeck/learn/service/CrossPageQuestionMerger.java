@@ -12,7 +12,8 @@ import java.util.regex.Pattern;
 final class CrossPageQuestionMerger {
 
     private static final Pattern QUESTION_START = Pattern.compile(
-            "^\\s*(\\d+\\s*[.、．)）]|[（(]\\s*\\d+\\s*[)）]|[一二三四五六七八九十]+\\s*[、.．])");
+            "^\\s*(?:(?:[（(]\\s*[A-Fa-f]\\s*[)）]\\s*)|(?:[A-Fa-f]\\s*(?=\\d)))?"
+                    + "(\\d+\\s*[.、．)）]|[（(]\\s*\\d+\\s*[)）]|[一二三四五六七八九十]+\\s*[、.．])");
     private static final Pattern OPTION_LINE = Pattern.compile(
             "^\\s*([A-F])\\s*[.．、:：)）]");
     private static final Pattern OPTION_MARK = Pattern.compile(
