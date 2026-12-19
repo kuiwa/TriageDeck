@@ -124,6 +124,23 @@ public class LearnTaskRepository {
                 (rs, rowNum) -> rs.getObject(1, UUID.class));
     }
 
+    public List<UUID> findTaskIdsByGrade(UUID childId, UUID gradeId) {
+        return jdbc.query(
+                "select id from learn_upload_task where child_id = :childId and grade_id = :gradeId",
+                new MapSqlParameterSource()
+                        .addValue("childId", childId)
+                        .addValue("gradeId", gradeId),
+                (rs, rowNum) -> rs.getObject(1, UUID.class));
+    }
+
+    public void deleteTaskIds(Collection<UUID> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return;
+        }
+        jdbc.update("delete from learn_upload_task where id in (:ids)",
+                new MapSqlParameterSource().addValue("ids", ids));
+    }
+
     public List<TaskRow> findTasks(Collection<UUID> ids, String ownerSubject) {
         if (ids == null || ids.isEmpty()) {
             return List.of();
@@ -135,16 +152,24 @@ public class LearnTaskRepository {
                 (rs, rowNum) -> taskRow(rs));
     }
 
-    public List<TaskRow> findTasksCreatedBetween(String ownerSubject, UUID childId,
-                                                 Instant fromInclusive, Instant toExclusive) {
+    /** 按做题时间（exam_date，缺失回退创建时间）筛选任务（ADR-0100）。 */
+    public List<TaskRow> findTasksByExamDateBetween(String ownerSubject, UUID childId,
+                                                    java.time.LocalDate fromDate,
+                                                    java.time.LocalDate toDate,
+                                                    Instant fromInclusive, Instant toExclusive) {
         return jdbc.query(
                 "select * from learn_upload_task "
                         + "where owner_subject = :owner and child_id = :childId "
-                        + "  and created_at >= :from and created_at < :to "
-                        + "order by created_at desc",
+                        + "  and ("
+                        + "    (exam_date is not null and exam_date >= :fromDate and exam_date <= :toDate) "
+                        + "    or (exam_date is null and created_at >= :from and created_at < :to)"
+                        + "  ) "
+                        + "order by coalesce(exam_date, cast(created_at as date)) desc, created_at desc",
                 new MapSqlParameterSource()
                         .addValue("owner", ownerSubject)
                         .addValue("childId", childId)
+                        .addValue("fromDate", java.sql.Date.valueOf(fromDate))
+                        .addValue("toDate", java.sql.Date.valueOf(toDate))
                         .addValue("from", Timestamp.from(fromInclusive))
                         .addValue("to", Timestamp.from(toExclusive)),
                 (rs, rowNum) -> taskRow(rs));

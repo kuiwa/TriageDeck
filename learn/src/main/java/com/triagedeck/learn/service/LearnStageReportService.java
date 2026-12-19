@@ -54,6 +54,7 @@ public class LearnStageReportService {
     private final LearnSummaryRepository summaryRepository;
     private final LearnRetrievalService retrievalService;
     private final LearnProfileService profileService;
+    private final LearnSummaryService summaryService;
     private final ModelGateway modelGateway;
     private final ObjectMapper objectMapper;
     private final ZoneId businessZone;
@@ -62,6 +63,7 @@ public class LearnStageReportService {
                                    LearnSummaryRepository summaryRepository,
                                    LearnRetrievalService retrievalService,
                                    LearnProfileService profileService,
+                                   LearnSummaryService summaryService,
                                    ModelGateway modelGateway,
                                    ObjectMapper objectMapper,
                                    @Value("${app.business-zone:Asia/Shanghai}") String businessZone) {
@@ -69,6 +71,7 @@ public class LearnStageReportService {
         this.summaryRepository = summaryRepository;
         this.retrievalService = retrievalService;
         this.profileService = profileService;
+        this.summaryService = summaryService;
         this.modelGateway = modelGateway;
         this.objectMapper = objectMapper;
         this.businessZone = ZoneId.of(businessZone);
@@ -125,9 +128,16 @@ public class LearnStageReportService {
             Instant start = from.atStartOfDay(businessZone).toInstant();
             Instant end = to.plusDays(1).atStartOfDay(businessZone).toInstant();
             tasks = eligibleTasks(request.childId(),
-                    taskRepository.findTasksCreatedBetween(actor.subject(), request.childId(), start, end));
+                    taskRepository.findTasksByExamDateBetween(actor.subject(), request.childId(),
+                            from, to, start, end));
             if (tasks.isEmpty()) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+            }
+        }
+        // 阶段汇总依赖单份作业总结（ADR-0100）：缺失时先生成并锁定该作业标注
+        for (LearnTaskRepository.TaskRow task : tasks) {
+            if (!summaryRepository.existsSummary(task.id())) {
+                summaryService.generate(actor, task.id(), effectiveModel);
             }
         }
         Grade grade = resolveGrade(actor, tasks.get(0));

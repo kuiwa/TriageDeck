@@ -510,6 +510,7 @@ public class LearnTaskService {
     @Transactional
     public LearnImageView addImage(CurrentActor actor, UUID taskId, MultipartFile file) {
         LearnTaskRepository.TaskRow task = requireTask(actor, taskId);
+        requireEditable(task);
         if (task.imageCount() >= properties.getMaxImagesPerTask()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         }
@@ -871,6 +872,7 @@ public class LearnTaskService {
     public LearnTaskView startImageAnalysis(CurrentActor actor, UUID taskId, UUID imageId,
                                             String modelId, String purpose) {
         LearnTaskRepository.TaskRow task = requireTask(actor, taskId);
+        requireEditable(task);
         LearnTaskRepository.ImageRow image = taskRepository.findImage(taskId, imageId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST));
         if (LearnTaskStatus.ANALYZING.name().equals(task.status())) {
@@ -959,6 +961,7 @@ public class LearnTaskService {
     public LearnAnnotationView addAnnotation(CurrentActor actor, UUID taskId,
                                              LearnAnnotationRequest request) {
         LearnTaskRepository.TaskRow task = requireTask(actor, taskId);
+        requireEditable(task);
         UUID imageId = requireImage(taskId, request.imageId());
         double[] box = validatedBox(request.x(), request.y(), request.w(), request.h());
         String status = AnnotationStatuses.normalize(request.status(), AnnotationStatuses.WRONG);
@@ -992,7 +995,7 @@ public class LearnTaskService {
     @Transactional
     public LearnAnnotationView updateAnnotation(CurrentActor actor, UUID taskId, UUID annotationId,
                                                 LearnAnnotationRequest request) {
-        requireTask(actor, taskId);
+        requireEditable(requireTask(actor, taskId));
         UUID imageId = requireImage(taskId, request.imageId());
         LearnAnnotationView existing = taskRepository.findAnnotations(taskId).stream()
                 .filter(a -> a.id().equals(annotationId))
@@ -1033,7 +1036,7 @@ public class LearnTaskService {
      */
     public LearnAnnotationView recognizeBox(CurrentActor actor, UUID taskId, UUID annotationId,
                                             LearnBoxOverrideRequest override, String purpose) {
-        requireTask(actor, taskId);
+        requireEditable(requireTask(actor, taskId));
         LearnAnnotationView existing = requireAnnotation(taskId, annotationId);
         double[] box = override != null && override.x() != null && override.y() != null
                 && override.w() != null && override.h() != null
@@ -1055,7 +1058,7 @@ public class LearnTaskService {
     /** 批量重新识别（ADR-0078 #149）：多个框拼成一张图一次 OCR，失败项保持原文本。 */
     public LearnBoxRecognizeView recognizeBoxes(CurrentActor actor, UUID taskId,
                                                 LearnBoxRecognizeRequest request, String purpose) {
-        requireTask(actor, taskId);
+        requireEditable(requireTask(actor, taskId));
         List<LearnAnnotationView> annotations = taskRepository.findAnnotations(taskId);
         Map<UUID, LearnAnnotationView> byId = new HashMap<>();
         for (LearnAnnotationView annotation : annotations) {
@@ -1111,7 +1114,7 @@ public class LearnTaskService {
      */
     @Transactional
     public void deleteAnnotation(CurrentActor actor, UUID taskId, UUID annotationId) {
-        requireTask(actor, taskId);
+        requireEditable(requireTask(actor, taskId));
         taskRepository.findAnnotations(taskId).stream()
                 .filter(a -> a.id().equals(annotationId))
                 .findFirst()
@@ -1125,7 +1128,7 @@ public class LearnTaskService {
     @Transactional
     public LearnAnnotationView updateQuestion(CurrentActor actor, UUID taskId, UUID annotationId,
                                               com.triagedeck.learn.api.LearnQuestionEditRequest request) {
-        requireTask(actor, taskId);
+        requireEditable(requireTask(actor, taskId));
         LearnAnnotationView existing = requireAnnotation(taskId, annotationId);
         String editedText = existing.editedQuestionText() == null ? "" : existing.editedQuestionText();
         if (request.questionText() != null) {
@@ -1154,7 +1157,7 @@ public class LearnTaskService {
     @Transactional
     public LearnTaskView mergeQuestions(CurrentActor actor, UUID taskId,
                                         com.triagedeck.learn.api.LearnQuestionMergeRequest request) {
-        requireTask(actor, taskId);
+        requireEditable(requireTask(actor, taskId));
         List<UUID> ids = request.annotationIds().stream().distinct().toList();
         if (ids.size() < 2) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
@@ -1230,7 +1233,7 @@ public class LearnTaskService {
     @Transactional
     public LearnTaskView reorderQuestions(CurrentActor actor, UUID taskId,
                                           com.triagedeck.learn.api.LearnQuestionOrderRequest request) {
-        requireTask(actor, taskId);
+        requireEditable(requireTask(actor, taskId));
         Set<UUID> owned = new java.util.HashSet<>();
         for (LearnAnnotationView annotation : taskRepository.findAnnotations(taskId)) {
             owned.add(annotation.id());
@@ -1241,6 +1244,13 @@ public class LearnTaskService {
         }
         taskRepository.updateAnnotationOrder(taskId, ids, Instant.now());
         return detail(actor, taskId);
+    }
+
+    /** 已生成总结的作业锁定标注与图片编辑：需先撤销总结（ADR-0100）。 */
+    private static void requireEditable(LearnTaskRepository.TaskRow task) {
+        if (LearnTaskStatus.SUMMARIZED.name().equals(task.status())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "summary already generated");
+        }
     }
 
     private LearnAnnotationView requireAnnotation(UUID taskId, UUID annotationId) {

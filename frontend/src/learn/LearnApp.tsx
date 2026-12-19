@@ -13,6 +13,7 @@ import {
   currentToken,
   type Annotation,
   type Child,
+  type Grade,
   type DraftChapter,
   type Task,
   type TaskImage,
@@ -446,6 +447,13 @@ export function LearnApp() {
 
 function ProfileSection(props: {
   children: Child[];
+  activeChildId: string | null;
+  onSelectChild: (id: string | null) => void;
+  historyVisible: boolean;
+  onHistoryVisibleChange: (visible: boolean) => void;
+  onStageSubjectFilterChange: (subject: string) => void;
+  selectedGrade: { childId: string; gradeId: string } | null;
+  onSelectGrade: (grade: { childId: string; gradeId: string } | null) => void;
   onChanged: () => Promise<void>;
   onError: (message: string) => void;
 }) {
@@ -457,7 +465,22 @@ function ProfileSection(props: {
   const [editingGrade, setEditingGrade] = useState<{ childId: string; gradeId: string } | null>(null);
   const [gradeModalChildId, setGradeModalChildId] = useState<string | null>(null);
   const [textbooks, setTextbooks] = useState<TextbookOption[]>([]);
-  const [expandedChildId, setExpandedChildId] = useState<string | null>(null);
+  const [expandedChildId, setExpandedChildId] = useState<string | null>(
+    () => props.activeChildId ?? null,
+  );
+  const [deleteTarget, setDeleteTarget] = useState<{
+    child: Child;
+    taskCount: number;
+    reportCount: number;
+    checked: boolean;
+  } | null>(null);
+  const [deleteGradeTarget, setDeleteGradeTarget] = useState<{
+    child: Child;
+    grade: Grade;
+    taskCount: number;
+    reportCount: number;
+    checked: boolean;
+  } | null>(null);
 
   useEffect(() => {
     void learnApi.textbookOptions().then(setTextbooks).catch(() => undefined);
@@ -466,9 +489,9 @@ function ProfileSection(props: {
   useEffect(() => {
     setExpandedChildId(prev => {
       if (prev && props.children.some(child => child.id === prev)) return prev;
-      return props.children[0]?.id ?? null;
+      return props.activeChildId ?? props.children[0]?.id ?? null;
     });
-  }, [props.children]);
+  }, [props.children, props.activeChildId]);
 
   const kbGrades = sortGrades(distinctValues(textbooks.map(book => book.grade)));
   const kbSemesterGrades = semesterGradeOptions(kbGrades);
@@ -508,6 +531,80 @@ function ProfileSection(props: {
 
   const expandedChild = props.children.find(child => child.id === expandedChildId) ?? null;
 
+  const openDeleteChild = async (child: Child) => {
+    try {
+      const [taskPage, reportPage] = await Promise.all([
+        learnApi.tasks(child.id, 0, 1),
+        learnApi.stageReports(child.id, 0, 1),
+      ]);
+      setDeleteTarget({
+        child,
+        taskCount: taskPage.total ?? taskPage.items.length,
+        reportCount: reportPage.total ?? reportPage.items.length,
+        checked: false,
+      });
+    } catch (e) {
+      props.onError(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  const confirmDeleteChild = async () => {
+    if (!deleteTarget || !deleteTarget.checked) return;
+    const { child, taskCount, reportCount } = deleteTarget;
+    if (
+      !window.confirm(
+        `再次确认：删除档案「${child.name}」将同时删除其下 ${taskCount} 个作业和 ${reportCount} 条阶段汇总，且无法恢复。确定删除？`,
+      )
+    ) {
+      return;
+    }
+    try {
+      await learnApi.deleteChild(child.id);
+      setDeleteTarget(null);
+      setExpandedChildId(null);
+      await props.onChanged();
+    } catch (e) {
+      props.onError(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  const openDeleteGrade = async (child: Child, gradeId: string) => {
+    const grade = child.grades.find(g => g.id === gradeId);
+    if (!grade) return;
+    try {
+      const impact = await learnApi.gradeImpact(child.id, gradeId);
+      setDeleteGradeTarget({
+        child,
+        grade,
+        taskCount: impact.taskCount,
+        reportCount: impact.reportCount,
+        checked: false,
+      });
+    } catch (e) {
+      props.onError(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  const confirmDeleteGrade = async () => {
+    if (!deleteGradeTarget || !deleteGradeTarget.checked) return;
+    const { child, grade, taskCount, reportCount } = deleteGradeTarget;
+    if (
+      !window.confirm(
+        `再次确认：删除「${grade.subject} · ${grade.grade}」将同时删除其下 ${taskCount} 个作业和 ${reportCount} 条阶段汇总，且无法恢复。确定删除？`,
+      )
+    ) {
+      return;
+    }
+    try {
+      await learnApi.deleteGrade(child.id, grade.id);
+      setDeleteGradeTarget(null);
+      props.onSelectGrade(null);
+      await props.onChanged();
+    } catch (e) {
+      props.onError(e instanceof Error ? e.message : String(e));
+    }
+  };
+
   const openAddGrade = (child: Child) => {
     const allGradeValues = sortGrades(
       distinctValues([...kbSemesterGrades, ...child.grades.map(g => g.grade)]),
@@ -536,66 +633,124 @@ function ProfileSection(props: {
     <>
       <section className="learn-card">
         <div className="learn-card-head">
+          <h2>学生</h2>
           <div className="learn-head-actions">
             <button type="button" className="learn-primary" onClick={() => setAddOpen(true)}>
-              添加档案
+              添加学生
             </button>
+            <button
+              type="button"
+              className="learn-danger"
+              disabled={!expandedChild}
+              onClick={() => expandedChild && void openDeleteChild(expandedChild)}
+            >
+              删除档案
+            </button>
+          </div>
+        </div>
+        <div className="learn-subject-tiles" role="group" aria-label="选择学生">
+          {props.children.map(child => {
+            const expanded = expandedChildId === child.id;
+            return (
+              <button
+                key={child.id}
+                type="button"
+                className={`learn-subject-tile learn-student-tile${expanded || child.id === props.activeChildId ? " active" : ""}`}
+                style={{ borderLeftColor: studentColor(child.id || child.name) }}
+                aria-expanded={expanded || child.id === props.activeChildId}
+                onClick={() => {
+                  if (child.id === props.activeChildId) {
+                    const next = expandedChildId === child.id ? null : child.id;
+                    setExpandedChildId(next);
+                    props.onSelectGrade(null);
+                    props.onHistoryVisibleChange(false);
+                    return;
+                  }
+                  props.onSelectChild(child.id);
+                  props.onStageSubjectFilterChange("all");
+                  props.onSelectGrade(null);
+                  props.onHistoryVisibleChange(false);
+                  setExpandedChildId(child.id);
+                }}
+              >
+                <strong>{child.name}</strong>
+              </button>
+            );
+          })}
+        </div>
+        {props.children.length === 0 && <p className="empty">还没有学生档案。</p>}
+      </section>
+      {props.children.some(child => child.id === expandedChildId) && (
+      <section className="learn-card">
+        <div className="learn-card-head">
+          <h2>档案</h2>
+          <div className="learn-head-actions">
             <button
               type="button"
               className="learn-secondary learn-summary-ready"
               disabled={!expandedChild}
               onClick={() => expandedChild && openAddGrade(expandedChild)}
             >
-              添加年级 / 教材
+              添加档案
+            </button>
+            <button
+              type="button"
+              className="learn-secondary"
+              disabled={!expandedChild || !props.selectedGrade || props.selectedGrade.childId !== expandedChild.id}
+              onClick={() => {
+                if (!expandedChild || !props.selectedGrade) return;
+                const grade = expandedChild.grades.find(g => g.id === props.selectedGrade!.gradeId);
+                if (!grade) return;
+                setGradeDraft({
+                  ...gradeDraft,
+                  [expandedChild.id]: {
+                    grade: grade.grade,
+                    subject: grade.subject,
+                    publisher: grade.publisher,
+                    edition: grade.edition,
+                  },
+                });
+                setEditingGrade({ childId: expandedChild.id, gradeId: grade.id });
+                setGradeModalChildId(expandedChild.id);
+              }}
+            >
+              编辑
             </button>
           </div>
         </div>
-        <div className="learn-subject-tiles" role="group" aria-label="选择档案">
-          {props.children.map(child => {
-            const effectiveList = child.grades.filter(g => g.effective);
-            const expanded = expandedChildId === child.id;
-            return (
-              <button
-                key={child.id}
-                type="button"
-                className={`learn-subject-tile learn-student-tile${expanded ? " active" : ""}`}
-                style={{ borderLeftColor: studentColor(child.id || child.name) }}
-                aria-expanded={expanded}
-                onClick={() => setExpandedChildId(prev => (prev === child.id ? null : child.id))}
-              >
-                <strong>{child.name}</strong>
-                <small>
-                  {effectiveList.length > 0
-                    ? effectiveList.map(g => `${g.subject}${g.grade}`).join("/")
-                    : "暂无生效年级"}
-                  {expanded ? " · 已展开" : ""}
-                </small>
-              </button>
-            );
-          })}
-        </div>
-        {props.children.length === 0 && <p className="empty">还没有学生档案。</p>}
         {props.children.filter(child => child.id === expandedChildId).map(child => {
           const effectiveList = child.grades.filter(grade => grade.effective);
           return (
             <div key={child.id} className="learn-grade-section">
               {effectiveList.length === 0 && (
-                <p className="learn-warn">该学生还没有生效年级，请先添加并设置生效年级。</p>
+                <p className="learn-warn">该学生还没有添加年级 / 教材。</p>
               )}
               <ul className="learn-grade-tags">
                   {child.grades.map(grade => (
                     <li
                       key={grade.id}
-                      className={`learn-grade-tag${grade.effective ? " active" : ""}`}
+                      className={`learn-grade-tag clickable${grade.effective ? " active" : ""}${props.selectedGrade?.gradeId === grade.id ? " selected" : ""}`}
                       style={{ borderLeftColor: subjectColor(grade.subject) }}
+                      role="button"
+                      tabIndex={0}
+                      title="点击查看该教材关联的作业和汇总"
+                      aria-pressed={props.selectedGrade?.gradeId === grade.id}
+                      onClick={() => {
+                        const same = props.selectedGrade?.gradeId === grade.id;
+                        props.onSelectGrade(same ? null : { childId: child.id, gradeId: grade.id });
+                        props.onHistoryVisibleChange(!same);
+                      }}
+                      onKeyDown={event => {
+                        if (event.key === "Enter" || event.key === " ") {
+                          event.preventDefault();
+                          const same = props.selectedGrade?.gradeId === grade.id;
+                          props.onSelectGrade(same ? null : { childId: child.id, gradeId: grade.id });
+                          props.onHistoryVisibleChange(!same);
+                        }
+                      }}
                     >
                       <div className="learn-grade-tag-head">
                         <strong>{grade.subject} · {grade.grade}</strong>
-                        {grade.effective ? (
-                          <span className="learn-status status-analyzed">生效</span>
-                        ) : (
-                          <span className="learn-status">未生效</span>
-                        )}
                         {grade.textbookMissing && (
                           <span className="learn-status status-failed">教材失效</span>
                         )}
@@ -604,51 +759,6 @@ function ProfileSection(props: {
                         {grade.publisher || "未标注出版社"}
                         {grade.edition ? ` · ${grade.edition}` : ""}
                       </small>
-                      <div className="learn-grade-tag-actions">
-                        {grade.effective ? (
-                          <button
-                            type="button"
-                            className="learn-link-button"
-                            onClick={() => run(() => learnApi.unmarkEffective(child.id, grade.id))}
-                          >
-                            设为失效
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            className="learn-link-button"
-                            onClick={() => run(() => learnApi.markEffective(child.id, grade.id))}
-                          >
-                            设为生效
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          className="learn-link-button"
-                          onClick={() => {
-                            setGradeDraft({
-                              ...gradeDraft,
-                              [child.id]: {
-                                grade: grade.grade,
-                                subject: grade.subject,
-                                publisher: grade.publisher,
-                                edition: grade.edition,
-                              },
-                            });
-                            setEditingGrade({ childId: child.id, gradeId: grade.id });
-                            setGradeModalChildId(child.id);
-                          }}
-                        >
-                          修改
-                        </button>
-                        <button
-                          type="button"
-                          className="learn-link-button learn-danger-link"
-                          onClick={() => run(() => learnApi.deleteGrade(child.id, grade.id))}
-                        >
-                          删除
-                        </button>
-                      </div>
                     </li>
                   ))}
                 </ul>
@@ -657,10 +767,11 @@ function ProfileSection(props: {
           );
         })}
       </section>
+      )}
       {addOpen && (
         <Modal
-          title="添加档案"
-          ariaLabel="添加档案"
+          title="添加学生"
+          ariaLabel="添加学生"
           closeLabel="关闭"
           onClose={() => setAddOpen(false)}
           overlayClassName="learn-dialog-overlay"
@@ -690,7 +801,87 @@ function ProfileSection(props: {
                   });
                 }}
               >
-                添加档案
+                添加学生
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
+      {deleteTarget && (
+        <Modal
+          title="删除档案"
+          ariaLabel="删除档案"
+          closeLabel="关闭"
+          onClose={() => setDeleteTarget(null)}
+          overlayClassName="learn-dialog-overlay"
+          dialogClassName="learn-dialog"
+          headerClassName="learn-dialog-header"
+        >
+          <div className="learn-dialog-body">
+            <p className="learn-warn">
+              删除档案「{deleteTarget.child.name}」将同时删除其下 {deleteTarget.taskCount} 个作业和{" "}
+              {deleteTarget.reportCount} 条阶段汇总，以及所有图片、标注与总结，且无法恢复。
+            </p>
+            <label className="learn-stats-toggle">
+              <input
+                type="checkbox"
+                checked={deleteTarget.checked}
+                onChange={e => setDeleteTarget({ ...deleteTarget, checked: e.target.checked })}
+              />
+              <span>我已了解将删除 {deleteTarget.taskCount} 个作业和 {deleteTarget.reportCount} 条阶段汇总，且无法恢复</span>
+            </label>
+            <div className="learn-dialog-actions">
+              <button type="button" className="learn-secondary" onClick={() => setDeleteTarget(null)}>
+                取消
+              </button>
+              <button
+                type="button"
+                className="learn-danger"
+                disabled={!deleteTarget.checked}
+                onClick={() => void confirmDeleteChild()}
+              >
+                确认删除
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
+      {deleteGradeTarget && (
+        <Modal
+          title="删除年级 / 教材"
+          ariaLabel="删除年级 / 教材"
+          closeLabel="关闭"
+          onClose={() => setDeleteGradeTarget(null)}
+          overlayClassName="learn-dialog-overlay"
+          dialogClassName="learn-dialog"
+          headerClassName="learn-dialog-header"
+        >
+          <div className="learn-dialog-body">
+            <p className="learn-warn">
+              删除「{deleteGradeTarget.grade.subject} · {deleteGradeTarget.grade.grade}」将同时删除其下{" "}
+              {deleteGradeTarget.taskCount} 个作业和 {deleteGradeTarget.reportCount} 条阶段汇总，以及所有图片、标注与总结，且无法恢复。
+            </p>
+            <label className="learn-stats-toggle">
+              <input
+                type="checkbox"
+                checked={deleteGradeTarget.checked}
+                onChange={e => setDeleteGradeTarget({ ...deleteGradeTarget, checked: e.target.checked })}
+              />
+              <span>
+                我已了解将删除 {deleteGradeTarget.taskCount} 个作业和 {deleteGradeTarget.reportCount} 条阶段汇总，且无法恢复
+              </span>
+            </label>
+            <div className="learn-dialog-actions">
+              <button type="button" className="learn-secondary" onClick={() => setDeleteGradeTarget(null)}>
+                取消
+              </button>
+              <button
+                type="button"
+                className="learn-danger"
+                disabled={!deleteGradeTarget.checked}
+                onClick={() => void confirmDeleteGrade()}
+              >
+                确认删除
               </button>
             </div>
           </div>
@@ -815,12 +1006,25 @@ function ProfileSection(props: {
                 </select>
               </label>
               {effectiveList.length === 0 && (
-                <p className="learn-warn">该学生还没有生效年级，请先添加并设置生效年级。</p>
+                <p className="learn-warn">该学生还没有添加年级 / 教材。</p>
               )}
               {textbooks.length === 0 && (
                 <p className="learn-warn">知识库还没有教材，请先让管理员在「教材知识库」导入后再添加年级。</p>
               )}
               <div className="learn-dialog-actions">
+                {editingThisChild && (
+                  <button
+                    type="button"
+                    className="learn-danger"
+                    onClick={() => {
+                      setGradeModalChildId(null);
+                      setEditingGrade(null);
+                      void openDeleteGrade(child, editingThisChild);
+                    }}
+                  >
+                    删除
+                  </button>
+                )}
                 <button
                   type="button"
                   className="learn-secondary"
@@ -851,7 +1055,7 @@ function ProfileSection(props: {
                           subject: draft.subject,
                           publisher: draft.publisher,
                           edition: draft.edition,
-                          effective: !child.grades.some(g => g.subject === draft.subject && g.effective),
+                          effective: true,
                         });
                       }
                       setGradeDraft({
@@ -900,9 +1104,22 @@ function TasksPanel(props: {
   const [stageModalOpen, setStageModalOpen] = useState(false);
   const [stageReports, setStageReports] = useState<StageReport[]>([]);
   const [activeReport, setActiveReport] = useState<StageReport | null>(null);
-  const [subjectFilter, setSubjectFilter] = useState("all");
+  const [reportPrint, setReportPrint] = useState<
+    | { kind: "stage"; report: StageReport }
+    | {
+        kind: "wrong";
+        report: StageReport;
+        docs: { taskId: string; title: string; document: ExamDocument }[];
+      }
+    | null
+  >(null);
+  const [reportPrintSeq, setReportPrintSeq] = useState(0);
+  const [wrongBookLoading, setWrongBookLoading] = useState(false);
+  const [subjectFilter, setSubjectFilter] = useState("");
+  const [selectedGrade, setSelectedGrade] = useState<{ childId: string; gradeId: string } | null>(null);
   const [uploadPercent, setUploadPercent] = useState<number | null>(null);
   const [examDocument, setExamDocument] = useState<ExamDocument | null>(null);
+  const [examTab, setExamTab] = useState<"images" | "wrong" | "kept" | "full">("images");
   const [summary, setSummary] = useState<{ taskId: string; content: string } | null>(null);
   const [editingMeta, setEditingMeta] = useState(false);
   const [metaGradeId, setMetaGradeId] = useState("");
@@ -994,6 +1211,19 @@ function TasksPanel(props: {
     setPickSubject(next.subject);
     setPickPublisher(next.publisher);
     setPickEdition(next.edition);
+  };
+
+  const refreshStageReports = async (childId: string | null) => {
+    if (!childId) {
+      setStageReports([]);
+      return;
+    }
+    try {
+      const page = await learnApi.stageReports(childId, 0, 50);
+      setStageReports(page.items);
+    } catch {
+      setStageReports([]);
+    }
   };
 
   useEffect(() => {
@@ -1194,9 +1424,85 @@ function TasksPanel(props: {
   const subjectTabs = sortSubjects(
     distinctValues(props.tasks.map(task => task.subject).filter(value => value.trim() !== "")),
   );
+  const gradeFilter = selectedGrade?.gradeId ?? "";
   const visibleTasks = [...props.tasks]
     .sort((a, b) => Number(a.deprecated) - Number(b.deprecated))
-    .filter(task => subjectFilter === "all" || (task.subject || "") === subjectFilter);
+    .filter(task => !gradeFilter || task.gradeId === gradeFilter)
+    .filter(task => subjectFilter === "" || subjectFilter === "all" || (task.subject || "") === subjectFilter);
+  const taskGradeById = new Map(props.tasks.map(task => [task.id, task.gradeId ?? ""]));
+  const gradeReports = gradeFilter
+    ? stageReports.filter(report =>
+        (report.tasks ?? []).some(task => taskGradeById.get(task.id) === gradeFilter),
+      )
+    : [];
+  const undoSummary = async () => {
+    if (!props.activeTask) return;
+    if (!window.confirm("撤销总结后该作业的标注与图片将恢复可编辑，确定撤销？")) return;
+    try {
+      await learnApi.deleteSummary(props.activeTask.id);
+      setSummary(null);
+      await props.onReload(props.activeChildId);
+    } catch (e) {
+      props.onError(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  useEffect(() => {
+    if (reportPrintSeq === 0) return;
+    const timer = window.setTimeout(() => window.print(), 100);
+    return () => window.clearTimeout(timer);
+  }, [reportPrintSeq]);
+
+  useEffect(() => {
+    const onOtherPrint = (event: Event) => {
+      if ((event as CustomEvent<string>).detail !== "stage-report-print") {
+        setReportPrint(null);
+      }
+    };
+    window.addEventListener("triagedeck:print-start", onOtherPrint);
+    return () => window.removeEventListener("triagedeck:print-start", onOtherPrint);
+  }, []);
+
+  const beginStagePrint = () => {
+    window.dispatchEvent(new CustomEvent("triagedeck:print-start", { detail: "stage-report-print" }));
+  };
+
+  const printStageReport = (report: StageReport) => {
+    beginStagePrint();
+    setReportPrint({ kind: "stage", report });
+    setReportPrintSeq(prev => prev + 1);
+  };
+
+  const printReportWrongBook = async (report: StageReport) => {
+    if (wrongBookLoading) return;
+    setWrongBookLoading(true);
+    try {
+      const taskList = report.tasks ?? [];
+      const results = await Promise.all(
+        taskList.map(async task => {
+          try {
+            const document = await learnApi.examDocument(task.id);
+            return { taskId: task.id, title: task.title, document };
+          } catch {
+            return null;
+          }
+        }),
+      );
+      const docs = results.filter((item): item is { taskId: string; title: string; document: ExamDocument } => item !== null);
+      if (docs.length === 0) {
+        props.onError("没有可打印的错题集内容");
+        return;
+      }
+      beginStagePrint();
+      setReportPrint({ kind: "wrong", report, docs });
+      setReportPrintSeq(prev => prev + 1);
+    } catch (e) {
+      props.onError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setWrongBookLoading(false);
+    }
+  };
+
   const removeTask = async () => {
     const task = props.activeTask;
     if (!task || !task.deprecated) return;
@@ -1243,13 +1549,21 @@ function TasksPanel(props: {
     <main className="learn-main">
       <ProfileSection
         children={props.children}
+        activeChildId={props.activeChildId}
+        onSelectChild={props.onSelectChild}
+        historyVisible={props.historyVisible}
+        onHistoryVisibleChange={props.onHistoryVisibleChange}
+        onStageSubjectFilterChange={props.onStageSubjectFilterChange}
+        selectedGrade={selectedGrade}
+        onSelectGrade={setSelectedGrade}
         onChanged={props.onProfileChanged}
         onError={props.onError}
       />
 
+      {selectedGrade && (
       <section className="learn-card learn-history-panel">
         <div className="learn-card-head">
-          <h2 />
+          <h2>作业</h2>
           <div className="learn-head-actions">
             <button
               className="learn-primary"
@@ -1259,57 +1573,69 @@ function TasksPanel(props: {
                 setNewTaskOpen(true);
               }}
             >
-              新建作业
-            </button>
-            <button
-              className={`learn-secondary${subjectFilter !== "all" ? " learn-summary-ready" : ""}`}
-              disabled={!child || subjectFilter === "all"}
-              title={subjectFilter === "all" ? "先选择学科过滤标签后再生成阶段汇总" : `生成${subjectFilter}阶段汇总`}
-              onClick={() => setStageModalOpen(true)}
-            >
-              生成阶段汇总
+              添加作业
             </button>
           </div>
-        </div>
-        <div className="learn-subject-tiles" role="group" aria-label="选择学生">
-          {props.children.map(c => {
-            const effectiveList = c.grades.filter(g => g.effective);
-            return (
-              <button
-                key={c.id}
-                type="button"
-                className={`learn-subject-tile learn-student-tile${c.id === props.activeChildId ? " active" : ""}`}
-                style={{ borderLeftColor: studentColor(c.id || c.name) }}
-                aria-expanded={c.id === props.activeChildId ? props.historyVisible : undefined}
-                onClick={() => {
-                  if (c.id === props.activeChildId) {
-                    props.onHistoryVisibleChange(!props.historyVisible);
-                  } else {
-                    props.onSelectChild(c.id);
-                    props.onHistoryVisibleChange(true);
-                    props.onStageSubjectFilterChange("all");
-                  }
-                }}
-              >
-                <strong>{c.name}</strong>
-                <small>
-                  {effectiveList.length > 0
-                    ? effectiveList.map(g => `${g.subject}${g.grade}`).join("/")
-                    : c.grades.length > 0
-                      ? c.grades.map(g => `${g.subject}${g.grade}`).join("/")
-                      : "未设置年级"}
-                  {c.id === props.activeChildId && props.historyVisible ? " · 已展开" : ""}
-                </small>
-              </button>
-            );
-          })}
         </div>
         {props.children.length === 0 && <span className="empty">先在「学生档案」里添加学生。</span>}
         {child && !effectiveGrade && <p className="learn-warn">该学生还没有生效年级，请先在「学生档案」里设置。</p>}
 
-      {props.historyVisible && (
+      {props.historyVisible && selectedGrade && (
+      <>
+        <ul className="learn-history-list">
+          {visibleTasks.map(task => (
+            <li
+              key={task.id}
+              className={`${task.id === props.activeTask?.id ? "active " : ""}${task.deprecated ? "deprecated" : ""}`}
+              style={task.subject ? { borderLeftColor: subjectColor(task.subject) } : undefined}
+              onClick={() => props.onSelectTask(task.id)}
+            >
+              <div className="learn-task-line">
+                <strong>{task.title}</strong>
+                <span className="learn-task-tags">
+                  {task.subject && <span className="learn-subject-tag">{task.subject}</span>}
+                  {task.deprecated && <span className="learn-deprecated-tag">已废弃</span>}
+                  <span className={`learn-status status-${task.status.toLowerCase()}`}>
+                    {STATUS_LABEL[task.status] ?? task.status}
+                  </span>
+                </span>
+              </div>
+              <small>
+                {task.examDate ?? "未填写"} · {task.imageCount} 张图 · {wrongCountOf(task)} 道错题
+              </small>
+              {task.status === "ANALYZING" && (
+                <div className="learn-progress">
+                  <div style={{ width: `${task.progress}%` }} />
+                </div>
+              )}
+            </li>
+          ))}
+          {gradeReports.length === 0 && visibleTasks.length === 0 && (
+            <li className="empty">该年级 / 教材下还没有作业和阶段汇总。</li>
+          )}
+        </ul>
+      </>
+      )}
+      {props.historyVisible && !selectedGrade && (
       <>
         <div className="learn-subject-tiles" role="group" aria-label="按学科筛选">
+          <button
+            type="button"
+            className={`learn-subject-tile learn-all-tile${subjectFilter === "all" ? " active" : ""}`}
+            style={{ borderLeftColor: "#64748b" }}
+            aria-pressed={subjectFilter === "all"}
+            title={subjectFilter === "all" ? "再次点击取消筛选" : "显示全部学科作业"}
+            onClick={() => {
+              setSubjectFilter(prev => (prev === "all" ? "" : "all"));
+              props.onStageSubjectFilterChange("all");
+            }}
+          >
+            <strong>全部</strong>
+            <small>
+              {props.tasks.length} 次作业
+              {subjectFilter === "all" ? " · 已筛选" : ""}
+            </small>
+          </button>
           {subjectTabs.map(subject => (
             <Fragment key={`subject-pair-${subject}`}>
               <button
@@ -1319,7 +1645,7 @@ function TasksPanel(props: {
                 aria-pressed={subjectFilter === subject}
                 title={subjectFilter === subject ? "再次点击取消学科筛选" : `只看${subject}作业`}
                 onClick={() => {
-                  setSubjectFilter(prev => (prev === subject ? "all" : subject));
+                  setSubjectFilter(prev => (prev === subject ? "" : subject));
                   props.onStageSubjectFilterChange("all");
                 }}
               >
@@ -1343,7 +1669,7 @@ function TasksPanel(props: {
                   props.onStageSubjectFilterChange(
                     props.stageSubjectFilter === subject ? "all" : subject,
                   );
-                  setSubjectFilter("all");
+                  setSubjectFilter("");
                 }}
               >
                 <strong>{subject}汇总</strong>
@@ -1387,7 +1713,7 @@ function TasksPanel(props: {
             )}
           </ul>
         )}
-        {props.stageSubjectFilter === "all" && (
+        {props.stageSubjectFilter === "all" && subjectFilter !== "" && (
         <ul className="learn-history-list">
           {visibleTasks.map(task => (
             <li
@@ -1407,7 +1733,7 @@ function TasksPanel(props: {
                 </span>
               </div>
               <small>
-                创建于 {new Date(task.createdAt).toLocaleString()} · {task.imageCount} 张图 · {wrongCountOf(task)} 道错题
+                {task.examDate ?? "未填写"} · {task.imageCount} 张图 · {wrongCountOf(task)} 道错题
               </small>
               {task.status === "ANALYZING" && (
                 <div className="learn-progress">
@@ -1423,6 +1749,47 @@ function TasksPanel(props: {
       </>
       )}
       </section>
+      )}
+      {selectedGrade && props.historyVisible && (
+        <section className="learn-card learn-summary-panel">
+          <div className="learn-card-head">
+            <h2>汇总</h2>
+            <div className="learn-head-actions">
+              <button
+                type="button"
+                className="learn-secondary learn-summary-ready"
+                disabled={!child}
+                onClick={() => setStageModalOpen(true)}
+              >
+                生成汇总
+              </button>
+            </div>
+          </div>
+          <ul className="learn-history-list learn-report-list">
+            {gradeReports.map(report => (
+              <li
+                key={report.id}
+                style={{ borderLeftColor: subjectColor(child?.grades.find(g => g.id === selectedGrade.gradeId)?.subject ?? "") }}
+                onClick={() => setActiveReport(report)}
+              >
+                <div className="learn-task-line">
+                  <strong>{report.from} ~ {report.to}</strong>
+                  <span className="learn-status">{report.taskCount} 次作业</span>
+                </div>
+                <small>
+                  {report.tasks?.length
+                    ? report.tasks.map(t => t.title).join("、")
+                    : `${report.taskCount} 个任务`}
+                </small>
+                <small>{new Date(report.createdAt).toLocaleString()}</small>
+              </li>
+            ))}
+            {gradeReports.length === 0 && (
+              <li className="empty">该年级 / 教材下还没有阶段汇总。</li>
+            )}
+          </ul>
+        </section>
+      )}
 
       {props.activeTask && (
         <div className="learn-drawer-backdrop" onClick={() => props.onSelectTask(null)}>
@@ -1676,69 +2043,61 @@ function TasksPanel(props: {
                 </div>
               )}
               {uploadHint && <p className="learn-warn">{uploadHint}</p>}
-              <details className="learn-exam-panel" open>
-                <summary>完整试卷</summary>
-                {examDocument ? (
-                  <ExamDocumentView
-                    taskId={props.activeTask.id}
-                    document={examDocument}
-                    onDocumentChange={setExamDocument}
-                    onError={props.onError}
-                  />
-                ) : (
-                  <p className="empty">正在加载试卷内容…</p>
-                )}
-              </details>
-              <AnnotationCanvas
-                task={props.activeTask}
-                modelId={props.modelId}
-                purpose={props.ocrPurpose}
-                moreActionsHost={moreActionsHost}
-                onChanged={() => props.onReload(props.activeChildId)}
-                onError={props.onError}
-              />
-              <Section
-                title="错题集"
-                defaultOpen={false}
-                storageKey="triagedeck.learn.section.wrongBook"
-              >
-                {examDocument ? (
-                  <ExamDocumentView
-                    taskId={props.activeTask.id}
-                    document={examDocument}
-                    initialMode="wrong"
-                    showModeSwitch={false}
-                    onDocumentChange={setExamDocument}
-                    onError={props.onError}
-                  />
-                ) : (
-                  <p className="empty">还没有可复原的试卷内容，请先识别图片。</p>
-                )}
-              </Section>
+              <div className="learn-subject-tiles exam-tab-tiles" role="group" aria-label="题集视图">
+                {([
+                  { key: "images" as const, label: "图片" },
+                  { key: "wrong" as const, label: "错题集" },
+                  { key: "kept" as const, label: "全题集" },
+                  { key: "full" as const, label: "完整试卷" },
+                ]).map(tab => (
+                  <button
+                    key={tab.key}
+                    type="button"
+                    className={`learn-subject-tile exam-tab-tile${examTab === tab.key ? " active" : ""}`}
+                    aria-pressed={examTab === tab.key}
+                    onClick={() => setExamTab(tab.key)}
+                  >
+                    <strong>{tab.label}</strong>
+                    <small>{examTab === tab.key ? "当前显示" : "点击切换"}</small>
+                  </button>
+                ))}
+              </div>
               {summary && summary.taskId === props.activeTask.id && (
                 <div className="learn-summary">
-                  <h3>总结</h3>
+                  <div className="learn-card-head">
+                    <h3>总结</h3>
+                    <button type="button" className="learn-secondary" onClick={() => void undoSummary()}>
+                      撤销总结
+                    </button>
+                  </div>
                   <MarkdownView text={summary.content} />
                 </div>
               )}
-              <Section
-                title="全题集"
-                defaultOpen={false}
-                storageKey="triagedeck.learn.section.allBook"
-              >
-                {examDocument ? (
-                  <ExamDocumentView
-                    taskId={props.activeTask.id}
-                    document={examDocument}
-                    initialMode="kept"
-                    showModeSwitch={false}
-                    onDocumentChange={setExamDocument}
-                    onError={props.onError}
-                  />
-                ) : (
-                  <p className="empty">还没有可复原的试卷内容，请先识别图片。</p>
-                )}
-              </Section>
+              {examTab === "images" ? (
+                <AnnotationCanvas
+                  task={props.activeTask}
+                  modelId={props.modelId}
+                  purpose={props.ocrPurpose}
+                  moreActionsHost={moreActionsHost}
+                  locked={props.activeTask.status === "SUMMARIZED"}
+                  onChanged={() => props.onReload(props.activeChildId)}
+                  onError={props.onError}
+                />
+              ) : examDocument ? (
+                <ExamDocumentView
+                  key={`${props.activeTask.id}-${examTab}`}
+                  taskId={props.activeTask.id}
+                  document={examDocument}
+                  initialMode={examTab}
+                  showModeSwitch={false}
+                  onDocumentChange={setExamDocument}
+                  onError={props.onError}
+                />
+              ) : (
+                <p className="empty">
+                  {examTab === "full" ? "正在加载试卷内容…" : "还没有可复原的试卷内容，请先识别图片。"}
+                </p>
+              )}
             </>
             </aside>
         </div>
@@ -1769,17 +2128,78 @@ function TasksPanel(props: {
               <span>生成时间：{new Date(activeReport.createdAt).toLocaleString()}</span>
             </div>
             <MarkdownView text={activeReport.content} />
+            <div className="learn-dialog-actions stage-report-print-actions">
+              <button
+                type="button"
+                className="learn-secondary"
+                onClick={() => printStageReport(activeReport)}
+              >
+                打印阶段总结
+              </button>
+              <button
+                type="button"
+                className="learn-secondary"
+                disabled={wrongBookLoading}
+                onClick={() => void printReportWrongBook(activeReport)}
+              >
+                {wrongBookLoading ? "加载错题集…" : "打印错题集"}
+              </button>
+            </div>
           </div>
         </Modal>
+      )}
+
+      {reportPrint && createPortal(
+        <div className="learn-print-root exam-print-root">
+          {reportPrint.kind === "stage" ? (
+            <div className="stage-print-content">
+              <h2>{`阶段汇总 ${reportPrint.report.from} ~ ${reportPrint.report.to}`}</h2>
+              <div className="stage-report-meta">
+                <span>时间窗口：{reportPrint.report.from} ~ {reportPrint.report.to}</span>
+                <span>
+                  包含作业（{reportPrint.report.taskCount}）：
+                  {reportPrint.report.tasks?.length
+                    ? reportPrint.report.tasks
+                        .map(t => `${t.title}${t.examDate ? `（${t.examDate}）` : ""}`)
+                        .join("、")
+                    : `${reportPrint.report.taskCount} 个任务`}
+                </span>
+                <span>生成时间：{new Date(reportPrint.report.createdAt).toLocaleString()}</span>
+              </div>
+              <MarkdownView text={reportPrint.report.content} />
+            </div>
+          ) : (
+            <div className="wrong-book">
+              <h2>{`错题集（${reportPrint.report.from} ~ ${reportPrint.report.to}）`}</h2>
+              {reportPrint.docs.map(doc => (
+                <div key={doc.taskId} className="stage-wrong-task">
+                  <h3>{doc.title}</h3>
+                  <ExamDocumentView
+                    taskId={doc.taskId}
+                    document={doc.document}
+                    initialMode="wrong"
+                    showModeSwitch={false}
+                    onError={props.onError}
+                  />
+                </div>
+              ))}
+            </div>
+          )}
+        </div>,
+        document.body,
       )}
 
       {stageModalOpen && child && (
         <StageReportDialog
           childId={child.id}
-          tasks={props.tasks}
-          subjectFilter={subjectFilter}
+          tasks={selectedGrade ? props.tasks.filter(t => t.gradeId === selectedGrade.gradeId) : props.tasks}
+          subjectFilter={selectedGrade ? "all" : subjectFilter}
           modelId={props.modelId}
           onError={props.onError}
+          onGenerated={async () => {
+            await props.onReload(props.activeChildId);
+            await refreshStageReports(props.activeChildId);
+          }}
           onClose={() => setStageModalOpen(false)}
         />
       )}
@@ -1966,58 +2386,110 @@ function saveStageWindow(from: string, to: string) {
   }
 }
 
-/** 生成阶段汇总弹窗：学生档案页触发，生成后回到阶段汇总页查看。 */
+/** 生成汇总弹窗：学生档案页触发，生成后回到阶段汇总页查看。 */
 function StageReportDialog(props: {
   childId: string;
   tasks: Task[];
   subjectFilter: string;
   modelId: string;
   onError: (message: string) => void;
+  onGenerated: () => Promise<void> | void;
   onClose: () => void;
 }) {
   const [stageFrom, setStageFrom] = useState(() => readStageWindow().from);
   const [stageTo, setStageTo] = useState(() => readStageWindow().to);
   const [selected, setSelected] = useState<string[]>([]);
   const [generating, setGenerating] = useState(false);
+  const [progressText, setProgressText] = useState("");
 
   useEffect(() => {
     saveStageWindow(stageFrom, stageTo);
   }, [stageFrom, stageTo]);
 
-  const selectableTasks = props.tasks.filter(
-    t =>
-      !t.deprecated &&
-      (t.status === "ANALYZED" || t.status === "SUMMARIZED") &&
-      (props.subjectFilter === "all" || (t.subject || "") === props.subjectFilter),
+  const isRecognized = (task: Task) =>
+    task.status === "ANALYZED" || task.status === "SUMMARIZED";
+  const isSummarized = (task: Task) =>
+    task.status === "SUMMARIZED" || task.hasSummary;
+
+  const listedTasks = props.tasks.filter(
+    task =>
+      !task.deprecated &&
+      (props.subjectFilter === "all" || (task.subject || "") === props.subjectFilter),
   );
-  const canGenerate = selected.length > 0 || (!!stageFrom && !!stageTo);
+
+  const taskDate = (task: Task) => task.examDate ?? task.createdAt.slice(0, 10);
+  const inWindow = (task: Task) => {
+    const date = taskDate(task);
+    if (stageFrom && date < stageFrom) return false;
+    if (stageTo && date > stageTo) return false;
+    return true;
+  };
+  const hasWindow = !!stageFrom || !!stageTo;
+  const shownTasks = hasWindow ? listedTasks.filter(inWindow) : listedTasks;
+
+  useEffect(() => {
+    if (!hasWindow) return;
+    setSelected(listedTasks.filter(task => isRecognized(task) && inWindow(task)).map(task => task.id));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stageFrom, stageTo]);
+
+  const targetTasks = selected.length > 0
+    ? listedTasks.filter(task => selected.includes(task.id) && isRecognized(task))
+    : stageFrom || stageTo
+      ? listedTasks.filter(task => isRecognized(task) && inWindow(task))
+      : [];
+  const pendingSummaries = targetTasks.filter(task => !isSummarized(task));
+  const canGenerate = targetTasks.length > 0;
+
+  const toggleTask = (taskId: string, checked: boolean) => {
+    setSelected(prev => (checked ? [...prev, taskId] : prev.filter(id => id !== taskId)));
+  };
 
   const generate = async () => {
     if (!canGenerate || generating) return;
     setGenerating(true);
     try {
+      const ids = targetTasks.map(task => task.id);
+      for (let i = 0; i < pendingSummaries.length; i++) {
+        const task = pendingSummaries[i];
+        setProgressText(`正在生成单份总结（${i + 1}/${pendingSummaries.length}）…`);
+        await learnApi.generateSummary(task.id, props.modelId);
+      }
+      setProgressText("正在生成汇总…");
       await learnApi.createStageReport(
         {
           childId: props.childId,
-          from: stageFrom || undefined,
-          to: stageTo || undefined,
-          taskIds: selected,
+          from: selected.length === 0 ? stageFrom || undefined : undefined,
+          to: selected.length === 0 ? stageTo || undefined : undefined,
+          taskIds: ids,
         },
         props.modelId,
       );
       saveStageWindow(stageFrom, stageTo);
+      await props.onGenerated();
       props.onClose();
     } catch (e) {
       props.onError(e instanceof Error ? e.message : String(e));
     } finally {
       setGenerating(false);
+      setProgressText("");
     }
+  };
+
+  const statusBadge = (task: Task) => {
+    if (!isRecognized(task)) {
+      return <span className="learn-status">{task.status === "ANALYZING" ? "识别中" : "未识别"}</span>;
+    }
+    if (isSummarized(task)) {
+      return <span className="learn-status status-analyzed">已总结</span>;
+    }
+    return <span className="learn-status status-pending">已识别</span>;
   };
 
   return (
     <Modal
-      title="生成阶段汇总"
-      ariaLabel="生成阶段汇总"
+      title="生成汇总"
+      ariaLabel="生成汇总"
       closeLabel="关闭"
       onClose={props.onClose}
       overlayClassName="learn-dialog-overlay"
@@ -2025,40 +2497,49 @@ function StageReportDialog(props: {
       headerClassName="learn-dialog-header"
     >
       <div className="learn-dialog-body">
-        <p className="learn-hint">
-          选择时间窗口（或勾选下面的作业），汇总这段时间的进步与重复错误。上次选择的时间窗口会自动填入。
-        </p>
-        <div className="learn-form">
-          <label>
-            从
-            <input type="date" value={stageFrom} onChange={e => setStageFrom(e.target.value)} />
-          </label>
-          <label>
-            到
-            <input type="date" value={stageTo} onChange={e => setStageTo(e.target.value)} />
-          </label>
+        <div className="stage-window-row">
+          <input
+            type="date"
+            value={stageFrom}
+            aria-label="开始日期"
+            onChange={e => setStageFrom(e.target.value)}
+          />
+          <span className="stage-window-sep">-</span>
+          <input
+            type="date"
+            value={stageTo}
+            aria-label="结束日期"
+            onChange={e => setStageTo(e.target.value)}
+          />
         </div>
-        <ul className="learn-selectable">
-          {selectableTasks.map(t => (
-            <li key={t.id}>
-              <label>
-                <input
-                  type="checkbox"
-                  checked={selected.includes(t.id)}
-                  onChange={e =>
-                    setSelected(prev => (e.target.checked ? [...prev, t.id] : prev.filter(id => id !== t.id)))
-                  }
-                />
-                {t.title}（{t.examDate ?? new Date(t.createdAt).toLocaleDateString()}）
-              </label>
-            </li>
-          ))}
+        <ul className="learn-selectable stage-task-list">
+          {shownTasks.map(t => {
+            const recognized = isRecognized(t);
+            return (
+              <li key={t.id}>
+                <label className={recognized ? "" : "stage-task-disabled"}>
+                  <input
+                    type="checkbox"
+                    disabled={!recognized || generating}
+                    checked={recognized && selected.includes(t.id)}
+                    onChange={e => toggleTask(t.id, e.target.checked)}
+                  />
+                  <span>
+                    {t.title}（{t.examDate ?? new Date(t.createdAt).toLocaleDateString()}）
+                  </span>
+                  {statusBadge(t)}
+                </label>
+              </li>
+            );
+          })}
         </ul>
-        {selectableTasks.length === 0 && (
+        {shownTasks.length === 0 && (
           <p className="empty">
-            {props.subjectFilter === "all"
-              ? "还没有可汇总的作业。"
-              : `「${props.subjectFilter}」下还没有可汇总的作业。`}
+            {hasWindow
+              ? "该时间窗口内没有做题时间匹配的作业。"
+              : props.subjectFilter === "all"
+                ? "该档案 / 教材下还没有作业。"
+                : `「${props.subjectFilter}」下还没有作业。`}
           </p>
         )}
         <div className="learn-dialog-actions">
@@ -2068,7 +2549,7 @@ function StageReportDialog(props: {
             disabled={!canGenerate || generating}
             onClick={() => void generate()}
           >
-            {generating ? "生成中…" : "生成阶段汇总"}
+            {generating ? progressText || "生成中…" : "生成汇总"}
           </button>
         </div>
       </div>

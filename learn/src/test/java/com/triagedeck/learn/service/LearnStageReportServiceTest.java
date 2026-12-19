@@ -15,7 +15,7 @@ import org.junit.jupiter.api.Test;
 class LearnStageReportServiceTest {
 
     private final LearnStageReportService service =
-            new LearnStageReportService(null, null, null, null, null, null, "Asia/Shanghai");
+            new LearnStageReportService(null, null, null, null, null, null, null, "Asia/Shanghai");
 
     @Test
     void should_mark_repeated_chapters_in_template() {

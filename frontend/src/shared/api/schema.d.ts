@@ -435,6 +435,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/learn/children/{childId}/grades/{gradeId}/impact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 删除档案年级/教材前影响统计（#30c，权限 learn:read） */
+        get: operations["getLearnGradeImpact"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/learn/children/{childId}/grades/{gradeId}/effective": {
         parameters: {
             query?: never;
@@ -1555,6 +1572,10 @@ export interface components {
             edition?: string;
             /** @default false */
             effective: boolean;
+        };
+        LearnGradeImpactView: {
+            taskCount: number;
+            reportCount: number;
         };
         LearnChildView: {
             /** Format: uuid */
@@ -3038,6 +3059,32 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getLearnGradeImpact: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                childId: string;
+                gradeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 影响统计 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearnGradeImpactView"];
+                };
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];

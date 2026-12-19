@@ -1092,7 +1092,7 @@ V20 初始化 `('ocr_retries','1')`；缺失/非法值读取时回退默认 1。
 ```
 
 - 该孩子该学科还没有生效年级时，本次自动生效（ADR-0067 按学科唯一）。
-- `effective=true` 时同一孩子同一学科其它年级自动取消生效；不同学科可同时各有一个生效年级。
+- 新增或修改的档案（年级/教材）始终有效（同学科旧档案自动取消生效；不同学科可同时各有一个生效年级）；前端不再提供「设为失效」操作。
 - 年级可带学期（`七年级上`/`七年级下`），后端教材查找未命中时会回退基础年级（`七年级`）兼容旧教材。
 错误：400、401、403、404。
 
@@ -1104,9 +1104,13 @@ V20 初始化 `('ocr_retries','1')`；缺失/非法值读取时回退默认 1。
 
 权限 `learn:write`。取消该年级的生效状态（该学科不再有生效年级），返回更新后的 `LearnGradeView`。错误：401、403、404。
 
+### #30c `GET /api/learn/children/{childId}/grades/{gradeId}/impact`
+
+权限 `learn:read`。返回删除该年级/教材前的影响统计 `{taskCount, reportCount}`（关联作业数与阶段汇总数）。错误：401、403、404。
+
 ### #31 `DELETE /api/learn/children/{childId}/grades/{gradeId}`
 
-权限 `learn:write`。错误：401、403、404。
+权限 `learn:write`。删除该年级/教材档案，并同时删除其关联的作业（图片/标注/总结文件）及关联阶段汇总；错误：401、403、404。
 
 ### #31b `PUT /api/learn/children/{childId}/grades/{gradeId}`
 
@@ -1392,7 +1396,7 @@ OCR 未配置/为空/失败返回 400，消息提示用户手动修改，不覆�
 ```
 
 - 模型只能引用召回候选里的章节/知识点；未配置模型或调用失败时返回模板总结，`degraded=true`、`model=""`。
-- 重复调用覆盖同一行（`learn_summary` 以 `task_id` 为主键）。
+- 重复调用覆盖同一行（`learn_summary` 以 `task_id` 为主键）。生成后任务置 `SUMMARIZED`，该作业的标注/图片/识别写操作全部锁定，返回 409（ADR-0100）。
 错误：400、401、403、404。
 
 `POST` 每任务仅允许一次：已存在总结时返回 409（ADR-0056 #85）。
@@ -1406,6 +1410,11 @@ OCR 未配置/为空/失败返回 400，消息提示用户手动修改，不覆�
 
 权限 `learn:read`。返回 `#47` 的结构；还没有总结返回 404。错误：401、403、404。
 
+### #48b `DELETE /api/learn/tasks/{taskId}/summary`
+
+权限 `learn:write`。撤销任务总结（ADR-0100）：删除 `learn_summary` 并把任务状态回退为 `ANALYZED`，标注与图片恢复可编辑。
+任务当前不是 `SUMMARIZED` 返回 409。错误：401、403、404、409。
+
 ### #49 `POST /api/learn/stage-reports?modelId`
 
 权限 `learn:write`。`modelId` 可选（非法返回 400）。请求体：
@@ -1417,6 +1426,7 @@ OCR 未配置/为空/失败返回 400，消息提示用户手动修改，不覆�
 - `taskIds` 为空时取该孩子在该窗口内创建、状态为 `ANALYZED/SUMMARIZED` 且未废弃的任务；显式传入时只接受属于该孩子、状态合法且未废弃的任务。
 - `from/to` 可空：仅显式传 `taskIds` 时，缺失端按所选任务做题日期（`examDate`，缺失回退创建日期）推导（ADR-0061 #99）；`taskIds` 为空时两端必填。
 - 窗口 `from ≤ to` 且跨度 ≤366 天；没有可用任务返回 400。
+- 阶段汇总依赖单份作业总结（ADR-0100）：所选任务中缺少总结的会先生成单份总结（任务置 `SUMMARIZED` 并锁定标注），再汇总。
 返回 `LearnStageReportView`（`content` 为 Markdown，`tasks` 为关联作业 `id/title/examDate`，`degraded` 语义同 `#47`；ADR-0061 #100）。错误：400、401、403、404。
 
 ### #50 `GET /api/learn/stage-reports?childId&page&size`

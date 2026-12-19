@@ -72,6 +72,17 @@ public class LearnSummaryService {
         this.objectMapper = objectMapper;
     }
 
+    /** 撤销总结（ADR-0100）：删除总结并把任务回退到 ANALYZED，使标注恢复可编辑。 */
+    @Transactional
+    public void undo(CurrentActor actor, UUID taskId) {
+        LearnTaskRepository.TaskRow task = taskService.requireTask(actor, taskId);
+        if (!LearnTaskStatus.SUMMARIZED.name().equals(task.status())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "summary not generated");
+        }
+        summaryRepository.deleteSummary(taskId);
+        taskRepository.updateState(taskId, LearnTaskStatus.ANALYZED.name(), 100, "", Instant.now());
+    }
+
     @Transactional(readOnly = true)
     public LearnSummaryView get(CurrentActor actor, UUID taskId) {
         taskService.requireTask(actor, taskId);

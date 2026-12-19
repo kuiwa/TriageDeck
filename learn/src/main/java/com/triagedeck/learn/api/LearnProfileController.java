@@ -95,6 +95,14 @@ public class LearnProfileController {
         return service.unmarkEffective(actor, childId, gradeId);
     }
 
+    @GetMapping("/api/learn/children/{childId}/grades/{gradeId}/impact")
+    @RequirePermission(obj = "learn", act = "read")
+    public LearnGradeImpactView gradeImpact(@AuthenticationPrincipal CurrentActor actor,
+                                            @PathVariable UUID childId,
+                                            @PathVariable UUID gradeId) {
+        return service.gradeImpact(actor, childId, gradeId);
+    }
+
     @DeleteMapping("/api/learn/children/{childId}/grades/{gradeId}")
     @RequirePermission(obj = "learn", act = "write")
     public void deleteGrade(@AuthenticationPrincipal CurrentActor actor,

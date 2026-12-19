@@ -598,6 +598,24 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /api/learn/children/{childId}/grades/{gradeId}/impact:
+    get:
+      tags: [learn]
+      operationId: getLearnGradeImpact
+      summary: 删除档案年级/教材前影响统计（#30c，权限 learn:read）
+      parameters:
+        - { name: childId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: gradeId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: 影响统计
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LearnGradeImpactView' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   /api/learn/children/{childId}/grades/{gradeId}/effective:
     post:
       tags: [learn]
@@ -1612,6 +1630,18 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [learn]
+      operationId: undoLearnSummary
+      summary: 撤销任务总结并解锁标注（#48b，权限 learn:write，ADR-0100）
+      parameters:
+        - { name: taskId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '204': { description: 已撤销（任务回退 ANALYZED） }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
 
   /api/learn/stage-reports:
     get:
@@ -2236,6 +2266,13 @@ components:
         publisher: { type: string, maxLength: 64 }
         edition: { type: string, maxLength: 32 }
         effective: { type: boolean, default: false }
+
+    LearnGradeImpactView:
+      type: object
+      required: [taskCount, reportCount]
+      properties:
+        taskCount: { type: integer }
+        reportCount: { type: integer }
 
     LearnChildView:
       type: object

@@ -8,6 +8,7 @@ import java.util.UUID;
 
 import com.triagedeck.learn.api.LearnChildRequest;
 import com.triagedeck.learn.api.LearnChildView;
+import com.triagedeck.learn.api.LearnGradeImpactView;
 import com.triagedeck.learn.api.LearnGradeRequest;
 import com.triagedeck.learn.api.LearnGradeView;
 import com.triagedeck.learn.api.LearnProfileView;
@@ -29,17 +30,20 @@ public class LearnProfileService {
     private final LearnChildRepository childRepository;
     private final com.triagedeck.learn.repo.LearnTextbookRepository textbookRepository;
     private final com.triagedeck.learn.repo.LearnTaskRepository taskRepository;
+    private final com.triagedeck.learn.repo.LearnSummaryRepository summaryRepository;
     private final LearnUploadStore uploadStore;
 
     public LearnProfileService(LearnProfileRepository profileRepository,
                                LearnChildRepository childRepository,
                                com.triagedeck.learn.repo.LearnTextbookRepository textbookRepository,
                                com.triagedeck.learn.repo.LearnTaskRepository taskRepository,
+                               com.triagedeck.learn.repo.LearnSummaryRepository summaryRepository,
                                LearnUploadStore uploadStore) {
         this.profileRepository = profileRepository;
         this.childRepository = childRepository;
         this.textbookRepository = textbookRepository;
         this.taskRepository = taskRepository;
+        this.summaryRepository = summaryRepository;
         this.uploadStore = uploadStore;
     }
 
@@ -116,15 +120,11 @@ public class LearnProfileService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         }
         UUID id = UUID.randomUUID();
-        boolean effective = request.effective()
-                || childRepository.findEffectiveGrade(childId, subject).isEmpty();
         childRepository.insertGrade(id, childId, grade, subject,
-                trimTo(request.publisher(), 64), trimTo(request.edition(), 32), effective, Instant.now());
-        if (effective) {
-            childRepository.markEffective(childId, id);
-        }
+                trimTo(request.publisher(), 64), trimTo(request.edition(), 32), true, Instant.now());
+        childRepository.markEffective(childId, id);
         LearnGradeView created = new LearnGradeView(id, grade, subject,
-                trimTo(request.publisher(), 64), trimTo(request.edition(), 32), effective);
+                trimTo(request.publisher(), 64), trimTo(request.edition(), 32), true);
         return withTextbookState(created);
     }
 
@@ -146,6 +146,7 @@ public class LearnProfileService {
         } catch (org.springframework.dao.DataIntegrityViolationException e) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         }
+        childRepository.markEffective(childId, gradeId);
         LearnGradeView updated = childRepository.findGrade(childId, gradeId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         return withTextbookState(updated);
@@ -171,11 +172,30 @@ public class LearnProfileService {
                 grade.publisher(), grade.edition(), false));
     }
 
+    @Transactional(readOnly = true)
+    public LearnGradeImpactView gradeImpact(CurrentActor actor, UUID childId, UUID gradeId) {
+        requireChild(actor, childId);
+        childRepository.findGrade(childId, gradeId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        List<UUID> taskIds = taskRepository.findTaskIdsByGrade(childId, gradeId);
+        List<UUID> reportIds = summaryRepository.findReportIdsForTasks(taskIds);
+        return new LearnGradeImpactView(taskIds.size(), reportIds.size());
+    }
+
     @Transactional
     public void deleteGrade(CurrentActor actor, UUID childId, UUID gradeId) {
         requireChild(actor, childId);
+        childRepository.findGrade(childId, gradeId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        List<UUID> taskIds = taskRepository.findTaskIdsByGrade(childId, gradeId);
+        List<UUID> reportIds = summaryRepository.findReportIdsForTasks(taskIds);
+        summaryRepository.deleteStageReports(reportIds);
+        taskRepository.deleteTaskIds(taskIds);
         if (!childRepository.deleteGrade(childId, gradeId)) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+        for (UUID taskId : taskIds) {
+            uploadStore.deleteTask(taskId);
         }
     }
 

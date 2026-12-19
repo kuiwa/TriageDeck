@@ -503,6 +503,10 @@ export const learnApi = {
     learnFetch(`/api/learn/children/${childId}/grades/${gradeId}/effective`, { method: "DELETE" }).then(r =>
       json<Grade>(r, "GRADE_FAILED"),
     ),
+  gradeImpact: (childId: string, gradeId: string) =>
+    learnFetch(`/api/learn/children/${childId}/grades/${gradeId}/impact`).then(r =>
+      json<{ taskCount: number; reportCount: number }>(r, "GRADE_FAILED"),
+    ),
   deleteGrade: (childId: string, gradeId: string) =>
     learnFetch(`/api/learn/children/${childId}/grades/${gradeId}`, { method: "DELETE" }).then(r =>
       r.ok ? undefined : json<never>(r, "GRADE_FAILED"),
@@ -814,6 +818,10 @@ export const learnApi = {
     );
   },
 
+  deleteSummary: (taskId: string) =>
+    learnFetch(`/api/learn/tasks/${taskId}/summary`, { method: "DELETE" }).then(r =>
+      r.ok ? undefined : json<never>(r, "SUMMARY_FAILED"),
+    ),
   stageReports: (childId?: string, page = 0, size = 20) => {
     const params = new URLSearchParams({ page: String(page), size: String(size) });
     if (childId) params.set("childId", childId);

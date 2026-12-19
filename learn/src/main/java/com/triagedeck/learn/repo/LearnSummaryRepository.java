@@ -53,6 +53,12 @@ public class LearnSummaryRepository {
                 .stream().findFirst();
     }
 
+    public boolean deleteSummary(UUID taskId) {
+        return jdbc.update(
+                "delete from learn_summary where task_id = :taskId",
+                new MapSqlParameterSource("taskId", taskId)) > 0;
+    }
+
     public boolean existsSummary(UUID taskId) {
         Integer count = jdbc.queryForObject(
                 "select count(*) from learn_summary where task_id = :taskId",
@@ -121,6 +127,24 @@ public class LearnSummaryRepository {
                 new MapSqlParameterSource().addValue("owner", ownerSubject).addValue("childId", childId),
                 Long.class);
         return total == null ? 0L : total;
+    }
+
+    public List<UUID> findReportIdsForTasks(java.util.Collection<UUID> taskIds) {
+        if (taskIds == null || taskIds.isEmpty()) {
+            return List.of();
+        }
+        return jdbc.query(
+                "select distinct report_id from learn_stage_report_task where task_id in (:taskIds)",
+                new MapSqlParameterSource().addValue("taskIds", taskIds),
+                (rs, rowNum) -> rs.getObject(1, UUID.class));
+    }
+
+    public void deleteStageReports(java.util.Collection<UUID> reportIds) {
+        if (reportIds == null || reportIds.isEmpty()) {
+            return;
+        }
+        jdbc.update("delete from learn_stage_report where id in (:ids)",
+                new MapSqlParameterSource().addValue("ids", reportIds));
     }
 
     private LearnStageReportView stageReportView(java.sql.ResultSet rs) throws java.sql.SQLException {
