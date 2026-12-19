@@ -87,6 +87,14 @@ public class LearnProfileController {
         return service.markEffective(actor, childId, gradeId);
     }
 
+    @DeleteMapping("/api/learn/children/{childId}/grades/{gradeId}/effective")
+    @RequirePermission(obj = "learn", act = "write")
+    public LearnGradeView unmarkEffective(@AuthenticationPrincipal CurrentActor actor,
+                                          @PathVariable UUID childId,
+                                          @PathVariable UUID gradeId) {
+        return service.unmarkEffective(actor, childId, gradeId);
+    }
+
     @DeleteMapping("/api/learn/children/{childId}/grades/{gradeId}")
     @RequirePermission(obj = "learn", act = "write")
     public void deleteGrade(@AuthenticationPrincipal CurrentActor actor,

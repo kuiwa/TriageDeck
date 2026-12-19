@@ -132,6 +132,14 @@ public class LearnChildRepository {
         return updated > 0 || cleared > 0;
     }
 
+    /** 取消该年级的生效状态（同孩子同学科不再有生效年级）。 */
+    public boolean unmarkEffective(UUID childId, UUID gradeId) {
+        return jdbc.update(
+                "update learn_child_grade set effective = false "
+                        + "where child_id = :childId and id = :gradeId and effective",
+                new MapSqlParameterSource().addValue("childId", childId).addValue("gradeId", gradeId)) > 0;
+    }
+
     /** 修改档案年级/教材绑定（ADR-0069 #48）：保留原生效状态。 */
     public boolean updateGrade(UUID childId, UUID gradeId, String grade, String subject,
                                String publisher, String edition) {

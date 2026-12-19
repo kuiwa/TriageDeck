@@ -499,6 +499,10 @@ export const learnApi = {
     learnFetch(`/api/learn/children/${childId}/grades/${gradeId}/effective`, { method: "POST" }).then(r =>
       json<Grade>(r, "GRADE_FAILED"),
     ),
+  unmarkEffective: (childId: string, gradeId: string) =>
+    learnFetch(`/api/learn/children/${childId}/grades/${gradeId}/effective`, { method: "DELETE" }).then(r =>
+      json<Grade>(r, "GRADE_FAILED"),
+    ),
   deleteGrade: (childId: string, gradeId: string) =>
     learnFetch(`/api/learn/children/${childId}/grades/${gradeId}`, { method: "DELETE" }).then(r =>
       r.ok ? undefined : json<never>(r, "GRADE_FAILED"),

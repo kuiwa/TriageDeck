@@ -162,6 +162,16 @@ public class LearnProfileService {
     }
 
     @Transactional
+    public LearnGradeView unmarkEffective(CurrentActor actor, UUID childId, UUID gradeId) {
+        requireChild(actor, childId);
+        LearnGradeView grade = childRepository.findGrade(childId, gradeId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        childRepository.unmarkEffective(childId, gradeId);
+        return withTextbookState(new LearnGradeView(grade.id(), grade.grade(), grade.subject(),
+                grade.publisher(), grade.edition(), false));
+    }
+
+    @Transactional
     public void deleteGrade(CurrentActor actor, UUID childId, UUID gradeId) {
         requireChild(actor, childId);
         if (!childRepository.deleteGrade(childId, gradeId)) {

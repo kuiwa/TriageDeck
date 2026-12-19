@@ -1100,6 +1100,10 @@ V20 初始化 `('ocr_retries','1')`；缺失/非法值读取时回退默认 1。
 
 权限 `learn:write`。把指定年级设为其学科的唯一生效年级（不影响其它学科），返回更新后的 `LearnGradeView`。错误：401、403、404。
 
+### #30b `DELETE /api/learn/children/{childId}/grades/{gradeId}/effective`
+
+权限 `learn:write`。取消该年级的生效状态（该学科不再有生效年级），返回更新后的 `LearnGradeView`。错误：401、403、404。
+
 ### #31 `DELETE /api/learn/children/{childId}/grades/{gradeId}`
 
 权限 `learn:write`。错误：401、403、404。

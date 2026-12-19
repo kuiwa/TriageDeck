@@ -1,50 +1,57 @@
-# ADR-0098 学习中心：学生标签与学科筛选卡片统一
+# ADR-0098 学习中心：卡片标签化与筛选/阶段汇总交互统一
 
 - 状态：已实施
 - 日期：2026-12-18
-- 影响：`frontend/src/learn/LearnApp.tsx`、`frontend/src/learn/learn.css`
+- 影响：`frontend/src/learn/LearnApp.tsx`、`frontend/src/learn/learn.css`、`learn` 档案年级接口
 - 依据：任务 #180 后续交互优化
 
 ## 背景
 
-历史作业列表上方的「选择学生」原为单行胶囊标签卡片，与学科筛选卡片样式不一致；
-历史作业面板使用可折叠 `Section` 标题，且学科筛选卡片与作业列表在同一网格里会被筛选结果影响。
+学习中心各卡片（学生、学科筛选、历史作业、阶段汇总、档案信息、教材知识库）样式与交互不统一，
+历史作业使用可折叠标题、错题标签占整行、打印存在空白页、顶栏误显示 Keycloak firstName `Test`。
 
 ## 决策
 
-1. 删除独立「选择学生」卡片，将其合并进历史作业卡片（`.learn-history-panel`）。
-2. 学生标签改为与学科筛选一致的网格卡片（`.learn-subject-tiles` / `.learn-subject-tile`），
-   左侧颜色条使用独立的学生色板（`studentColor` 按学生 ID/姓名哈希取色，与学科色板区分开），
-   小字显示生效学科年级；
-   学生标签行位于学科筛选标签行上方（同一卡片内）。
-3. 点击当前学生标签切换下方内容（学科筛选标签、历史作业列表）显示/隐藏；删除关键字过滤输入框；
-   点击其他学生切换学生并展开。状态 `historyVisible` 由 `LearnApp` 持有。
-4. 学科筛选卡片独立成行（`.learn-subject-tiles`），始终基于全部 `props.tasks`，不随筛选消失；
-   学科筛选按钮点击选中、再次点击取消。
-5. 历史作业列表改为自适应网格 `.learn-history-list`，卡片左侧 4px 颜色条按学科着色；
-   错题标签 `.annotator-list` 左侧颜色条统一红色（`#dc2626`）。
-
-6. 阶段汇总页面过滤改为同一行标签组（`.learn-stage-filter-tags`）：学生标签 + 每个学科紧跟「XX汇总」标签
-   （如 [语文][语文汇总]）；学科标签只筛选「生成阶段汇总」弹窗可选作业，`XX汇总` 标签筛选历史阶段汇总列表。
+1. **统一网格标签**：卡片入口统一为 `.learn-subject-tiles` 网格（`repeat(auto-fill, minmax(220px, 1fr))`），
+   标签带左侧 4px 颜色条；学科色板由 `subjectColor` 提供（语文金色 `#ca8a04` 避开错题红），学生色板由 `studentColor` 独立哈希取色。
+2. **历史作业卡片**：
+   - 删除「选择学生」卡片标题，合并学生与作业卡片（`.learn-history-panel`）；「新建作业」右侧为「生成阶段汇总」按钮；
+   - 学生标签行（点击当前学生展开/收起下方，点击其他学生切换并展开）与学科标签行（点击筛选，再点取消）上下排列；
+   - 每个学科标签后紧跟「XX汇总」标签，学科筛选与汇总筛选互斥单选；选中「XX汇总」时下方只显示对应学科阶段汇总卡片，
+     点击卡片弹窗查看详情；删除顶部「阶段汇总」页签与 `StageReportPanel`；
+   - 删除关键字过滤输入框；历史作业列表改为 `.learn-history-list` 网格卡片（左侧学科色条）。
+3. **生成阶段汇总**：弹窗抽为 `StageReportDialog` 挂载在学生档案页；「生成阶段汇总」按钮仅在选中学科过滤标签时亮起可用，
+   否则置灰（与「添加年级 / 教材」按钮禁用样式一致）。
+4. **档案信息卡片**：
+   - 删除「档案信息」标题，标题栏右侧依次为「添加档案」「添加年级 / 教材」；「添加年级 / 教材」未选中学生时置灰，选中后亮起；
+   - 学生标签网格 + 展开后的年级/教材标签卡片（`.learn-grade-tags`）在同一卡片内（`.learn-grade-section`），
+     每张标签显示学科色条、`学科 · 年级`、生效/未生效/教材失效状态、出版社/版本，以及「设为生效 / 设为失效」「修改」「删除」；
+   - 移除管理年级折叠列表；新增 `DELETE /api/learn/children/{childId}/grades/{gradeId}/effective`（#30b）取消生效。
+5. **教材知识库**：改为同款标签网格，首标签为「导入 / 更新教材」（管理员可见，点击切换导入表单），
+   其后为教材标签（学科色条，点击看详情），不做过滤；导入标签字体与其他标签统一。
+6. **错题标签与打印**：`.annotator-list` 改为自适应网格且左侧颜色条统一红色；
+   题集打印根节点不再在 `afterprint` 卸载（避免选打印机时空白），常驻按需显示并由 `printSeq` 触发，多个视图通过 `triagedeck:print-start` 互斥（ADR-0097）。
+7. **顶栏账号名**：优先显示 Keycloak `preferred_username`（原 `given_name` 为 `Test`）。
 
 ## 契约/代码改动清单
 
-- 前端：`LearnApp.tsx`（合并学生/学科筛选卡片、学生/学科标签网格、历史作业网格与学科色、阶段汇总学生/学科过滤）、
-  `learn.css`（`.learn-history-panel`、`.learn-subject-tiles`、`.learn-subject-tile`、
-  `.learn-history-list`、错题标签红色条等）
-- 文档：本 ADR、ADR-0097（打印修复与错题标签网格）
+- 后端：`LearnProfileController`/`LearnProfileService`/`LearnChildRepository`（取消生效接口 `DELETE .../effective`）
+- 前端：`LearnApp.tsx`、`learn.css`、`api.ts`；`docs/02b-contract.md`（#30b）、`docs/api/openapi.yaml`、`frontend/src/shared/api/schema.d.ts`
+- 文档：本 ADR、ADR-0097
 
 ## 测试计划
 
 - `cd frontend && npm run build`
-- 本地确认：学生/学科卡片网格与颜色条、点击学生展开/收起、学科筛选切换不影响全部学科卡片。
+- `python3 .github/skills/local-pipeline-test/scripts/run_master_pipeline_test.py`
+- 本地确认：学生/学科标签布局与颜色、筛选互斥与汇总卡片弹窗、生成汇总按钮亮起条件、年级标签生效/失效/删除、教材标签、顶栏用户名。
 
 ## 后果
 
-- 正面：学生与学科入口视觉统一、紧凑；筛选与列表分离清晰。
+- 正面：学习中心入口视觉统一紧凑；筛选与列表分离清晰；打印稳定。
 - 负面：学生标签展开/收起状态不持久化（刷新后默认收起）。
 
 ## 提交记录
 
-- commit-id：（本次提交回填）
-- 提交信息：`T180(learn): 学习中心学生/学科筛选卡片与历史作业网格优化`
+- commit-id：`655b50d`
+- 后续追加提交：（本次）
+- 提交信息：`T180(learn): 学习中心卡片标签化、筛选互斥与档案年级标签`

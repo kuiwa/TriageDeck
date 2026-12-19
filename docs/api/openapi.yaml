@@ -615,6 +615,22 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [learn]
+      operationId: unmarkLearnGradeEffective
+      summary: 取消生效年级（#30b，权限 learn:write）
+      parameters:
+        - { name: childId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: gradeId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: 已取消生效
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LearnGradeView' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
 
   /api/learn/textbook-jobs/{id}/reference:
     get:

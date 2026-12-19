@@ -457,10 +457,18 @@ function ProfileSection(props: {
   const [editingGrade, setEditingGrade] = useState<{ childId: string; gradeId: string } | null>(null);
   const [gradeModalChildId, setGradeModalChildId] = useState<string | null>(null);
   const [textbooks, setTextbooks] = useState<TextbookOption[]>([]);
+  const [expandedChildId, setExpandedChildId] = useState<string | null>(null);
 
   useEffect(() => {
     void learnApi.textbookOptions().then(setTextbooks).catch(() => undefined);
   }, []);
+
+  useEffect(() => {
+    setExpandedChildId(prev => {
+      if (prev && props.children.some(child => child.id === prev)) return prev;
+      return props.children[0]?.id ?? null;
+    });
+  }, [props.children]);
 
   const kbGrades = sortGrades(distinctValues(textbooks.map(book => book.grade)));
   const kbSemesterGrades = semesterGradeOptions(kbGrades);
@@ -498,6 +506,23 @@ function ProfileSection(props: {
     return next;
   };
 
+  const expandedChild = props.children.find(child => child.id === expandedChildId) ?? null;
+
+  const openAddGrade = (child: Child) => {
+    const allGradeValues = sortGrades(
+      distinctValues([...kbSemesterGrades, ...child.grades.map(g => g.grade)]),
+    );
+    setEditingGrade(null);
+    setGradeDraft({
+      ...gradeDraft,
+      [child.id]: autoFillDraft(
+        { grade: "", subject: "", publisher: "", edition: "" },
+        allGradeValues,
+      ),
+    });
+    setGradeModalChildId(child.id);
+  };
+
   const run = async (action: () => Promise<unknown>) => {
     try {
       await action();
@@ -509,209 +534,129 @@ function ProfileSection(props: {
 
   return (
     <>
-      <Section
-        title="档案信息"
-        subtitle="每个学生可以添加多个学科；每个学科只有一个生效年级（带上/下学期），错题默认按生效年级匹配教材。"
-        defaultOpen
-        storageKey="triagedeck.learn.section.children"
-        actions={
-          <button type="button" className="learn-primary" onClick={() => setAddOpen(true)}>
-            添加档案
-          </button>
-        }
-      >
-        <div className="learn-children">
-          {props.children.map((child, childIndex) => {
-            const draft = gradeDraft[child.id] ?? { grade: "", subject: "", publisher: "", edition: "" };
-            const { subjects, publishers, editions } = gradeOptions(draft);
-            const ready =
-              draft.grade !== "" &&
-              subjects.includes(draft.subject) &&
-              publishers.includes(draft.publisher) &&
-              editions.includes(draft.edition);
-            const effectiveList = child.grades.filter(grade => grade.effective);
-            const subjectList = sortSubjects(distinctValues(child.grades.map(grade => grade.subject)));
-            const allGradeValues = sortGrades(distinctValues([...kbSemesterGrades, ...child.grades.map(g => g.grade)]));
+      <section className="learn-card">
+        <div className="learn-card-head">
+          <div className="learn-head-actions">
+            <button type="button" className="learn-primary" onClick={() => setAddOpen(true)}>
+              添加档案
+            </button>
+            <button
+              type="button"
+              className="learn-secondary learn-summary-ready"
+              disabled={!expandedChild}
+              onClick={() => expandedChild && openAddGrade(expandedChild)}
+            >
+              添加年级 / 教材
+            </button>
+          </div>
+        </div>
+        <div className="learn-subject-tiles" role="group" aria-label="选择档案">
+          {props.children.map(child => {
+            const effectiveList = child.grades.filter(g => g.effective);
+            const expanded = expandedChildId === child.id;
             return (
-              <details key={child.id} className="learn-child" open={childIndex === 0}>
-                <summary className="learn-child-summary">
-                  <span className="learn-child-summary-main">
-                    <strong>{child.name}</strong>
-                    <span>
-                      {effectiveList.length > 0
-                        ? effectiveList
-                            .map(g => `${g.subject} · ${g.grade}${g.textbookMissing ? "（教材失效）" : ""}`)
-                            .join(" / ")
-                        : "暂无生效年级"}
-                      {child.grades.some(grade => grade.textbookMissing) &&
-                        ` · ${child.grades.filter(grade => grade.textbookMissing).length} 个教材失效`}
-                    </span>
-                  </span>
-                  <button
-                    type="button"
-                    className="learn-secondary"
-                    onClick={event => {
-                      event.preventDefault();
-                      event.stopPropagation();
-                      setEditingGrade(null);
-                      setGradeDraft({
-                        ...gradeDraft,
-                        [child.id]: autoFillDraft(
-                          { grade: "", subject: "", publisher: "", edition: "" },
-                          allGradeValues,
-                        ),
-                      });
-                      setGradeModalChildId(child.id);
-                    }}
-                  >
-                    添加年级 / 教材
-                  </button>
-                </summary>
-
-                {effectiveList.length === 0 && (
-                  <p className="learn-warn">该学生还没有生效年级，请先添加并设置生效年级。</p>
-                )}
-
-                <div className="learn-subject-cards">
-                  {subjectList.map(subject => {
-                    const subjectGrades = sortGrades(
-                      distinctValues(child.grades.filter(g => g.subject === subject).map(g => g.grade)),
-                    ).flatMap(value =>
-                      child.grades
-                        .filter(g => g.subject === subject && g.grade === value)
-                        .map(g => ({ label: g.grade, grade: g })),
-                    );
-                    const effective = child.grades.find(g => g.subject === subject && g.effective) ?? null;
-                    const base = effective ? baseGrade(effective.grade) : "";
-                    const semesterChoices = base
-                      ? ["上", "下"]
-                          .map(sem => {
-                            const targetGrade = `${base}${sem}`;
-                            const found = child.grades.find(
-                              g => g.subject === subject && baseGrade(g.grade) === base && g.grade.endsWith(sem),
-                            );
-                            return { sem, targetGrade, found };
-                          })
-                          .filter(choice => choice.found)
-                      : [];
-                    const subjectMissing = child.grades.filter(
-                      g => g.subject === subject && g.textbookMissing,
-                    ).length;
-                    return (
-                      <div key={`${child.id}-${subject}`} className="learn-subject-card">
-                        <div className="learn-subject-head">
-                          <strong>{subject}</strong>
-                          <span>{effective ? `生效：${effective.grade}` : "未设置生效"}</span>
-                        </div>
-                        {subjectMissing > 0 && (
-                          <p className="learn-warn">
-                            有 {subjectMissing} 个教材已失效，请修改重新选择教材，或删除后重新添加。
-                          </p>
-                        )}
-                        {semesterChoices.length > 0 && (
-                          <div className="learn-semester-toggle">
-                            {semesterChoices.map(choice => (
-                              <button
-                                key={choice.sem}
-                                className={choice.found?.effective ? "active" : ""}
-                                disabled={!choice.found}
-                                title={choice.found ? `切换到${choice.targetGrade}` : `请先添加 ${choice.targetGrade}`}
-                                onClick={() => {
-                                  if (choice.found) {
-                                    void run(() => learnApi.markEffective(child.id, choice.found!.id));
-                                  }
-                                }}
-                              >
-                                {choice.targetGrade}
-                              </button>
-                            ))}
-                          </div>
-                        )}
-                        {subjectGrades.length > 0 && (
-                          <select
-                            className="learn-effective-select"
-                            value={effective?.id ?? ""}
-                            onChange={e => {
-                              if (e.target.value) {
-                                void run(() => learnApi.markEffective(child.id, e.target.value));
-                              }
-                            }}
-                          >
-                            <option value="" disabled>
-                              设生效年级
-                            </option>
-                            {child.grades
-                              .filter(g => g.subject === subject)
-                              .map(g => (
-                                <option key={g.id} value={g.id}>
-                                  {g.grade}
-                                  {g.publisher ? ` · ${g.publisher}` : ""}
-                                  {g.edition ? ` · ${g.edition}` : ""}
-                                </option>
-                              ))}
-                          </select>
-                        )}
-                        <details className="learn-sub-advanced">
-                          <summary>管理年级（{subjectGrades.length}）</summary>
-                          <ul className="learn-grades">
-                            {child.grades
-                              .filter(g => g.subject === subject)
-                              .map(grade => (
-                                <li key={grade.id} className={grade.effective ? "effective" : ""}>
-                                  <span>
-                                    {grade.grade}
-                                    {grade.publisher ? ` · ${grade.publisher}` : ""}
-                                    {grade.edition ? ` · ${grade.edition}` : ""}
-                                  </span>
-                                  {grade.textbookMissing && (
-                                    <em className="learn-invalid">教材已失效</em>
-                                  )}
-                                  {grade.effective ? (
-                                    <em>生效中</em>
-                                  ) : (
-                                    <button onClick={() => run(() => learnApi.markEffective(child.id, grade.id))}>
-                                      设为生效
-                                    </button>
-                                  )}
-                                  <button
-                                    onClick={() => {
-                                      setGradeDraft({
-                                        ...gradeDraft,
-                                        [child.id]: {
-                                          grade: grade.grade,
-                                          subject: grade.subject,
-                                          publisher: grade.publisher,
-                                          edition: grade.edition,
-                                        },
-                                      });
-                                      setEditingGrade({ childId: child.id, gradeId: grade.id });
-                                      setGradeModalChildId(child.id);
-                                    }}
-                                  >
-                                    修改
-                                  </button>
-                                  <button
-                                    className="learn-danger"
-                                    onClick={() => run(() => learnApi.deleteGrade(child.id, grade.id))}
-                                  >
-                                    删除
-                                  </button>
-                                </li>
-                              ))}
-                          </ul>
-                        </details>
-                      </div>
-                    );
-                  })}
-                  {child.grades.length === 0 && <p className="empty">还没有年级，先添加一个。</p>}
-                </div>
-
-              </details>
+              <button
+                key={child.id}
+                type="button"
+                className={`learn-subject-tile learn-student-tile${expanded ? " active" : ""}`}
+                style={{ borderLeftColor: studentColor(child.id || child.name) }}
+                aria-expanded={expanded}
+                onClick={() => setExpandedChildId(prev => (prev === child.id ? null : child.id))}
+              >
+                <strong>{child.name}</strong>
+                <small>
+                  {effectiveList.length > 0
+                    ? effectiveList.map(g => `${g.subject}${g.grade}`).join("/")
+                    : "暂无生效年级"}
+                  {expanded ? " · 已展开" : ""}
+                </small>
+              </button>
             );
           })}
-          {props.children.length === 0 && <p className="empty">还没有学生档案。</p>}
         </div>
-      </Section>
+        {props.children.length === 0 && <p className="empty">还没有学生档案。</p>}
+        {props.children.filter(child => child.id === expandedChildId).map(child => {
+          const effectiveList = child.grades.filter(grade => grade.effective);
+          return (
+            <div key={child.id} className="learn-grade-section">
+              {effectiveList.length === 0 && (
+                <p className="learn-warn">该学生还没有生效年级，请先添加并设置生效年级。</p>
+              )}
+              <ul className="learn-grade-tags">
+                  {child.grades.map(grade => (
+                    <li
+                      key={grade.id}
+                      className={`learn-grade-tag${grade.effective ? " active" : ""}`}
+                      style={{ borderLeftColor: subjectColor(grade.subject) }}
+                    >
+                      <div className="learn-grade-tag-head">
+                        <strong>{grade.subject} · {grade.grade}</strong>
+                        {grade.effective ? (
+                          <span className="learn-status status-analyzed">生效</span>
+                        ) : (
+                          <span className="learn-status">未生效</span>
+                        )}
+                        {grade.textbookMissing && (
+                          <span className="learn-status status-failed">教材失效</span>
+                        )}
+                      </div>
+                      <small>
+                        {grade.publisher || "未标注出版社"}
+                        {grade.edition ? ` · ${grade.edition}` : ""}
+                      </small>
+                      <div className="learn-grade-tag-actions">
+                        {grade.effective ? (
+                          <button
+                            type="button"
+                            className="learn-link-button"
+                            onClick={() => run(() => learnApi.unmarkEffective(child.id, grade.id))}
+                          >
+                            设为失效
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            className="learn-link-button"
+                            onClick={() => run(() => learnApi.markEffective(child.id, grade.id))}
+                          >
+                            设为生效
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="learn-link-button"
+                          onClick={() => {
+                            setGradeDraft({
+                              ...gradeDraft,
+                              [child.id]: {
+                                grade: grade.grade,
+                                subject: grade.subject,
+                                publisher: grade.publisher,
+                                edition: grade.edition,
+                              },
+                            });
+                            setEditingGrade({ childId: child.id, gradeId: grade.id });
+                            setGradeModalChildId(child.id);
+                          }}
+                        >
+                          修改
+                        </button>
+                        <button
+                          type="button"
+                          className="learn-link-button learn-danger-link"
+                          onClick={() => run(() => learnApi.deleteGrade(child.id, grade.id))}
+                        >
+                          删除
+                        </button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              {child.grades.length === 0 && <p className="empty">还没有年级，先添加一个。</p>}
+            </div>
+          );
+        })}
+      </section>
       {addOpen && (
         <Modal
           title="添加档案"
@@ -1304,7 +1249,7 @@ function TasksPanel(props: {
 
       <section className="learn-card learn-history-panel">
         <div className="learn-card-head">
-          <h2>选择学生</h2>
+          <h2 />
           <div className="learn-head-actions">
             <button
               className="learn-primary"
@@ -1317,8 +1262,9 @@ function TasksPanel(props: {
               新建作业
             </button>
             <button
-              className="learn-secondary"
-              disabled={!child}
+              className={`learn-secondary${subjectFilter !== "all" ? " learn-summary-ready" : ""}`}
+              disabled={!child || subjectFilter === "all"}
+              title={subjectFilter === "all" ? "先选择学科过滤标签后再生成阶段汇总" : `生成${subjectFilter}阶段汇总`}
               onClick={() => setStageModalOpen(true)}
             >
               生成阶段汇总

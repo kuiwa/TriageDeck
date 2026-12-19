@@ -446,7 +446,8 @@ export interface paths {
         put?: never;
         /** 设为唯一生效年级（#30，权限 learn:write） */
         post: operations["markLearnGradeEffective"];
-        delete?: never;
+        /** 取消生效年级（#30b，权限 learn:write） */
+        delete: operations["unmarkLearnGradeEffective"];
         options?: never;
         head?: never;
         patch?: never;
@@ -3056,6 +3057,32 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description 已生效 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearnGradeView"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    unmarkLearnGradeEffective: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                childId: string;
+                gradeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已取消生效 */
             200: {
                 headers: {
                     [name: string]: unknown;
