@@ -20,8 +20,8 @@ public class LearnProperties {
     /** 单张图片上限（字节），默认 8MB。 */
     private long maxImageBytes = 8L * 1024 * 1024;
 
-    /** 单个任务图片数上限。 */
-    private int maxImagesPerTask = 9;
+    /** 单个任务图片数上限（ADR-0103：14 张）。 */
+    private int maxImagesPerTask = 14;
 
     /** 发给视觉模型的图片长边上限；超过则等比缩小（ADR-0049 §4）。 */
     private int modelImageMaxEdge = 2048;

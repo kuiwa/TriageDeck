@@ -18,7 +18,7 @@
 
 - 文件路径：`${LEARN_UPLOAD_DIR:-/var/lib/triagedeck/learn}/<taskId>/<ordinal>.<ext>`，compose 挂命名卷；
   DB `learn_task_image` 只存相对路径与字节数。
-- 上限：单张 ≤8MB（`LEARN_MAX_IMAGE_BYTES`），每任务 ≤9 张（`LEARN_MAX_IMAGES_PER_TASK`）。
+- 上限：单张 ≤8MB（`LEARN_MAX_IMAGE_BYTES`），每任务 ≤14 张（`LEARN_MAX_IMAGES_PER_TASK`）。
 - 容量估算：理论上限约 72MB/任务；实际手机照片多为 1–3MB，单任务约 10–30MB。
 - 清理：删除任务会删任务目录与级联数据；当前没有自动保留期。磁盘紧张时可按 `learn_task_image.byte_size`
   统计大任务，再通过界面删除任务，或清空不再需要的上传卷（会失去对应任务图片）。

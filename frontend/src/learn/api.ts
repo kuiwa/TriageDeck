@@ -862,7 +862,14 @@ export const learnApi = {
         if (xhr.status >= 200 && xhr.status < 300) {
           resolve(JSON.parse(xhr.responseText) as TaskImage);
         } else {
-          reject(new ApiRequestError("UPLOAD_FAILED", `上传失败（HTTP ${xhr.status}）`));
+          let detail = `上传失败（HTTP ${xhr.status}）`;
+          try {
+            const parsed = JSON.parse(xhr.responseText) as { message?: string; code?: string };
+            if (parsed.message) detail = parsed.message;
+          } catch {
+            // 保留默认提示
+          }
+          reject(new ApiRequestError("UPLOAD_FAILED", detail));
         }
       };
       xhr.onerror = () => reject(new ApiRequestError("UPLOAD_FAILED", "网络错误，上传失败"));

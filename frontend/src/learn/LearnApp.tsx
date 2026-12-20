@@ -1394,13 +1394,27 @@ function TasksPanel(props: {
     return () => window.clearInterval(timer);
   }, [props.activeTask?.status, props.activeTask?.id, props.activeChildId]);
 
-  const upload = async (files: FileList | null) => {
+  const MAX_IMAGES_PER_TASK = 14;
+
+  const upload = async (files: FileList | File[] | null) => {
     if (!files || !props.activeTask) return;
+    const selected = Array.from(files);
+    const existing = Math.max(props.activeTask.imageCount ?? 0, props.activeTask.images.length);
+    const remaining = Math.max(0, MAX_IMAGES_PER_TASK - existing);
+    if (remaining === 0) {
+      props.onError(`每个作业最多上传 ${MAX_IMAGES_PER_TASK} 张图片，当前已有 ${existing} 张`);
+      return;
+    }
+    if (selected.length > remaining) {
+      props.onError(
+        `每个作业最多上传 ${MAX_IMAGES_PER_TASK} 张图片，当前已有 ${existing} 张，本次仅上传前 ${remaining} 张`,
+      );
+    }
     const token = await currentToken();
     setUploadPercent(0);
     const hints: string[] = [];
     try {
-      for (const file of Array.from(files)) {
+      for (const file of selected.slice(0, remaining)) {
         const hint = await checkImageSize(file);
         if (hint) hints.push(hint);
         await learnApi.uploadImage(props.activeTask.id, file, setUploadPercent, token);
@@ -1888,7 +1902,16 @@ function TasksPanel(props: {
                   </button>
                   <label className="learn-upload">
                     上传图片
-                    <input type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={e => void upload(e.target.files)} />
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      multiple
+                      onChange={e => {
+                        const files = e.target.files ? Array.from(e.target.files) : null;
+                        e.target.value = "";
+                        void upload(files);
+                      }}
+                    />
                   </label>
                   <label className="learn-purpose-select" title="OCR 返回格式；用于对比两种解析结果">
                     <span>OCR 模式</span>
@@ -2227,8 +2250,8 @@ function TasksPanel(props: {
 
       {newTaskOpen && (
         <Modal
-          title="新建作业"
-          ariaLabel="新建作业"
+          title="添加作业"
+          ariaLabel="添加作业"
           closeLabel="关闭"
           onClose={() => setNewTaskOpen(false)}
           overlayClassName="learn-dialog-overlay"
@@ -2236,74 +2259,12 @@ function TasksPanel(props: {
           headerClassName="learn-dialog-header"
         >
           <div className="learn-dialog-body">
-            <div className="learn-form">
-          <label>
-            年级
-            <select
-              value={pickGrade}
-              onChange={e =>
-                applyPick({ grade: e.target.value, subject: "", publisher: "", edition: "" })
-              }
-            >
-              <option value="">请选择年级</option>
-              {gradeValues.map(value => (
-                <option key={value} value={value}>
-                  {value}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            学科
-            <select
-              value={pickSubject}
-              disabled={!gradeValues.includes(pickGrade)}
-              onChange={e =>
-                applyPick({ grade: pickGrade, subject: e.target.value, publisher: "", edition: "" })
-              }
-            >
-              <option value="">请选择学科</option>
-              {subjectValues.map(value => (
-                <option key={value} value={value}>
-                  {value}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            出版社
-            <select
-              value={pickPublisher}
-              disabled={!subjectValues.includes(pickSubject)}
-              onChange={e =>
-                applyPick({ grade: pickGrade, subject: pickSubject, publisher: e.target.value, edition: "" })
-              }
-            >
-              {!publisherValues.includes("") && <option value="">请选择出版社</option>}
-              {publisherValues.map(value => (
-                <option key={value} value={value}>
-                  {value || "未标注出版社"}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            版本
-            <select
-              value={pickEdition}
-              disabled={!publisherValues.includes(pickPublisher)}
-              onChange={e =>
-                applyPick({ grade: pickGrade, subject: pickSubject, publisher: pickPublisher, edition: e.target.value })
-              }
-            >
-              {!editionValues.includes("") && <option value="">请选择版本</option>}
-              {editionValues.map(value => (
-                <option key={value} value={value}>
-                  {value || "未标注版本"}
-                </option>
-              ))}
-            </select>
-          </label>
+            <div className="learn-form vertical">
+          <p className="learn-hint">
+            {chosenGrade
+              ? `当前学科：${chosenGrade.grade} · ${chosenGrade.subject} · ${chosenGrade.publisher || "未标注出版社"}${chosenGrade.edition ? ` · ${chosenGrade.edition}` : ""}`
+              : "当前学生还没有可用的学科年级，请先在「学生」中「添加档案」。"}
+          </p>
           <label>
             单元
             <select value={unitChoice} onChange={e => setUnitChoice(e.target.value)}>
@@ -2366,10 +2327,9 @@ function TasksPanel(props: {
               })
             }
           >
-            创建任务
+            创建作业
           </button>
         </div>
-            <p className="learn-hint">年级、学科、出版社、版本从学生档案里选择，单元必须选；选择后错题会优先按该单元定位。</p>
         {units.length === 0 && chosenGrade && (
           <p className="learn-hint">该教材没有解析出单元，可先选「未知」。</p>
         )}

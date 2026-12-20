@@ -185,7 +185,7 @@
 | 学习档案 `role` | 必填；`PARENT` / `TEACHER` / `STUDENT` | 400 `VALIDATION_FAILED` |
 | 孩子 `name` | 必填；strip 后 1..64 | 400 `VALIDATION_FAILED` |
 | 孩子年级 `grade` / `subject` | 必填；1..16 / 1..32 | 400 `VALIDATION_FAILED` |
-| 试卷图片 | 仅 `image/jpeg`、`image/png`、`image/webp`；单张 ≤8MB；每任务 ≤9 张 | 400 `VALIDATION_FAILED` |
+| 试卷图片 | 仅 `image/jpeg`、`image/png`、`image/webp`；单张 ≤8MB；每任务 ≤14 张 | 400 `VALIDATION_FAILED` |
 | 标注框 | `x,y ≥ 0`、`w,h > 0`、`x+w ≤ 1`、`y+h ≤ 1`（相对图片宽高的归一化值） | 400 `VALIDATION_FAILED` |
 | 标注 `label` | 必填；strip 后 1..200 | 400 `VALIDATION_FAILED` |
 | 标注 `errorType` | 可选；`计算错误` / `概念错误` / `审题错误` / `书写错误` / `其他`，缺省归为 `其他` | 自动归一 |
@@ -1296,7 +1296,7 @@ V20 初始化 `('ocr_retries','1')`；缺失/非法值读取时回退默认 1。
 
 ### #40 `POST /api/learn/tasks/{taskId}/images`（multipart）
 
-权限 `learn:write`。part 名 `file`；仅 jpeg/png/webp，单张 ≤8MB，每任务 ≤9 张。
+权限 `learn:write`。part 名 `file`；仅 jpeg/png/webp，单张 ≤8MB，每任务 ≤14 张。
 返回 `LearnImageView`。上传成功后任务回到 `PENDING`（旧分析结果不再代表新图）。
 错误：400（类型/大小/数量/空文件）、401、403、404。
 

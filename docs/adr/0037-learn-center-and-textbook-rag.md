@@ -73,7 +73,7 @@
 - 启动时校验目录可创建且可写，不可写直接启动失败并打日志（不静默降级）。
 - 读取必须带 Bearer：`GET /api/learn/tasks/{taskId}/images/{imageId}` 校验归属后流式返回，
   不暴露可猜的静态 URL；前端 fetch 成 blob 再 `URL.createObjectURL`。
-- 限制：单张 ≤8MB（`spring.servlet.multipart.max-file-size` 同步收紧）、每任务 ≤9 张、
+- 限制：单张 ≤8MB（`spring.servlet.multipart.max-file-size` 同步收紧）、每任务 ≤14 张（ADR-0103 调整）、
   仅 jpeg/png/webp；上传或删除图片都会把任务重置为 `PENDING`。
 
 ### 6. 身份与权限

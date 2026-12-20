@@ -512,7 +512,8 @@ public class LearnTaskService {
         LearnTaskRepository.TaskRow task = requireTask(actor, taskId);
         requireEditable(task);
         if (task.imageCount() >= properties.getMaxImagesPerTask()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "每个作业最多上传 " + properties.getMaxImagesPerTask() + " 张图片");
         }
         if (file == null || file.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
