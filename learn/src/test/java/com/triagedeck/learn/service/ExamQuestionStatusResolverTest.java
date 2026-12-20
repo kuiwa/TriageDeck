@@ -1,6 +1,7 @@
 package com.triagedeck.learn.service;
 
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import com.triagedeck.learn.api.ExamDocument;
@@ -115,6 +116,29 @@ class ExamQuestionStatusResolverTest {
         ExamDocument.ExamQuestion second = result.pages().get(1).sections().get(0).questions().get(0);
         assertThat(second.status()).isEqualTo("WRONG");
         assertThat(second.statusSource()).isEqualTo("MODEL");
+    }
+
+    @Test
+    void should_bind_annotations_to_synthesized_whole_section_questions() {
+        UUID imageId = UUID.randomUUID();
+        List<OcrMarkupParser.Block> blocks = List.of(
+                new OcrMarkupParser.Block("二、听句子,选择与所听句子内容相符的图片。每小题念两遍。", 0.05, 0.05, 0.90, 0.03, "title"),
+                new OcrMarkupParser.Block("(共5小题;每小题1分,计5分)", 0.05, 0.09, 0.40, 0.02, "text"),
+                new OcrMarkupParser.Block("", 0.05, 0.12, 0.90, 0.12, "image"),
+                new OcrMarkupParser.Block("6. 7. B 8. A 9. D 10. C", 0.05, 0.25, 0.90, 0.03, "text"));
+        List<ExamDocument.ExamPage> pages = ExamDocumentIds.assignIds(new ExamDocument(
+                ExamDocument.CURRENT_VERSION,
+                ExamSectionNormalizer.normalize(ExamStructureBuilder.build(imageId, 1, "p.jpg", blocks, Map.of()).pages()),
+                List.of(), List.of())).pages();
+        ExamDocument document = new ExamDocument(ExamDocument.CURRENT_VERSION, pages, List.of(), List.of());
+        LearnAnnotationView wrong = annotation(imageId, 0.05, 0.12, 0.9, 0.12, "WRONG", "MODEL");
+
+        ExamDocument result = ExamQuestionStatusResolver.apply(document, List.of(wrong));
+
+        ExamDocument.ExamSection section = result.pages().get(0).sections().get(0);
+        assertThat(section.questions()).hasSize(1);
+        assertThat(section.questions().get(0).status()).isEqualTo("WRONG");
+        assertThat(section.questions().get(0).statusSource()).isEqualTo("MODEL");
     }
 
     private static ExamDocument document(UUID imageId, UUID q1, UUID q2,

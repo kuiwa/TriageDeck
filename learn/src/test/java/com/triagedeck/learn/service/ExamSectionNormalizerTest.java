@@ -122,6 +122,22 @@ class ExamSectionNormalizerTest {
         assertThat(section.shared()).extracting(ExamDocument.ExamBlock::kind).doesNotContain("table");
     }
 
+    @Test
+    void should_keep_geometry_on_synthesized_question_blocks() {
+        List<OcrMarkupParser.Block> blocks = List.of(
+                new OcrMarkupParser.Block("五、完成短文 阅读下面短文,从方框中选出可以填入空白处的最佳选项。", 0.05, 0.45, 0.90, 0.04, "title"),
+                new OcrMarkupParser.Block("Today is Teachers' Day. I 26 say thank you to my English teacher.", 0.05, 0.52, 0.90, 0.10, "text"),
+                new OcrMarkupParser.Block("26. C 27. A 28. E 29. B 30. D", 0.05, 0.76, 0.90, 0.03, "text"));
+
+        List<ExamDocument.ExamPage> pages = normalize(build(blocks));
+
+        ExamDocument.ExamSection section = pages.get(0).sections().stream()
+                .filter(item -> item.title().contains("五、完成短文")).findFirst().orElseThrow();
+        ExamDocument.ExamBlock block = section.questions().get(0).blocks().get(0);
+        assertThat(block.w()).isGreaterThan(0);
+        assertThat(block.h()).isGreaterThan(0);
+    }
+
     private static List<ExamDocument.ExamPage> build(List<OcrMarkupParser.Block> blocks) {
         return ExamStructureBuilder.build(UUID.randomUUID(), 1, "p.jpg", blocks, Map.of()).pages();
     }

@@ -73,9 +73,10 @@ final class ExamSectionNormalizer {
             }
         }
         List<ExamDocument.ExamQuestion> questions = new ArrayList<>(existing);
+        double[] sharedBounds = boundsOfBlocks(shared);
         if (existing.isEmpty()) {
             ExamDocument.ExamQuestion synthesized = synthesizeWholeSection(section, extraction,
-                    remainingShared, pageOrdinal);
+                    remainingShared, pageOrdinal, sharedBounds);
             if (synthesized != null) {
                 questions.add(synthesized);
             }
@@ -86,7 +87,8 @@ final class ExamSectionNormalizer {
                 if (existingNumbers.contains(number)) {
                     continue;
                 }
-                added.add(answerQuestion(number, entry.getValue(), pageOrdinal));
+                double[] bounds = boundsOfAnswerBlock(extraction, shared, entry.getKey(), sharedBounds);
+                added.add(answerQuestion(number, entry.getValue(), pageOrdinal, bounds));
             }
             questions.addAll(added);
             if (!added.isEmpty() && allNumeric(questions)) {
@@ -101,11 +103,16 @@ final class ExamSectionNormalizer {
     private static ExamDocument.ExamQuestion synthesizeWholeSection(ExamDocument.ExamSection section,
                                                                     Extraction extraction,
                                                                     List<ExamDocument.ExamBlock> shared,
-                                                                    int pageOrdinal) {
+                                                                    int pageOrdinal,
+                                                                    double[] fallbackBounds) {
+        double[] bounds = boundsOfBlocks(shared);
+        if (bounds == null) {
+            bounds = fallbackBounds;
+        }
         if (!extraction.answers().isEmpty()) {
             List<ExamDocument.ExamBlock> blocks = new ArrayList<>();
             for (Map.Entry<Integer, String> entry : extraction.answers().entrySet()) {
-                blocks.add(textBlock(entry.getKey() + ". " + entry.getValue()));
+                blocks.add(textBlock(entry.getKey() + ". " + entry.getValue(), bounds));
             }
             return new ExamDocument.ExamQuestion(null,
                     rangeLabel(extraction.answers().keySet()), List.copyOf(blocks), pageOrdinal,
@@ -115,25 +122,63 @@ final class ExamSectionNormalizer {
         if (sequential.size() >= 2) {
             String label = sequential.get(0) + "-" + sequential.get(sequential.size() - 1);
             return new ExamDocument.ExamQuestion(null, label,
-                    List.of(textBlock("（见大题资料）")), pageOrdinal, null, null);
+                    List.of(textBlock("（见大题资料）", bounds)), pageOrdinal, null, null);
         }
         String title = section.title() == null ? "" : section.title().strip();
         if (shared.isEmpty() && title.isEmpty()) {
             return null;
         }
         return new ExamDocument.ExamQuestion(null, "",
-                List.of(textBlock("（本大题资料题，见大题资料）")), pageOrdinal, null, null);
+                List.of(textBlock("（本大题资料题，见大题资料）", bounds)), pageOrdinal, null, null);
     }
 
     private static ExamDocument.ExamQuestion answerQuestion(String number, String answer,
-                                                             int pageOrdinal) {
+                                                             int pageOrdinal, double[] bounds) {
         return new ExamDocument.ExamQuestion(null, number,
-                List.of(textBlock(number + ". " + answer)), pageOrdinal, null, null);
+                List.of(textBlock(number + ". " + answer, bounds)), pageOrdinal, null, null);
     }
 
-    private static ExamDocument.ExamBlock textBlock(String text) {
-        return new ExamDocument.ExamBlock(null, "text", "text", text,
-                0, 0, 0, 0, null, null, false);
+    /** 合成题块保留Geometry，供错题标注按几何绑定（避免结构化错题集为空）。 */
+    private static ExamDocument.ExamBlock textBlock(String text, double[] bounds) {
+        double x = bounds == null ? 0 : bounds[0];
+        double y = bounds == null ? 0 : bounds[1];
+        double w = bounds == null ? 0 : bounds[2];
+        double h = bounds == null ? 0 : bounds[3];
+        return new ExamDocument.ExamBlock(null, "text", "text", text, x, y, w, h, null, null, false);
+    }
+
+    private static double[] boundsOfBlocks(List<ExamDocument.ExamBlock> blocks) {
+        if (blocks == null || blocks.isEmpty()) {
+            return null;
+        }
+        double minX = Double.MAX_VALUE;
+        double minY = Double.MAX_VALUE;
+        double maxX = -Double.MAX_VALUE;
+        double maxY = -Double.MAX_VALUE;
+        boolean found = false;
+        for (ExamDocument.ExamBlock block : blocks) {
+            if (block == null || block.w() <= 0 || block.h() <= 0) {
+                continue;
+            }
+            minX = Math.min(minX, block.x());
+            minY = Math.min(minY, block.y());
+            maxX = Math.max(maxX, block.x() + block.w());
+            maxY = Math.max(maxY, block.y() + block.h());
+            found = true;
+        }
+        return found ? new double[] { minX, minY, maxX - minX, maxY - minY } : null;
+    }
+
+    private static double[] boundsOfAnswerBlock(Extraction extraction, List<ExamDocument.ExamBlock> shared,
+                                                Integer number, double[] fallback) {
+        Integer index = extraction.answerBlockIndexes().get(number);
+        if (index != null && index >= 0 && index < shared.size()) {
+            double[] bounds = boundsOfBlocks(List.of(shared.get(index)));
+            if (bounds != null) {
+                return bounds;
+            }
+        }
+        return fallback;
     }
 
     private static String rangeLabel(Set<Integer> numbers) {
@@ -168,11 +213,13 @@ final class ExamSectionNormalizer {
         }
     }
 
-    private record Extraction(Map<Integer, String> answers, Set<Integer> usedBlockIndexes) {
+    private record Extraction(Map<Integer, String> answers, Set<Integer> usedBlockIndexes,
+                              Map<Integer, Integer> answerBlockIndexes) {
     }
 
     private static Extraction extractAnswers(List<ExamDocument.ExamBlock> shared) {
         Map<Integer, String> answers = new LinkedHashMap<>();
+        Map<Integer, Integer> answerBlockIndexes = new LinkedHashMap<>();
         Set<Integer> used = new LinkedHashSet<>();
         for (int i = 0; i < shared.size(); i++) {
             ExamDocument.ExamBlock block = shared.get(i);
@@ -197,11 +244,16 @@ final class ExamSectionNormalizer {
                 }
             }
             if (!parsed.isEmpty()) {
-                parsed.forEach(answers::putIfAbsent);
+                for (Map.Entry<Integer, String> entry : parsed.entrySet()) {
+                    if (!answers.containsKey(entry.getKey())) {
+                        answers.put(entry.getKey(), entry.getValue());
+                        answerBlockIndexes.put(entry.getKey(), i);
+                    }
+                }
                 used.add(i);
             }
         }
-        return new Extraction(answers, used);
+        return new Extraction(answers, used, answerBlockIndexes);
     }
 
     private static Map<Integer, String> parseTableAnswers(String html) {
