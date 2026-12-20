@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import {
   examAssetObjectUrl,
   learnApi,
@@ -23,6 +23,8 @@ export function ExamDocumentView(props: {
   document: ExamDocument;
   initialMode?: ViewMode;
   showModeSwitch?: boolean;
+  /** 顶部「更多操作」卡片挂载点：显示手写答案 / 编辑内容按钮移入该卡片。 */
+  moreActionsHost?: HTMLElement | null;
   onDocumentChange?: (document: ExamDocument) => void;
   onError?: (message: string) => void;
 }) {
@@ -43,8 +45,24 @@ export function ExamDocumentView(props: {
 
   useEffect(() => {
     if (printSeq === 0) return;
-    const timer = window.setTimeout(() => window.print(), 80);
-    return () => window.clearTimeout(timer);
+    let timer = 0;
+    let raf2 = 0;
+    const raf1 = window.requestAnimationFrame(() => {
+      raf2 = window.requestAnimationFrame(() => {
+        timer = window.setTimeout(() => {
+          try {
+            window.print();
+          } catch {
+            // 某些移动端 WebView 不支持打印时忽略
+          }
+        }, 120);
+      });
+    });
+    return () => {
+      window.cancelAnimationFrame(raf1);
+      window.cancelAnimationFrame(raf2);
+      window.clearTimeout(timer);
+    };
   }, [printSeq]);
 
   useEffect(() => {
@@ -388,7 +406,7 @@ export function ExamDocumentView(props: {
             disabled={busy}
             onClick={() => void setBlockHandwriting(block.id!, !restored)}
           >
-            {restored ? "恢复去手写" : "保留原文"}
+            {restored ? "隐藏手写" : "保留手写"}
           </button>
         )}
         {!isImage && block.originalText != null && (
@@ -444,10 +462,12 @@ export function ExamDocumentView(props: {
 
   const startPrint = (scope: ViewMode, selection: string[] | null = null) => {
     window.dispatchEvent(new CustomEvent("triagedeck:print-start", { detail: printOwnerId.current }));
-    setPrintMode(scope);
-    setPrintSelection(selection);
-    setPrinting(true);
-    setPrintSeq(prev => prev + 1);
+    flushSync(() => {
+      setPrintMode(scope);
+      setPrintSelection(selection);
+      setPrinting(true);
+      setPrintSeq(prev => prev + 1);
+    });
   };
 
   const renderQuestion = (
@@ -685,28 +705,6 @@ export function ExamDocumentView(props: {
         </div>
         <div className="exam-toolbar-actions">
           {selectableMode && (
-            <div className="exam-view-tabs" role="tablist" aria-label="手写答案显示">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={cleaned}
-                className={cleaned ? "learn-primary" : "learn-secondary"}
-                onClick={() => setCleaned(true)}
-              >
-                去手写
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={!cleaned}
-                className={!cleaned ? "learn-primary" : "learn-secondary"}
-                onClick={() => setCleaned(false)}
-              >
-                原文
-              </button>
-            </div>
-          )}
-          {selectableMode && (
             <label className="exam-select-all no-print" title="全选/取消全选">
               <input
                 type="checkbox"
@@ -717,14 +715,6 @@ export function ExamDocumentView(props: {
               全选
             </label>
           )}
-          <button
-            type="button"
-            className={editMode ? "learn-primary" : "learn-secondary"}
-            onClick={toggleEditMode}
-            disabled={pages.length === 0}
-          >
-            {editMode ? "退出编辑" : "编辑内容"}
-          </button>
           {selectableMode && (
             <button
               className="learn-secondary"
@@ -750,6 +740,30 @@ export function ExamDocumentView(props: {
         : mode === "wrong" && wrongCount === 0
           ? <p className="empty">还没有标记为错题的题目。</p>
           : renderDocument(mode, false)}
+      {props.moreActionsHost && createPortal(
+        <div className="annotator-more-actions-body exam-more-actions">
+          {selectableMode && (
+            <button
+              type="button"
+              className="learn-secondary"
+              aria-pressed={!cleaned}
+              title={cleaned ? "显示试卷上的手写答案" : "隐藏试卷上的手写答案"}
+              onClick={() => setCleaned(prev => !prev)}
+            >
+              {cleaned ? "显示手写答案" : "隐藏手写答案"}
+            </button>
+          )}
+          <button
+            type="button"
+            className={editMode ? "learn-primary" : "learn-secondary"}
+            onClick={toggleEditMode}
+            disabled={pages.length === 0}
+          >
+            {editMode ? "退出编辑" : "编辑内容"}
+          </button>
+        </div>,
+        props.moreActionsHost,
+      )}
       {printing && createPortal(
         <div className="learn-print-root exam-print-root">{printContent()}</div>,
         document.body,

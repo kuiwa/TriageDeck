@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { imageObjectUrl, learnApi, type Annotation, type Chapter, type Task, type TaskImage } from "../api";
 
@@ -54,7 +54,8 @@ export function AnnotationCanvas(props: {
   const [hideImage, setHideImage] = useState(false);
   const [hideMarkers, setHideMarkers] = useState(false);
   const [hidePage, setHidePage] = useState(false);
-  const [editMode, setEditMode] = useState(false);
+  const [drawMode, setDrawMode] = useState(false);
+  const [isDrawing, setIsDrawing] = useState(false);
   const [singleBusy, setSingleBusy] = useState(false);
   const [recognizing, setRecognizing] = useState(false);
   const [batchRecognizing, setBatchRecognizing] = useState(false);
@@ -70,7 +71,7 @@ export function AnnotationCanvas(props: {
   const [chapterId, setChapterId] = useState("");
   const [chapters, setChapters] = useState<Chapter[]>([]);
   const [formOffset, setFormOffset] = useState({ x: 0, y: 0 });
-  const [formBase, setFormBase] = useState<{ left: number; top: number } | undefined>(undefined);
+  const [popoverPos, setPopoverPos] = useState<{ left: number; top: number } | null>(null);
   const [formDragging, setFormDragging] = useState(false);
   const surfaceRef = useRef<HTMLDivElement>(null);
   const tabsRef = useRef<HTMLDivElement>(null);
@@ -100,13 +101,26 @@ export function AnnotationCanvas(props: {
   }>({ timer: null, active: false, startX: 0, startY: 0, originX: 0, originY: 0, pointerId: -1 });
   const formDragCleanupRef = useRef<(() => void) | null>(null);
   const panRef = useRef<{
-    timer: number | null;
     active: boolean;
+    moved: boolean;
+    pointerId: number;
+    pointerType: string;
+    targetBoxId: string | null;
     startX: number;
     startY: number;
     scrollLeft: number;
     scrollTop: number;
-  }>({ timer: null, active: false, startX: 0, startY: 0, scrollLeft: 0, scrollTop: 0 });
+  }>({
+    active: false,
+    moved: false,
+    pointerId: -1,
+    pointerType: "",
+    targetBoxId: null,
+    startX: 0,
+    startY: 0,
+    scrollLeft: 0,
+    scrollTop: 0,
+  });
 
   const image = task.images[imageIndex] ?? null;
   const selected = useMemo(
@@ -128,6 +142,7 @@ export function AnnotationCanvas(props: {
     setQuestionType(QUESTION_TYPES[QUESTION_TYPES.length - 1]);
     setChapterId("");
     setFormOffset({ x: 0, y: 0 });
+    setPopoverPos(null);
     setFormDragging(false);
   };
 
@@ -136,14 +151,16 @@ export function AnnotationCanvas(props: {
     setImageIndex(0);
     setHideMarkers(false);
     setHidePage(false);
-    setEditMode(false);
+    setDrawMode(false);
+    setIsDrawing(false);
     setRecognizing(false);
     setBatchRecognizing(false);
     resetEditingState();
   }, [task.id]);
   useEffect(() => {
     if (props.locked) {
-      setEditMode(false);
+      setDrawMode(false);
+      setIsDrawing(false);
       setSelectedId(null);
       setDraft(null);
       setPendingById({});
@@ -254,37 +271,42 @@ export function AnnotationCanvas(props: {
     }
   };
 
-  const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (!image || !editMode || props.locked) return;
-    if (event.button !== undefined && event.button !== 0) return;
-    if (isDirty) {
-      event.preventDefault();
-      const shouldSave = window.confirm("当前修改未保存，是否保存？");
-      void (async () => {
-        if (shouldSave) {
-          await saveCurrent();
-        } else {
-          discardDirty();
-        }
-      })();
-      return;
-    }
-    if (panRef.current.timer !== null) window.clearTimeout(panRef.current.timer);
+  const beginPan = (
+    event: React.PointerEvent<HTMLElement>,
+    targetBoxId: string | null,
+  ) => {
     panRef.current = {
-      timer: window.setTimeout(() => {
-        panRef.current.active = true;
-        dragStart.current = null;
-        setDraft(null);
-      }, 250),
-      active: false,
+      active: true,
+      moved: false,
+      pointerId: event.pointerId,
+      pointerType: event.pointerType || "mouse",
+      targetBoxId,
       startX: event.clientX,
       startY: event.clientY,
       scrollLeft: viewportRef.current?.scrollLeft ?? 0,
       scrollTop: viewportRef.current?.scrollTop ?? 0,
     };
-    dragStart.current = ratio(event.clientX, event.clientY);
-    setDraft(null);
-    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+
+  const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (!image || props.locked) return;
+    if (event.button !== undefined && event.button !== 0) return;
+    if (selected || draft) {
+      // 点击面板与标注框之外区域退出编辑
+      return;
+    }
+    if (drawMode) {
+      const start = ratio(event.clientX, event.clientY);
+      dragStart.current = start;
+      setIsDrawing(true);
+      setDraft({ x: start.x, y: start.y, w: 0, h: 0 });
+      event.currentTarget.setPointerCapture(event.pointerId);
+      return;
+    }
+    beginPan(event, null);
+    if (event.pointerType === "mouse") {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    }
   };
 
   const resizeBox = (active: BoxInteraction, point: { x: number; y: number }): Draft => {
@@ -304,15 +326,6 @@ export function AnnotationCanvas(props: {
   };
 
   const onPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (!editMode) return;
-    const pan = panRef.current;
-    if (pan.active) {
-      if (viewportRef.current) {
-        viewportRef.current.scrollLeft = pan.scrollLeft - (event.clientX - pan.startX);
-        viewportRef.current.scrollTop = pan.scrollTop - (event.clientY - pan.startY);
-      }
-      return;
-    }
     const active = interaction.current;
     const point = ratio(event.clientX, event.clientY);
     if (active) {
@@ -330,25 +343,21 @@ export function AnnotationCanvas(props: {
       updatePending(active.id, box);
       return;
     }
+    const pan = panRef.current;
+    if (pan.active) {
+      const dx = event.clientX - pan.startX;
+      const dy = event.clientY - pan.startY;
+      if (!pan.moved && Math.hypot(dx, dy) < 6) return;
+      pan.moved = true;
+      if (pan.pointerType === "mouse" && viewportRef.current) {
+        viewportRef.current.scrollLeft = pan.scrollLeft - dx;
+        viewportRef.current.scrollTop = pan.scrollTop - dy;
+      }
+      return;
+    }
+    if (!drawMode) return;
     const start = dragStart.current;
     if (!start) return;
-    const movedEnough = Math.abs(event.clientX - pan.startX) > 4
-      || Math.abs(event.clientY - pan.startY) > 4;
-    if (!movedEnough) return;
-    if (pan.timer !== null) {
-      window.clearTimeout(pan.timer);
-      pan.timer = null;
-    }
-    if (!draft) {
-      setSelectedId(null);
-      setLabel("");
-      setStem("");
-      setErrorType(ERROR_TYPES[0]);
-      setStatus("WRONG");
-      setQuestionType(QUESTION_TYPES[QUESTION_TYPES.length - 1]);
-      setChapterId("");
-      setFormOffset({ x: 0, y: 0 });
-    }
     setDraft({
       x: Math.min(start.x, point.x),
       y: Math.min(start.y, point.y),
@@ -358,35 +367,60 @@ export function AnnotationCanvas(props: {
   };
 
   const onPointerUp = () => {
-    if (!editMode) {
-      panRef.current.active = false;
-      if (panRef.current.timer !== null) {
-        window.clearTimeout(panRef.current.timer);
-        panRef.current.timer = null;
-      }
-      return;
-    }
-    if (panRef.current.timer !== null) {
-      window.clearTimeout(panRef.current.timer);
-      panRef.current.timer = null;
-    }
-    panRef.current.active = false;
-    const active = interaction.current;
+    const pan = panRef.current;
+    panRef.current = { ...pan, active: false, moved: false, targetBoxId: null };
+    const activeInteraction = interaction.current;
     interaction.current = null;
-    if (active) {
-      const edited = pendingRef.current[active.id];
-      const annotation = task.annotations.find(item => item.id === active.id);
+    if (activeInteraction) {
+      const edited = pendingRef.current[activeInteraction.id];
+      const annotation = task.annotations.find(item => item.id === activeInteraction.id);
       if (!edited || !annotation
         || (edited.x === annotation.x && edited.y === annotation.y
           && edited.w === annotation.w && edited.h === annotation.h)) {
-        updatePending(active.id, null);
+        updatePending(activeInteraction.id, null);
       }
       return;
     }
-    dragStart.current = null;
-    if (draft && (draft.w < MIN_BOX || draft.h < MIN_BOX)) {
+    if (pan.active) {
+      if (!pan.moved && pan.targetBoxId) {
+        const annotation = task.annotations.find(item => item.id === pan.targetBoxId);
+        if (annotation) pick(annotation, false);
+      }
+      return;
+    }
+    if (drawMode) {
+      setIsDrawing(false);
+      dragStart.current = null;
+      if (draft && (draft.w < MIN_BOX || draft.h < MIN_BOX)) {
+        setDraft(null);
+      }
+    }
+  };
+
+  const onPointerCancel = () => {
+    const pan = panRef.current;
+    panRef.current = { ...pan, active: false, moved: false, targetBoxId: null };
+    interaction.current = null;
+    if (drawMode) {
+      setIsDrawing(false);
+      dragStart.current = null;
       setDraft(null);
     }
+  };
+
+  const onBoxPointerDown = (
+    event: React.PointerEvent<HTMLDivElement>,
+    annotation: Annotation,
+  ) => {
+    if (props.locked) return;
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    if (drawMode) return;
+    event.stopPropagation();
+    if (event.pointerType === "mouse") {
+      startBoxInteraction(event, annotation, "move");
+      return;
+    }
+    beginPan(event, annotation.id);
   };
 
   const saveDraft = async (): Promise<boolean> => {
@@ -411,6 +445,8 @@ export function AnnotationCanvas(props: {
         knowledgePointId: point,
       });
       setDraft(null);
+      setDrawMode(false);
+      setIsDrawing(false);
       setLabel("");
       setStem("");
       setQuestionType(QUESTION_TYPES[QUESTION_TYPES.length - 1]);
@@ -463,43 +499,13 @@ export function AnnotationCanvas(props: {
     return true;
   };
 
-  const scrollFormIntoView = () => {
-    const viewport = viewportRef.current;
-    const form = formRef.current;
-    if (!viewport || !form) return;
-    const vp = viewport.getBoundingClientRect();
-    const rect = form.getBoundingClientRect();
-    const margin = 8;
-    let deltaY = 0;
-    let deltaX = 0;
-    if (rect.top < vp.top + margin) {
-      deltaY = rect.top - (vp.top + margin);
-    } else if (rect.bottom > vp.bottom - margin) {
-      deltaY = rect.bottom - (vp.bottom - margin);
-    }
-    if (deltaY < 0 && rect.height > vp.height - margin * 2) {
-      deltaY = rect.top - (vp.top + margin);
-    }
-    if (rect.left < vp.left + margin) {
-      deltaX = rect.left - (vp.left + margin);
-    } else if (rect.right > vp.right - margin) {
-      deltaX = rect.right - (vp.right - margin);
-    }
-    if (deltaX !== 0 || deltaY !== 0) {
-      viewport.scrollLeft += deltaX;
-      viewport.scrollTop += deltaY;
-    }
-  };
-
   const pick = (annotation: Annotation, scroll = true) => {
     if (annotation.status === "DELETED") return;
-    if (!props.locked) setEditMode(true);
     setSelectedId(annotation.id);
     setDraft(null);
     setFormOffset({ x: 0, y: 0 });
     restoreFields(annotation);
     if (!scroll) return;
-    // 选中错题标签后滚动到图片中该题，并保证编辑框完整显示在视口内
     window.requestAnimationFrame(() => {
       const viewport = viewportRef.current;
       const target = surfaceRef.current?.querySelector(
@@ -511,10 +517,10 @@ export function AnnotationCanvas(props: {
         const visible = boxRect.top >= vp.top && boxRect.bottom <= vp.bottom
           && boxRect.left >= vp.left && boxRect.right <= vp.right;
         if (!visible) {
-          target.scrollIntoView({ block: "center", inline: "center" });
+          viewport.scrollLeft += (boxRect.left + boxRect.width / 2) - (vp.left + vp.width / 2);
+          viewport.scrollTop += (boxRect.top + boxRect.height / 2) - (vp.top + vp.height / 2);
         }
       }
-      window.requestAnimationFrame(scrollFormIntoView);
     });
   };
 
@@ -524,7 +530,7 @@ export function AnnotationCanvas(props: {
     kind: "move" | "resize",
     corner?: Corner,
   ) => {
-    if (!editMode || props.locked) return;
+    if (props.locked) return;
     event.stopPropagation();
     const origin = pendingById[annotation.id]
       ?? { x: annotation.x, y: annotation.y, w: annotation.w, h: annotation.h };
@@ -554,56 +560,39 @@ export function AnnotationCanvas(props: {
     formDragCleanupRef.current = null;
   };
 
-  const onFormPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
-    const target = event.target as HTMLElement;
-    if (target.closest("button, a, option")) return;
-    if (formDragRef.current.timer !== null) window.clearTimeout(formDragRef.current.timer);
-    formDragCleanupRef.current?.();
-    const formEl = formRef.current;
+  const onFormHandlePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    event.stopPropagation();
     const pointerId = event.pointerId;
     const drag = formDragRef.current;
-    drag.active = false;
+    drag.active = true;
+    setFormDragging(true);
     drag.startX = event.clientX;
     drag.startY = event.clientY;
     drag.originX = formOffset.x;
     drag.originY = formOffset.y;
     drag.pointerId = pointerId;
-    drag.timer = window.setTimeout(() => {
-      drag.timer = null;
-      drag.active = true;
-      setFormDragging(true);
-      try {
-        formEl?.setPointerCapture(pointerId);
-      } catch {
-        // 浏览器不支持 pointer capture 时仍按普通拖动处理
-      }
-    }, 350);
-
+    try {
+      formRef.current?.setPointerCapture(pointerId);
+    } catch {
+      // 不支持 pointer capture 时仍按普通拖动处理
+    }
+    formDragCleanupRef.current?.();
     const onMove = (moveEvent: PointerEvent) => {
       if (moveEvent.pointerId !== pointerId) return;
-      if (!drag.active) {
-        if (Math.abs(moveEvent.clientX - drag.startX) > 8 || Math.abs(moveEvent.clientY - drag.startY) > 8) {
-          if (drag.timer !== null) {
-            window.clearTimeout(drag.timer);
-            drag.timer = null;
-          }
-        }
-        return;
-      }
       moveEvent.preventDefault();
-      const surfaceEl = surfaceRef.current;
       const formRect = formRef.current?.getBoundingClientRect();
-      const surfaceRect = surfaceEl?.getBoundingClientRect();
+      const baseLeft = popoverPos?.left ?? 0;
+      const baseTop = popoverPos?.top ?? 0;
       let nextX = drag.originX + moveEvent.clientX - drag.startX;
       let nextY = drag.originY + moveEvent.clientY - drag.startY;
-      if (surfaceRect && formRect && formEl) {
-        const baseLeft = formBase?.left ?? (formRect.left - surfaceRect.left);
-        const baseTop = formBase?.top ?? (formRect.top - surfaceRect.top);
+      if (formRect) {
         const margin = 8;
-        const maxX = surfaceRect.width - formRect.width - margin - baseLeft;
-        const maxY = surfaceRect.height - formRect.height - margin - baseTop;
-        nextX = Math.min(Math.max(nextX, -baseLeft + margin), Math.max(-baseLeft + margin, maxX));
-        nextY = Math.min(Math.max(nextY, -baseTop + margin), Math.max(-baseTop + margin, maxY));
+        const minX = margin - baseLeft;
+        const maxX = window.innerWidth - formRect.width - margin - baseLeft;
+        const minY = margin - baseTop;
+        const maxY = window.innerHeight - formRect.height - margin - baseTop;
+        nextX = Math.min(Math.max(nextX, minX), Math.max(minX, maxX));
+        nextY = Math.min(Math.max(nextY, minY), Math.max(minY, maxY));
       }
       setFormOffset({ x: nextX, y: nextY });
     };
@@ -612,14 +601,8 @@ export function AnnotationCanvas(props: {
       window.removeEventListener("pointerup", finish);
       window.removeEventListener("pointercancel", finish);
       if (formDragCleanupRef.current === finish) formDragCleanupRef.current = null;
-      if (drag.timer !== null) {
-        window.clearTimeout(drag.timer);
-        drag.timer = null;
-      }
-      if (drag.active) {
-        drag.active = false;
-        setFormDragging(false);
-      }
+      drag.active = false;
+      setFormDragging(false);
     };
     window.addEventListener("pointermove", onMove, { passive: false });
     window.addEventListener("pointerup", finish);
@@ -630,33 +613,25 @@ export function AnnotationCanvas(props: {
   const closeEditor = () => {
     stopFormDragSession();
     resetEditingState();
+    setDrawMode(false);
+    setIsDrawing(false);
   };
 
-  const switchEditMode = (next: boolean) => {
-    if (next && props.locked) {
-      props.onError("已生成总结，标注与图片已锁定；如需修改请先撤销总结");
-      return;
-    }
-    if (next === editMode) return;
-    if (!next && isDirty) {
+  const closeEditorWithConfirm = () => {
+    if (!draft && !selected) return;
+    if (isDirty) {
       const shouldSave = window.confirm("当前修改未保存，是否保存？");
-      void (async () => {
-        if (shouldSave) {
-          const saved = await saveCurrent();
-          if (saved) {
-            closeEditor();
-            setEditMode(false);
-          }
-        } else {
-          discardDirty();
-          closeEditor();
-          setEditMode(false);
-        }
-      })();
+      if (shouldSave) {
+        void saveCurrent().then(saved => {
+          if (saved) closeEditor();
+        });
+      } else {
+        discardDirty();
+        closeEditor();
+      }
       return;
     }
-    if (!next) closeEditor();
-    setEditMode(next);
+    closeEditor();
   };
 
   useEffect(() => {
@@ -664,7 +639,7 @@ export function AnnotationCanvas(props: {
       if (!draft && !selected) return;
       const target = event.target;
       if (target instanceof Node && formRef.current?.contains(target)) return;
-      // 标记框及其缩放手柄由自身的 pointerdown 处理拖拽/缩放，不能当作“点击编辑框外”而关闭编辑框
+      if (target instanceof Element && target.closest(".learn-print-root")) return;
       const boxEl = target instanceof Element ? target.closest(".box[data-annotation-id]") : null;
       if (boxEl && !draft) {
         const boxId = boxEl.getAttribute("data-annotation-id");
@@ -675,17 +650,17 @@ export function AnnotationCanvas(props: {
         event.preventDefault();
         event.stopPropagation();
         const shouldSave = window.confirm("当前修改未保存，是否保存？");
-        if (shouldSave) {
-          void saveCurrent().then(saved => {
-            if (saved) closeEditor();
-          });
-        } else {
-          discardDirty();
-          closeEditor();
-        }
-        return;
+        void (async () => {
+          if (shouldSave) {
+            if (await saveCurrent()) closeEditor();
+          } else {
+            discardDirty();
+            closeEditor();
+          }
+        })();
+      } else {
+        closeEditor();
       }
-      closeEditor();
     };
     document.addEventListener("pointerdown", handlePointerDown, true);
     return () => document.removeEventListener("pointerdown", handlePointerDown, true);
@@ -767,58 +742,63 @@ export function AnnotationCanvas(props: {
 
   const formAnchor = draft
     ?? (selected ? (pendingById[selected.id] ?? selected) : null);
-  const formStyle: React.CSSProperties | undefined = formBase
+  const formOpen = !!formAnchor && !props.locked && !isDrawing;
+  const formStyle: React.CSSProperties = popoverPos
     ? {
-        left: `${formBase.left}px`,
-        top: `${formBase.top}px`,
+        left: `${popoverPos.left}px`,
+        top: `${popoverPos.top}px`,
         transform: `translate(${formOffset.x}px, ${formOffset.y}px)`,
       }
-    : formAnchor
-      ? { left: `${Math.min(Math.max(formAnchor.x, 0), 0.52) * 100}%`, top: `${formAnchor.y + formAnchor.h < 0.52 ? (formAnchor.y + formAnchor.h) * 100 : Math.max(0, formAnchor.y - 0.32) * 100}%` }
-      : undefined;
+    : { left: 0, top: 0, visibility: "hidden" };
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!formAnchor) {
-      setFormBase(undefined);
+      setPopoverPos(null);
       setFormOffset({ x: 0, y: 0 });
       return;
     }
-    const surface = surfaceRef.current;
-    const formEl = formRef.current;
-    if (!surface || !formEl) return;
-    const surfaceRect = surface.getBoundingClientRect();
-    const formRect = formEl.getBoundingClientRect();
-    const gap = 8;
-    const margin = 8;
-    const surfaceW = surfaceRect.width;
-    const surfaceH = surfaceRect.height;
-    const formW = formRect.width;
-    const formH = formRect.height;
-    const anchorLeft = formAnchor.x * surfaceW;
-    const anchorTop = formAnchor.y * surfaceH;
-    const anchorW = formAnchor.w * surfaceW;
-    const anchorH = formAnchor.h * surfaceH;
-    let left = anchorLeft + anchorW + gap;
-    let top = anchorTop;
-    if (left + formW > surfaceW - margin) {
-      const leftSide = anchorLeft - formW - gap;
-      if (leftSide >= margin) {
-        left = leftSide;
-      } else {
-        left = anchorLeft;
-        top = anchorTop + anchorH + gap;
-        if (top + formH > surfaceH - margin) {
-          top = anchorTop - formH - gap;
-        }
+    const compute = () => {
+      const form = formRef.current;
+      const surface = surfaceRef.current;
+      if (!form || !surface) return;
+      const rect = surface.getBoundingClientRect();
+      const fw = form.offsetWidth;
+      const fh = form.offsetHeight;
+      const ax = rect.left + formAnchor.x * rect.width;
+      const ay = rect.top + formAnchor.y * rect.height;
+      const margin = 8;
+      const left = Math.min(Math.max(ax, margin), Math.max(margin, window.innerWidth - fw - margin));
+      let top = ay - fh - 8;
+      if (top < margin) {
+        const below = ay + formAnchor.h * rect.height + 8;
+        top = below + fh <= window.innerHeight - margin ? below : margin;
       }
-    }
-    left = Math.min(Math.max(left, margin), Math.max(margin, surfaceW - formW - margin));
-    top = Math.min(Math.max(top, margin), Math.max(margin, surfaceH - formH - margin));
-    setFormBase({ left, top });
-    setFormOffset({ x: 0, y: 0 });
-    window.requestAnimationFrame(scrollFormIntoView);
+      if (top + fh > window.innerHeight - margin) {
+        top = Math.max(margin, window.innerHeight - fh - margin);
+      }
+      setPopoverPos(prev =>
+        prev && Math.abs(prev.left - left) < 0.5 && Math.abs(prev.top - top) < 0.5
+          ? prev
+          : { left, top },
+      );
+    };
+    compute();
+    const raf = requestAnimationFrame(compute);
+    const viewport = viewportRef.current;
+    const observer = typeof ResizeObserver !== "undefined"
+      ? new ResizeObserver(compute)
+      : null;
+    if (observer && formRef.current) observer.observe(formRef.current);
+    window.addEventListener("resize", compute);
+    viewport?.addEventListener("scroll", compute, { passive: true });
+    return () => {
+      cancelAnimationFrame(raf);
+      observer?.disconnect();
+      window.removeEventListener("resize", compute);
+      viewport?.removeEventListener("scroll", compute);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [draft?.x, draft?.y, draft?.w, draft?.h, selectedId, hidePage, hideImage]);
+  }, [selectedId, draft?.x, draft?.y, draft?.w, draft?.h, zoom, imageIndex, hidePage, hideImage]);
 
   const canReorderImages = task.images.length > 1
     && task.status !== "ANALYZING"
@@ -894,19 +874,32 @@ export function AnnotationCanvas(props: {
       >
         <button
           type="button"
-          className={`annotator-mode-toggle${editMode ? " active" : ""}`}
-          aria-pressed={editMode}
+          className={`annotator-mode-toggle${drawMode ? " active" : ""}`}
+          aria-pressed={drawMode}
           disabled={props.locked}
           title={
             props.locked
               ? "已生成总结，标注与图片已锁定；如需修改请先撤销总结"
-              : editMode
-                ? "当前可框选、拖动、缩放、编辑标注，点击切回浏览"
-                : "当前为浏览模式，不会误触标注，点击进入编辑标注"
+              : drawMode
+                ? "当前拖动图片会绘制新标注框，点击取消"
+                : "在图片上拖动绘制新的标注框"
           }
-          onClick={() => switchEditMode(!editMode)}
+          onClick={() => {
+            if (props.locked) {
+              props.onError("已生成总结，标注与图片已锁定；如需修改请先撤销总结");
+              return;
+            }
+            if (drawMode) {
+              setDrawMode(false);
+              setDraft(null);
+              dragStart.current = null;
+            } else {
+              closeEditor();
+              setDrawMode(true);
+            }
+          }}
         >
-          {props.locked ? "已锁定" : editMode ? "完成编辑" : "编辑标注"}
+          {props.locked ? "已锁定" : drawMode ? "取消新增" : "新增标注"}
         </button>
         {task.images.map((item, index) => (
           <button
@@ -1020,17 +1013,6 @@ export function AnnotationCanvas(props: {
             >
               <button onClick={() => pick(annotation)}>
                 <strong>{annotation.label}</strong>
-                <small>
-                  {annotation.status === "DELETED" ? "已删除（计 FP）" : annotation.status === "CORRECT" ? "正确题" : annotation.status === "UNSURE" ? "待确认" : "错题"}
-                  {annotation.errorType ? ` · ${annotation.errorType}` : ""}
-                  {annotation.questionType ? ` · ${annotation.questionType}` : ""}
-                  {annotation.chapterPath ? ` · ${annotation.chapterPath}` : ""}
-                  {annotation.source === "MODEL"
-                    ? ` · 自动识别 ${Math.round(annotation.confidence * 100)}%`
-                    : " · 手工"}
-                  {annotation.knowledgePointName ? ` · ${annotation.knowledgePointName}` : ""}
-                  {annotation.stem ? " · 含题干" : ""}
-                </small>
               </button>
             </li>
           ))}
@@ -1041,14 +1023,22 @@ export function AnnotationCanvas(props: {
         <div className="annotator-viewport" ref={viewportRef}>
           <div
             ref={surfaceRef}
-            className={`annotator-surface ${editMode ? "editing" : "viewing"}`}
+            className={`annotator-surface ${drawMode ? "editing" : "viewing"}`}
             style={{ width: `${zoom * 100}%` }}
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}
             onPointerUp={onPointerUp}
-            onPointerCancel={onPointerUp}
+            onPointerCancel={onPointerCancel}
+            onContextMenu={event => event.preventDefault()}
           >
-            {imageUrl && <img src={imageUrl} alt={`试卷第 ${image?.ordinal} 页`} draggable={false} />}
+            {imageUrl && (
+              <img
+                src={imageUrl}
+                alt={`试卷第 ${image?.ordinal} 页`}
+                draggable={false}
+                onContextMenu={event => event.preventDefault()}
+              />
+            )}
             {visibleAnnotations.map(annotation => {
               const box = pendingById[annotation.id] ?? annotation;
               const selectedBox = annotation.id === selectedId;
@@ -1068,7 +1058,7 @@ export function AnnotationCanvas(props: {
                     width: `${box.w * 100}%`,
                     height: `${box.h * 100}%`,
                   }}
-                  onPointerDown={event => startBoxInteraction(event, annotation, "move")}
+                  onPointerDown={event => onBoxPointerDown(event, annotation)}
                 >
                   <span>{annotation.label}</span>
                   <em className="box-badge">{badge}</em>
@@ -1097,120 +1087,132 @@ export function AnnotationCanvas(props: {
                 }}
               />
             )}
-            {editMode && (draft || selected) && (
-              <div
-                ref={formRef}
-                className={`annotator-form floating${formDragging ? " dragging" : ""}`}
-                style={formStyle}
-                onPointerDown={event => {
-                  event.stopPropagation();
-                  onFormPointerDown(event);
-                }}
-                onContextMenu={event => event.preventDefault()}
-              >
-                <div className="annotator-form-handle" title="长按拖动编辑框">
-                  <span aria-hidden="true">⋮⋮</span>
-                  <span>长按拖动</span>
-                </div>
-                <label>
-                  错题描述
-                  <input
-                    value={label}
-                    onChange={e => setLabel(e.target.value)}
-                    placeholder="例如：3.5×4 的小数点位置错误"
-                  />
-                </label>
-                <label>
-                  题干（可选，参与教材匹配）
-                  <textarea
-                    ref={stemRef}
-                    value={stem}
-                    onChange={e => setStem(e.target.value)}
-                    rows={1}
-                    maxLength={500}
-                    placeholder="抄写题目原文，比「第3题错了」更容易定位到章节"
-                  />
-                </label>
-                <div className="annotator-form-row">
-                  <label>
-                    错因
-                    <select value={errorType} onChange={e => setErrorType(e.target.value)}>
-                      {ERROR_TYPES.map(type => (
-                        <option key={type} value={type}>
-                          {type}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label>
-                    题型
-                    <select value={questionType} onChange={e => setQuestionType(e.target.value)}>
-                      {QUESTION_TYPES.map(type => (
-                        <option key={type} value={type}>
-                          {type}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                </div>
-                <label>
-                  对应章节
-                  <select value={chapterId} onChange={e => setChapterId(e.target.value)}>
-                    <option value="">不关联</option>
-                    {chapters.map(chapter => (
-                      <option key={chapter.id} value={chapter.id}>
-                        {chapter.path}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                {draft ? (
-                  <div className="annotator-form-actions">
-                    <button className="learn-primary" onClick={() => void saveDraft()}>
-                      保存新标注
-                    </button>
-                  </div>
-                ) : selected ? (
-                  <div className="annotator-form-actions">
-                    <div className="annotator-status-toggle" role="group" aria-label="错题标记切换">
-                      <button
-                        type="button"
-                        className={status === "WRONG" ? "active" : ""}
-                        aria-pressed={status === "WRONG"}
-                        onClick={() => setStatus("WRONG")}
-                      >
-                        错题
-                      </button>
-                      <button
-                        type="button"
-                        className={status === "CORRECT" ? "active" : ""}
-                        aria-pressed={status === "CORRECT"}
-                        onClick={() => setStatus("CORRECT")}
-                      >
-                        正确
-                      </button>
-                    </div>
-                    {(selected.boxEdited || boxChanged) && (
-                      <button
-                        type="button"
-                        className="learn-secondary"
-                        disabled={recognizing}
-                        onClick={() => void recognizeSelected()}
-                      >
-                        {recognizing ? "识别中…" : "重新识别此框"}
-                      </button>
-                    )}
-                    <button className="learn-primary" onClick={() => void saveSelected()}>
-                      保存修改
-                    </button>
-                  </div>
-                ) : null}
-              </div>
-            )}
           </div>
         </div>
       )}
 
+
+      {formOpen && createPortal(
+        <div
+          ref={formRef}
+          className={`annotator-form-popover${formDragging ? " dragging" : ""}`}
+          style={formStyle}
+          onPointerDown={event => event.stopPropagation()}
+          onContextMenu={event => event.preventDefault()}
+        >
+          <div className="annotator-form-topbar">
+            <div
+              className="annotator-form-handle"
+              title="拖动编辑面板"
+              onPointerDown={onFormHandlePointerDown}
+            >
+              <span aria-hidden="true">⋮⋮</span>
+              <span>拖动</span>
+            </div>
+            <button
+              type="button"
+              className="annotator-form-close"
+              onClick={() => closeEditorWithConfirm()}
+            >
+              关闭
+            </button>
+          </div>
+          <label>
+            错题描述
+            <input
+              value={label}
+              onChange={e => setLabel(e.target.value)}
+              placeholder="例如：3.5×4 的小数点位置错误"
+            />
+          </label>
+          <label>
+            题干（可选）
+            <textarea
+              ref={stemRef}
+              value={stem}
+              onChange={e => setStem(e.target.value)}
+              rows={1}
+              maxLength={500}
+              placeholder="抄写题目原文，便于教材匹配"
+            />
+          </label>
+          <div className="annotator-form-row">
+            <label>
+              错因
+              <select value={errorType} onChange={e => setErrorType(e.target.value)}>
+                {ERROR_TYPES.map(type => (
+                  <option key={type} value={type}>
+                    {type}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              题型
+              <select value={questionType} onChange={e => setQuestionType(e.target.value)}>
+                {QUESTION_TYPES.map(type => (
+                  <option key={type} value={type}>
+                    {type}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <label>
+            对应章节
+            <select value={chapterId} onChange={e => setChapterId(e.target.value)}>
+              <option value="">不关联</option>
+              {chapters.map(chapter => (
+                <option key={chapter.id} value={chapter.id}>
+                  {chapter.path}
+                </option>
+              ))}
+            </select>
+          </label>
+          {draft ? (
+            <div className="annotator-form-actions">
+              <button className="learn-primary" onClick={() => void saveDraft()}>
+                保存新标注
+              </button>
+            </div>
+          ) : selected ? (
+            <div className="annotator-form-actions">
+              <div className="annotator-status-toggle" role="group" aria-label="错题标记切换">
+                <button
+                  type="button"
+                  className={status === "WRONG" ? "active" : ""}
+                  aria-pressed={status === "WRONG"}
+                  onClick={() => setStatus("WRONG")}
+                >
+                  错题
+                </button>
+                <button
+                  type="button"
+                  className={status === "CORRECT" ? "active" : ""}
+                  aria-pressed={status === "CORRECT"}
+                  onClick={() => setStatus("CORRECT")}
+                >
+                  正确
+                </button>
+              </div>
+              {(selected.boxEdited || boxChanged) && (
+                <button
+                  type="button"
+                  className="learn-secondary"
+                  disabled={recognizing}
+                  onClick={() => void recognizeSelected()}
+                >
+                  {recognizing ? "识别中…" : "重新识别"}
+                </button>
+              )}
+              <button className="learn-primary" onClick={() => void saveSelected()}>
+                保存修改
+              </button>
+            </div>
+          ) : null}
+        </div>,
+        document.body,
+      )}
 
     </div>
   );

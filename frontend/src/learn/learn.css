@@ -1,15 +1,29 @@
 /* 学习中心：与官网/控制台共用 theme.css 的变量，这里是页面布局与标注器样式。 */
 
+html,
+body,
+#root {
+  max-width: 100%;
+  overflow-x: hidden;
+}
+
 .learn {
   min-height: 100vh;
+  width: 100%;
+  max-width: 100%;
+  overflow-x: hidden;
+  box-sizing: border-box;
   background: var(--td-bg, #f6f7fb);
   color: var(--td-text, #1f2330);
 }
 
 .learn-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 24px;
+  gap: 10px 24px;
+  max-width: 100%;
+  box-sizing: border-box;
   padding: 14px 28px;
   background: #fff;
   border-bottom: 1px solid #e6e8f0;
@@ -69,7 +83,9 @@
 }
 
 .learn-main {
+  width: 100%;
   max-width: 1180px;
+  box-sizing: border-box;
   margin: 0 auto;
   padding: 24px 20px 80px;
   display: flex;
@@ -78,6 +94,8 @@
 }
 
 .learn-card {
+  min-width: 0;
+  box-sizing: border-box;
   background: #fff;
   border: 1px solid #e6e8f0;
   border-radius: 14px;
@@ -470,12 +488,45 @@
 }
 
 @media (max-width: 600px) {
+  .learn-header {
+    padding: 10px 12px;
+    gap: 8px 12px;
+  }
+
+  .learn-nav {
+    margin-left: 0;
+    flex-wrap: wrap;
+  }
+
+  .learn-home {
+    margin-left: auto;
+  }
+
   .learn-main {
-    padding: 16px 12px 64px;
+    padding: 12px 10px 56px;
   }
 
   .learn-card {
-    padding: 14px 14px;
+    padding: 12px 12px;
+  }
+
+  .annotator-viewport {
+    max-height: 68vh;
+  }
+
+  .annotator-form-popover {
+    width: min(300px, calc(100vw - 12px));
+    max-height: 62vh;
+    padding: 7px;
+  }
+
+  .learn-drawer {
+    padding: 0 10px 40px;
+  }
+
+  .learn-drawer-topbar {
+    margin: 0 -10px 10px;
+    padding: 8px 10px;
   }
 }
 
@@ -695,6 +746,7 @@
   overflow: auto;
   border-radius: 12px;
   -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
 }
 
 .annotator-legend {
@@ -742,6 +794,8 @@
   border-radius: 12px;
   overflow: visible;
   user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
   touch-action: none;
   max-width: none;
   min-width: 0;
@@ -753,11 +807,16 @@
 }
 
 .annotator-surface.viewing {
-  touch-action: auto;
+  touch-action: pan-x pan-y;
 }
 
 .annotator-surface.viewing .box {
-  pointer-events: none;
+  pointer-events: auto;
+  touch-action: pan-x pan-y;
+}
+
+.annotator-surface.editing .box {
+  touch-action: none;
 }
 
 .annotator-surface img {
@@ -765,6 +824,10 @@
   width: 100%;
   height: auto;
   border-radius: 12px;
+  pointer-events: none;
+  -webkit-touch-callout: none;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .annotator-surface .box {
@@ -872,6 +935,104 @@
   margin-top: 12px;
   max-width: 100%;
   min-width: 0;
+}
+
+.annotator-form-popover {
+  position: fixed;
+  z-index: 70;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: min(320px, calc(100vw - 16px));
+  max-height: min(68vh, 520px);
+  overflow-y: auto;
+  box-sizing: border-box;
+  padding: 8px;
+  border: 1px solid #c7d2fe;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.98);
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.22);
+  font-size: 12px;
+  touch-action: manipulation;
+}
+
+.annotator-form-popover label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 11px;
+  color: #4b5563;
+}
+
+.annotator-form-popover input,
+.annotator-form-popover select,
+.annotator-form-popover textarea {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 5px 7px;
+  border: 1px solid #d7dae5;
+  border-radius: 6px;
+  font-size: 12px;
+  background: #fff;
+  color: #1f2330;
+}
+
+.annotator-form-popover textarea {
+  resize: none;
+  overflow: hidden;
+  min-height: 32px;
+}
+
+.annotator-form-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.annotator-form-popover .annotator-form-handle {
+  margin-bottom: 0;
+  padding: 2px 6px;
+  font-size: 11px;
+}
+
+.annotator-form-close {
+  border: none;
+  background: transparent;
+  color: #4b5563;
+  font-size: 12px;
+  padding: 2px 6px;
+  cursor: pointer;
+}
+
+.annotator-form-close:hover {
+  color: #b91c1c;
+}
+
+.annotator-form-popover .annotator-form-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  width: 100%;
+}
+
+.annotator-form-popover .annotator-form-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.annotator-form-popover .annotator-form-actions button {
+  padding: 6px 10px;
+  font-size: 12px;
+  border-radius: 6px;
+}
+
+.annotator-form-popover .annotator-status-toggle button {
+  padding: 5px 8px;
+  font-size: 11px;
 }
 
 .annotator-form.floating {
@@ -1729,6 +1890,7 @@
 
 .wrong-book-toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
@@ -2108,7 +2270,8 @@
 }
 
 .learn-drawer {
-  width: min(980px, 100vw);
+  width: 100%;
+  max-width: 980px;
   height: 100%;
   overflow-y: auto;
   box-sizing: border-box;
@@ -2382,7 +2545,7 @@
 }
 
 .learn-dialog {
-  width: min(420px, 100vw);
+  width: min(420px, 100%);
   max-height: 88vh;
   overflow-y: auto;
   box-sizing: border-box;
@@ -2393,7 +2556,7 @@
 }
 
 .learn-dialog.learn-dialog-wide {
-  width: min(560px, 100vw);
+  width: min(560px, 100%);
 }
 
 .learn-dialog-header {
@@ -2895,4 +3058,61 @@
   align-self: center;
   color: #6b7280;
   font-size: 12px;
+}
+
+/* 移动端（安卓手机）适配：覆盖在上面基础样式之后生效 */
+@media (max-width: 640px) {
+  .annotator-viewport {
+    max-height: 68vh;
+  }
+
+  .annotator-form-popover {
+    width: min(280px, calc(100vw - 12px));
+    max-height: 50vh;
+    padding: 6px;
+    gap: 4px;
+  }
+
+  .annotator-form-popover input,
+  .annotator-form-popover select,
+  .annotator-form-popover textarea {
+    padding: 4px 6px;
+    font-size: 12px;
+  }
+
+  .annotator-tabs button {
+    padding: 5px 9px;
+    font-size: 12px;
+  }
+
+  .box .box-handle {
+    width: 20px;
+    height: 20px;
+  }
+
+  .annotator-surface .box .box-handle.se { right: -10px; bottom: -10px; }
+  .annotator-surface .box .box-handle.sw { left: -10px; bottom: -10px; }
+  .annotator-surface .box .box-handle.ne { right: -10px; top: -10px; }
+  .annotator-surface .box .box-handle.nw { left: -10px; top: -10px; }
+}
+
+@media (max-width: 640px) {
+  .learn-subject-tiles,
+  .learn-history-list,
+  .annotator-list {
+    grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr));
+  }
+
+  .learn-header {
+    overflow-x: hidden;
+  }
+
+  .learn-header .learn-brand,
+  .learn-header .learn-account {
+    min-width: 0;
+  }
+
+  .learn-prompt-extra-bar {
+    flex-wrap: wrap;
+  }
 }

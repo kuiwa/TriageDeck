@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode, Fragment } from "react";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import { Modal } from "../shared/components/Modal";
 import {
   learnUserManager,
@@ -1449,8 +1449,24 @@ function TasksPanel(props: {
 
   useEffect(() => {
     if (reportPrintSeq === 0) return;
-    const timer = window.setTimeout(() => window.print(), 100);
-    return () => window.clearTimeout(timer);
+    let timer = 0;
+    let raf2 = 0;
+    const raf1 = window.requestAnimationFrame(() => {
+      raf2 = window.requestAnimationFrame(() => {
+        timer = window.setTimeout(() => {
+          try {
+            window.print();
+          } catch {
+            // 某些移动端 WebView 不支持打印时忽略
+          }
+        }, 150);
+      });
+    });
+    return () => {
+      window.cancelAnimationFrame(raf1);
+      window.cancelAnimationFrame(raf2);
+      window.clearTimeout(timer);
+    };
   }, [reportPrintSeq]);
 
   useEffect(() => {
@@ -1469,8 +1485,10 @@ function TasksPanel(props: {
 
   const printStageReport = (report: StageReport) => {
     beginStagePrint();
-    setReportPrint({ kind: "stage", report });
-    setReportPrintSeq(prev => prev + 1);
+    flushSync(() => {
+      setReportPrint({ kind: "stage", report });
+      setReportPrintSeq(prev => prev + 1);
+    });
   };
 
   const printReportWrongBook = async (report: StageReport) => {
@@ -1494,8 +1512,10 @@ function TasksPanel(props: {
         return;
       }
       beginStagePrint();
-      setReportPrint({ kind: "wrong", report, docs });
-      setReportPrintSeq(prev => prev + 1);
+      flushSync(() => {
+        setReportPrint({ kind: "wrong", report, docs });
+        setReportPrintSeq(prev => prev + 1);
+      });
     } catch (e) {
       props.onError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -2090,6 +2110,7 @@ function TasksPanel(props: {
                   document={examDocument}
                   initialMode={examTab}
                   showModeSwitch={false}
+                  moreActionsHost={moreActionsHost}
                   onDocumentChange={setExamDocument}
                   onError={props.onError}
                 />
