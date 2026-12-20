@@ -416,7 +416,8 @@ export function AnnotationCanvas(props: {
     if (event.pointerType === "mouse" && event.button !== 0) return;
     if (drawMode) return;
     event.stopPropagation();
-    if (event.pointerType === "mouse") {
+    // 鼠标拖动框体直接移动；触摸端仅在选中后拖动框体移动标注，未选中时拖动平移图片、轻点选中
+    if (event.pointerType === "mouse" || annotation.id === selectedId) {
       startBoxInteraction(event, annotation, "move");
       return;
     }
