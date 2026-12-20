@@ -1611,7 +1611,7 @@ function TasksPanel(props: {
     return () => {
       active = false;
     };
-  }, [props.activeTask?.id, props.activeTask?.status]);
+  }, [props.activeTask?.id, props.activeTask?.status, props.activeTask?.detailed]);
 
   const imageOrdinal = (imageId: string) =>
     props.activeTask?.images.find(item => item.id === imageId)?.ordinal ?? 0;
