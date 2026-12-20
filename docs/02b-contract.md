@@ -1520,13 +1520,14 @@ question 含 id/number/blocks，读取时派生 `pageOrdinal`（所属页）、`
 
 ### #73 `GET /api/learn/settings`
 
-权限 `learn:configure`（仅 admin，由 Casbin 分配，ADR-0086）。返回全局设置 `{ "ocrRetries": 0|1|2 }`
-（默认 1，对所有用户生效）。错误：401、403。
+权限 `learn:configure`（仅 admin，由 Casbin 分配，ADR-0086 / ADR-0101）。返回全局设置
+`{ "ocrRetries": 0|1|2, "recognizePromptExtra": "..." }`（默认 1 与空串，对所有用户生效）。错误：401、403。
 
 ### #74 `PUT /api/learn/settings`
 
-权限 `learn:configure`。请求体 `{ "ocrRetries": 0|1|2 }`（越界或缺失返回 400 VALIDATION_FAILED），
-持久化到 `learn_setting` 并返回更新后的 `{ "ocrRetries": n }`；下次 OCR 识别时生效。错误：400、401、403。
+权限 `learn:configure`。请求体 `{ "ocrRetries": 0|1|2, "recognizePromptExtra": "≤1000 字（可选，空串清空）" }`
+（越界或缺失返回 400 VALIDATION_FAILED），持久化到 `learn_setting` 并返回更新后的设置；
+`recognizePromptExtra` 仅追加到视觉模型错题判定提示词，下次识别/重新识别生效。错误：400、401、403。
 
 ### #65 `GET /api/learn/tasks/{taskId}/assets/{assetId}`
 

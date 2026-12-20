@@ -1641,7 +1641,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { $ref: '#/components/responses/Conflict' }
+        '409': { description: CONFLICT（任务当前不是 SUMMARIZED） }
 
   /api/learn/stage-reports:
     get:
@@ -2786,15 +2786,17 @@ components:
 
     LearnSettingView:
       type: object
-      required: [ocrRetries]
+      required: [ocrRetries, recognizePromptExtra]
       properties:
         ocrRetries: { type: integer, minimum: 0, maximum: 2 }
+        recognizePromptExtra: { type: string, description: 识别补充提示词（仅追加到视觉模型错题判定，ADR-0101） }
 
     LearnSettingUpdateRequest:
       type: object
       required: [ocrRetries]
       properties:
         ocrRetries: { type: integer, minimum: 0, maximum: 2 }
+        recognizePromptExtra: { type: string, maxLength: 1000 }
 
     ExamPage:
       type: object

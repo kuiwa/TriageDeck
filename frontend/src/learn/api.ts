@@ -212,6 +212,8 @@ export interface LearnCapabilities {
 
 export interface LearnSettings {
   ocrRetries: number;
+  /** 识别补充提示词（ADR-0101，仅追加到视觉模型错题判定）。 */
+  recognizePromptExtra: string;
 }
 
 /** 教材解析任务（ADR-0041）：大文件在后台解析，前端轮询进度。 */
@@ -529,8 +531,8 @@ export const learnApi = {
   settings: () =>
     learnFetch("/api/learn/settings").then(r => json<LearnSettings>(r, "SETTINGS_FAILED")),
 
-  updateSettings: (ocrRetries: number) =>
-    learnFetch("/api/learn/settings", jsonInit("PUT", { ocrRetries })).then(r =>
+  updateSettings: (body: { ocrRetries: number; recognizePromptExtra: string }) =>
+    learnFetch("/api/learn/settings", jsonInit("PUT", body)).then(r =>
       json<LearnSettings>(r, "SETTINGS_FAILED"),
     ),
 

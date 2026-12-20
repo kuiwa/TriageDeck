@@ -1160,7 +1160,8 @@ export interface paths {
         put?: never;
         /** 生成任务总结（#47，权限 learn:write） */
         post: operations["generateLearnSummary"];
-        delete?: never;
+        /** 撤销任务总结并解锁标注（#48b，权限 learn:write，ADR-0100） */
+        delete: operations["undoLearnSummary"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2004,9 +2005,12 @@ export interface components {
         };
         LearnSettingView: {
             ocrRetries: number;
+            /** @description 识别补充提示词（仅追加到视觉模型错题判定，ADR-0101） */
+            recognizePromptExtra: string;
         };
         LearnSettingUpdateRequest: {
             ocrRetries: number;
+            recognizePromptExtra?: string;
         };
         ExamPage: {
             /** Format: uuid */
@@ -4537,6 +4541,36 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    undoLearnSummary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                taskId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已撤销（任务回退 ANALYZED） */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description CONFLICT（任务当前不是 SUMMARIZED） */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     listLearnStageReports: {

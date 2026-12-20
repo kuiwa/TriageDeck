@@ -25,12 +25,17 @@ public class LearnSettingController {
     @GetMapping
     @RequirePermission(obj = "learn", act = "configure")
     public LearnSettingView get() {
-        return new LearnSettingView(service.ocrRetries());
+        return new LearnSettingView(service.ocrRetries(), service.recognizePromptExtra());
     }
 
     @PutMapping
     @RequirePermission(obj = "learn", act = "configure")
     public LearnSettingView update(@Valid @RequestBody LearnSettingUpdateRequest request) {
-        return new LearnSettingView(service.updateOcrRetries(request.ocrRetries()));
+        int retries = request.ocrRetries() == null
+                ? service.ocrRetries() : service.updateOcrRetries(request.ocrRetries());
+        String extra = request.recognizePromptExtra() == null
+                ? service.recognizePromptExtra()
+                : service.updateRecognizePromptExtra(request.recognizePromptExtra());
+        return new LearnSettingView(retries, extra);
     }
 }

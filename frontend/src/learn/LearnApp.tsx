@@ -2655,11 +2655,52 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)}MB`;
 }
 
+const PROMPT_EXTRA_EXAMPLES: { title: string; text: string }[] = [
+  {
+    title: "排除红笔手写/批注干扰",
+    text: "红色笔迹、红色批注、红色下划线、红圈内手写的汉字或数字不要当作题目内容，也不要作为错题描述的一部分。只根据老师批改痕迹（红叉、半勾、扣分、圈出、批注）判定错题，不要把学生自己的红笔演算/草稿算作批改。",
+  },
+  {
+    title: "区分印刷内容与手写内容",
+    text: "印刷体题干、选项、题号是题目内容；手写体答案、草稿、圈画不作为题目内容，但题号旁手写选项字母可作为作答痕迹参考。题号前括号内的手写答案（如 (B) 11.）不要作为题干文字，题号仍从数字开始。",
+  },
+  {
+    title: "不把答案行当题",
+    text: "卷末或题组后的答案行/答案表（如 6. B 8. A 9. D）不是错题，不要为它们生成错题框。",
+  },
+  {
+    title: "忽略无关区域",
+    text: "忽略页眉、页脚、页码、装订线、封面标题、学校/姓名/考号等区域，不在这里生成错题框；忽略图片、二维码、logo、印章、签名。",
+  },
+  {
+    title: "严格错题判定",
+    text: "只有明确红叉、扣分或老师批注为错才标为错题；仅打勾、全对、无批改痕迹的题不要标为错题，空题未作答不算错题，除非有老师批改标记。",
+  },
+  {
+    title: "错因判断优先级",
+    text: "错因优先按“计算错误 > 审题错误 > 概念错误 > 书写错误 > 其他”的顺序判断；无法判断选“其他”。",
+  },
+  {
+    title: "一题一框",
+    text: "同一道题包含多个小问时，只生成一个框住整题，不要把同一题的小问拆成多个错题框；不要把相邻两道题合并成一个框。",
+  },
+  {
+    title: "题干只抄印刷文字",
+    text: "stem 只抄写题干与选项印刷文字，不抄老师批注和学生手写答案；看不清时留空。",
+  },
+  {
+    title: "模糊批改降置信度",
+    text: "批改痕迹模糊、只有半勾或只能看到部分区域时，confidence 不超过 0.5。",
+  },
+];
+
 function SettingsPanel(props: { onError: (message: string) => void }) {
   const [retries, setRetries] = useState(1);
+  const [promptExtra, setPromptExtra] = useState("");
   const [loaded, setLoaded] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [saved, setSaved] = useState(false);
+  const [savingRetries, setSavingRetries] = useState(false);
+  const [savingPrompt, setSavingPrompt] = useState(false);
+  const [saved, setSaved] = useState<"" | "retries" | "prompt">("");
 
   useEffect(() => {
     let active = true;
@@ -2668,6 +2709,7 @@ function SettingsPanel(props: { onError: (message: string) => void }) {
       .then(value => {
         if (!active) return;
         setRetries(value.ocrRetries);
+        setPromptExtra(value.recognizePromptExtra ?? "");
         setLoaded(true);
       })
       .catch(e => {
@@ -2680,51 +2722,145 @@ function SettingsPanel(props: { onError: (message: string) => void }) {
     };
   }, []);
 
-  const save = async () => {
-    setSaving(true);
-    setSaved(false);
+  const saveRetries = async () => {
+    setSavingRetries(true);
+    setSaved("");
     try {
-      const value = await learnApi.updateSettings(retries);
+      const value = await learnApi.updateSettings({ ocrRetries: retries, recognizePromptExtra: promptExtra });
       setRetries(value.ocrRetries);
-      setSaved(true);
+      setPromptExtra(value.recognizePromptExtra ?? promptExtra);
+      setSaved("retries");
     } catch (e) {
       props.onError(e instanceof Error ? e.message : String(e));
     } finally {
-      setSaving(false);
+      setSavingRetries(false);
     }
   };
 
+  const savePrompt = async () => {
+    setSavingPrompt(true);
+    setSaved("");
+    try {
+      const value = await learnApi.updateSettings({ ocrRetries: retries, recognizePromptExtra: promptExtra });
+      setRetries(value.ocrRetries);
+      setPromptExtra(value.recognizePromptExtra ?? promptExtra);
+      setSaved("prompt");
+    } catch (e) {
+      props.onError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSavingPrompt(false);
+    }
+  };
+
+  const appendExample = (text: string) => {
+    setPromptExtra(prev => {
+      const base = prev.trim();
+      if (base.includes(text)) return prev;
+      const next = base ? `${base}\n${text}` : text;
+      return next.slice(0, 1000);
+    });
+    setSaved("");
+  };
+
   return (
-    <section className="learn-card learn-settings">
-      <h2>全局设置</h2>
-      <p className="learn-settings-hint">
-        OCR 识别结果异常（截断、重复循环、大量丢弃块）时自动重试的次数，对所有用户生效。
-      </p>
-      <div className="learn-settings-row">
-        <label htmlFor="learn-ocr-retries">OCR 退化重试次数</label>
-        <select
-          id="learn-ocr-retries"
-          value={retries}
-          disabled={!loaded || saving}
+    <>
+      <section className="learn-card learn-settings">
+        <h2>全局设置</h2>
+        <p className="learn-settings-hint">
+          OCR 识别结果异常（截断、重复循环、大量丢弃块）时自动重试的次数，对所有用户生效。
+        </p>
+        <div className="learn-settings-row">
+          <label htmlFor="learn-ocr-retries">OCR 退化重试次数</label>
+          <select
+            id="learn-ocr-retries"
+            value={retries}
+            disabled={!loaded || savingRetries}
+            onChange={e => {
+              setRetries(Number(e.target.value));
+              setSaved("");
+            }}
+          >
+            <option value={0}>0（不重试）</option>
+            <option value={1}>1（默认）</option>
+            <option value={2}>2</option>
+          </select>
+          <button
+            className="learn-primary"
+            disabled={!loaded || savingRetries}
+            onClick={() => void saveRetries()}
+          >
+            {savingRetries ? "保存中…" : "保存"}
+          </button>
+        </div>
+        {saved === "retries" && <p className="learn-settings-msg">已保存，对所有用户生效（下次识别起）。</p>}
+      </section>
+
+      <section className="learn-card learn-settings">
+        <h2>识别补充提示</h2>
+        <p className="learn-settings-hint">
+          仅追加到视觉模型的错题判定提示词（不修改 OCR 原文与试卷结构），保存后下次识别/重新识别生效。
+          最多 1000 字，只写识别判断规则，不要写输出格式。
+        </p>
+        <textarea
+          className="learn-prompt-extra"
+          value={promptExtra}
+          maxLength={1000}
+          rows={6}
+          disabled={!loaded}
+          placeholder="例如：不要识别红色手写汉字；忽略页眉页脚；答案行不算错题……"
           onChange={e => {
-            setRetries(Number(e.target.value));
-            setSaved(false);
+            setPromptExtra(e.target.value);
+            setSaved("");
           }}
-        >
-          <option value={0}>0（不重试）</option>
-          <option value={1}>1（默认）</option>
-          <option value={2}>2</option>
-        </select>
-        <button
-          className="learn-primary"
-          disabled={!loaded || saving}
-          onClick={() => void save()}
-        >
-          {saving ? "保存中…" : "保存"}
-        </button>
-      </div>
-      {saved && <p className="learn-settings-msg">已保存，对所有用户生效（下次识别起）。</p>}
-    </section>
+        />
+        <div className="learn-prompt-extra-bar">
+          <span className="learn-settings-hint">{promptExtra.length} / 1000</span>
+          <div className="learn-actions">
+            <button
+              type="button"
+              className="learn-secondary"
+              disabled={!loaded || savingPrompt}
+              onClick={() => {
+                setPromptExtra("");
+                setSaved("");
+              }}
+            >
+              清空
+            </button>
+            <button
+              type="button"
+              className="learn-primary"
+              disabled={!loaded || savingPrompt}
+              onClick={() => void savePrompt()}
+            >
+              {savingPrompt ? "保存中…" : "保存"}
+            </button>
+          </div>
+        </div>
+        {saved === "prompt" && <p className="learn-settings-msg">已保存，对所有用户生效（下次识别起）。</p>}
+        <div className="learn-prompt-examples">
+          <h3>常见示例（点击「添加」写入上方，可继续编辑）</h3>
+          <ul>
+            {PROMPT_EXTRA_EXAMPLES.map(example => (
+              <li key={example.title}>
+                <div>
+                  <strong>{example.title}</strong>
+                  <p>{example.text}</p>
+                </div>
+                <button
+                  type="button"
+                  className="learn-link-button"
+                  disabled={!loaded}
+                  onClick={() => appendExample(example.text)}
+                >
+                  添加
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </section>
+    </>
   );
 }
 

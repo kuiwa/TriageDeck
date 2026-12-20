@@ -52,4 +52,17 @@ class LearnSettingServiceTest {
         assertThatThrownBy(() -> service.updateOcrRetries(3))
                 .isInstanceOf(IllegalArgumentException.class);
     }
+    @Test
+    void should_store_and_trim_prompt_extra_with_length_limit() {
+        LearnSettingRepository repository = mock(LearnSettingRepository.class);
+        LearnSettingService service = new LearnSettingService(repository);
+
+        assertThat(service.updateRecognizePromptExtra("  忽略红色批注  ")).isEqualTo("忽略红色批注");
+        verify(repository).upsert("recognize_prompt_extra", "忽略红色批注");
+
+        assertThat(service.updateRecognizePromptExtra("")).isEmpty();
+        assertThatThrownBy(() -> service.updateRecognizePromptExtra("x".repeat(1001)))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
 }

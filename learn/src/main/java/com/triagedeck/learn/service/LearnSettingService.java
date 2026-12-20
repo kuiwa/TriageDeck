@@ -15,6 +15,8 @@ public class LearnSettingService {
     static final String KEY_OCR_RETRIES = "ocr_retries";
     static final int DEFAULT_OCR_RETRIES = 1;
     static final int MAX_OCR_RETRIES = 2;
+    static final String KEY_RECOGNIZE_PROMPT_EXTRA = "recognize_prompt_extra";
+    static final int MAX_PROMPT_EXTRA_CHARS = 1000;
 
     private final LearnSettingRepository repository;
 
@@ -27,6 +29,24 @@ public class LearnSettingService {
         return repository.findValue(KEY_OCR_RETRIES)
                 .map(LearnSettingService::parseRetries)
                 .orElse(DEFAULT_OCR_RETRIES);
+    }
+
+    /** 识别补充提示词（ADR-0101）：仅追加到视觉模型错题判定提示词，空表示不追加。 */
+    public String recognizePromptExtra() {
+        return repository.findValue(KEY_RECOGNIZE_PROMPT_EXTRA)
+                .map(String::strip)
+                .filter(value -> !value.isEmpty())
+                .orElse("");
+    }
+
+    public String updateRecognizePromptExtra(String extra) {
+        String value = extra == null ? "" : extra.strip();
+        if (value.length() > MAX_PROMPT_EXTRA_CHARS) {
+            throw new IllegalArgumentException("recognizePromptExtra too long");
+        }
+        repository.upsert(KEY_RECOGNIZE_PROMPT_EXTRA, value);
+        log.info("action=learn_setting_updated key={} length={}", KEY_RECOGNIZE_PROMPT_EXTRA, value.length());
+        return value;
     }
 
     public int updateOcrRetries(int retries) {
