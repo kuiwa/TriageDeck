@@ -312,7 +312,7 @@ public class LearnTaskService {
         if (scope.textbookId() == null) {
             return List.of();
         }
-        return textbookRepository.chapters(scope.textbookId());
+        return textbookRepository.chaptersLite(scope.textbookId());
     }
 
     record TaskScope(String subject, String grade, String publisher, String edition,

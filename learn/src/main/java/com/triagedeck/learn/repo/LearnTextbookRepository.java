@@ -273,13 +273,17 @@ public class LearnTextbookRepository {
     public List<LearnChapterView> chapters(UUID textbookId) {
         List<LearnChapterView> flat = jdbc.query(
                 "select c.id, c.parent_id, c.ordinal, c.title, c.path, c.page_from, c.page_to, "
-                        + "  (select coalesce(sum(ch.char_count), 0) from learn_textbook_chunk ch "
-                        + "    where ch.chapter_id = c.id) as char_count, "
-                        + "  (select ch.content from learn_textbook_chunk ch "
-                        + "    where ch.chapter_id = c.id order by ch.ordinal limit 1) as preview_source, "
-                        + "  (select string_agg(ch.content, E'\n' order by ch.ordinal) from learn_textbook_chunk ch "
-                        + "    where ch.chapter_id = c.id) as content_source "
+                        + "  coalesce(agg.char_count, 0) as char_count, "
+                        + "  agg.preview_source, agg.content_source "
                         + "from learn_textbook_chapter c "
+                        + "left join ("
+                        + "  select ch.chapter_id, sum(ch.char_count) as char_count, "
+                        + "    (array_agg(ch.content order by ch.ordinal))[1] as preview_source, "
+                        + "    string_agg(ch.content, E'\n' order by ch.ordinal) as content_source "
+                        + "  from learn_textbook_chunk ch "
+                        + "  where ch.textbook_id = :textbookId "
+                        + "  group by ch.chapter_id"
+                        + ") agg on agg.chapter_id = c.id "
                         + "where c.textbook_id = :textbookId order by c.ordinal, c.id",
                 new MapSqlParameterSource("textbookId", textbookId),
                 (rs, rowNum) -> new LearnChapterView(
@@ -294,6 +298,32 @@ public class LearnTextbookRepository {
                         (Integer) rs.getObject("page_from"),
                         (Integer) rs.getObject("page_to"),
                         List.of()));
+        return attachPointsAndSort(flat);
+    }
+
+    /** 任务标注下拉用：只取章节层级、路径与知识点，不返回整章正文（ADR-0104）。 */
+    public List<LearnChapterView> chaptersLite(UUID textbookId) {
+        List<LearnChapterView> flat = jdbc.query(
+                "select c.id, c.parent_id, c.ordinal, c.title, c.path, c.page_from, c.page_to "
+                        + "from learn_textbook_chapter c "
+                        + "where c.textbook_id = :textbookId order by c.ordinal, c.id",
+                new MapSqlParameterSource("textbookId", textbookId),
+                (rs, rowNum) -> new LearnChapterView(
+                        rs.getObject("id", UUID.class),
+                        rs.getObject("parent_id", UUID.class),
+                        rs.getInt("ordinal"),
+                        rs.getString("title"),
+                        rs.getString("path"),
+                        0,
+                        "",
+                        "",
+                        (Integer) rs.getObject("page_from"),
+                        (Integer) rs.getObject("page_to"),
+                        List.of()));
+        return attachPointsAndSort(flat);
+    }
+
+    private List<LearnChapterView> attachPointsAndSort(List<LearnChapterView> flat) {
         if (flat.isEmpty()) {
             return flat;
         }

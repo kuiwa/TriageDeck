@@ -2872,15 +2872,21 @@ components:
 
     LearnTaskSummaryView:
       type: object
-      required: [id, childId, title, status, progress, imageCount, annotationCount, hasSummary, createdAt]
+      required: [id, childId, title, status, progress, imageCount, annotationCount, wrongCount, deprecated, hasSummary, createdAt]
       properties:
         id: { type: string, format: uuid }
         childId: { type: string, format: uuid }
+        gradeId: { type: string, format: uuid, nullable: true }
+        grade: { type: string }
+        subject: { type: string }
         title: { type: string }
         status: { type: string, enum: [PENDING, ANALYZING, ANALYZED, SUMMARIZED, FAILED] }
         progress: { type: integer }
         imageCount: { type: integer }
         annotationCount: { type: integer }
+        wrongCount: { type: integer }
+        examDate: { type: string, format: date, nullable: true }
+        deprecated: { type: boolean }
         hasSummary: { type: boolean }
         stats: { $ref: '#/components/schemas/LearnTaskStatsView' }
         createdAt: { type: string, format: date-time }

@@ -1242,7 +1242,7 @@ V20 初始化 `('ocr_retries','1')`；缺失/非法值读取时回退默认 1。
 ### #37 `GET /api/learn/tasks?childId&page&size`
 
 权限 `learn:read`。只返回当前用户的任务，按 `deprecated ASC, created_at DESC, id DESC`（废弃任务置底，ADR-0061 #104）。
-`items` 为 `LearnTaskSummaryView`（不含图片二进制），分页规则见 §0.2。错误：400、401、403。
+`items` 为 `LearnTaskSummaryView`（含 `gradeId/grade/subject/wrongCount/examDate/deprecated` 摘要；不含图片、标注明细与正文），分页规则见 §0.2。错误：400、401、403。
 
 ### #38 `GET /api/learn/tasks/{taskId}`
 
@@ -1449,7 +1449,7 @@ OCR 未配置/为空/失败返回 400，消息提示用户手动修改，不覆�
 
 ### #61 `GET /api/learn/tasks/{taskId}/chapters`
 
-权限 `learn:read`。只返回当前任务年级/学科/出版社/版本对应教材的章节（`LearnChapterView` 列表）；
+权限 `learn:read`。只返回当前任务年级/学科/出版社/版本对应教材的章节（轻量 `LearnChapterView` 列表：含 id/parentId/ordinal/title/path/pageFrom/pageTo/knowledgePoints，`charCount=0`、`preview/content` 为空，不返回整章正文，ADR-0104）；
 教材未导入时返回空数组。错误：401、403、404。
 
 ### #62 `POST /api/learn/tasks/{taskId}/images/{imageId}/analyze?modelId&purpose`

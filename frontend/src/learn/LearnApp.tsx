@@ -25,6 +25,7 @@ import {
   type LearnUnit,
   type StageReport,
   type ExamDocument,
+  type TaskSummary,
 } from "./api";
 import { AnnotationCanvas } from "./components/AnnotationCanvas";
 import { MarkdownView } from "./components/MarkdownView";
@@ -93,7 +94,38 @@ function semesterRank(value: string): number {
 }
 
 function wrongCountOf(task: Task): number {
+  if (typeof task.wrongCount === "number") return task.wrongCount;
   return task.annotations.filter(annotation => annotation.status === "WRONG" && !annotation.mergedInto).length;
+}
+
+function summaryToTask(item: TaskSummary): Task {
+  return {
+    id: item.id,
+    childId: item.childId,
+    gradeId: item.gradeId ?? null,
+    grade: item.grade ?? "",
+    subject: item.subject ?? "",
+    publisher: "",
+    edition: "",
+    title: item.title,
+    unitNo: null,
+    unitLabel: "",
+    examDate: item.examDate ?? null,
+    status: item.status,
+    progress: item.progress,
+    imageCount: item.imageCount,
+    analysisCount: item.status === "PENDING" || item.status === "FAILED" ? 0 : 1,
+    canReanalyze: false,
+    deprecated: item.deprecated ?? false,
+    errorMessage: "",
+    createdAt: item.createdAt,
+    updatedAt: item.createdAt,
+    images: [],
+    annotations: [],
+    hasSummary: item.hasSummary,
+    wrongCount: item.wrongCount,
+    detailed: false,
+  };
 }
 
 function copyText(text: string) {
@@ -274,8 +306,7 @@ export function LearnApp() {
 
   const refreshTasks = async (childId: string | null) => {
     const page = await learnApi.tasks(childId ?? undefined, 0, 50);
-    const details = await Promise.all(page.items.map(item => learnApi.task(item.id)));
-    setTasks(details);
+    setTasks(page.items.map(summaryToTask));
   };
 
   useEffect(() => {
@@ -287,6 +318,27 @@ export function LearnApp() {
     if (!ready) return;
     void refreshTasks(activeChildId).catch(e => setError(String(e)));
   }, [ready, activeChildId]);
+
+  // 列表只加载摘要；选中任务后再按需请求一次完整详情
+  useEffect(() => {
+    if (!ready || !activeTaskId) return;
+    const summary = tasks.find(task => task.id === activeTaskId);
+    if (!summary || summary.detailed !== false) return;
+    let active = true;
+    void learnApi
+      .task(activeTaskId)
+      .then(fresh => {
+        if (!active) return;
+        const withDetail = { ...fresh, detailed: true };
+        setTasks(prev => prev.map(t => (t.id === fresh.id ? withDetail : t)));
+      })
+      .catch(e => {
+        if (active) setError(e instanceof Error ? e.message : String(e));
+      });
+    return () => {
+      active = false;
+    };
+  }, [ready, activeTaskId, tasks]);
 
   const activeTask = useMemo(
     () => tasks.find(task => task.id === activeTaskId) ?? null,
@@ -406,11 +458,12 @@ export function LearnApp() {
             }
             const fresh = await learnApi.task(targetId).catch(() => null);
             if (fresh) {
+              const withDetail = { ...fresh, detailed: true };
               setTasks(prev => {
                 if (prev.some(t => t.id === fresh.id)) {
-                  return prev.map(t => (t.id === fresh.id ? fresh : t));
+                  return prev.map(t => (t.id === fresh.id ? withDetail : t));
                 }
-                return [fresh, ...prev];
+                return [withDetail, ...prev];
               });
               if (taskId) {
                 const page = await learnApi.tasks(childId ?? undefined, 0, 50).catch(() => null);
@@ -420,15 +473,7 @@ export function LearnApp() {
                     const merged: Task[] = [];
                     for (const item of page.items) {
                       const existing = byId.get(item.id);
-                      merged.push(existing ?? {
-                        id: item.id, childId: item.childId, gradeId: null,
-                        grade: "", subject: "", publisher: "", edition: "", title: item.title,
-                        unitNo: null, unitLabel: "", examDate: null, status: item.status,
-                        progress: item.progress, imageCount: item.imageCount, analysisCount: 0,
-                        canReanalyze: false, deprecated: false, errorMessage: "", createdAt: item.createdAt,
-                        updatedAt: item.createdAt, images: [], annotations: [],
-                        hasSummary: item.hasSummary,
-                      });
+                      merged.push(existing ?? summaryToTask(item));
                     }
                     return merged;
                   });
@@ -1550,7 +1595,7 @@ function TasksPanel(props: {
     }
   };
   useEffect(() => {
-    if (!props.activeTask) {
+    if (!props.activeTask || props.activeTask.detailed === false) {
       setExamDocument(null);
       return;
     }
@@ -1825,7 +1870,7 @@ function TasksPanel(props: {
         </section>
       )}
 
-      {props.activeTask && (
+      {props.activeTask && props.activeTask.detailed !== false && (
         <div className="learn-drawer-backdrop" onClick={() => props.onSelectTask(null)}>
           <aside className="learn-drawer" onClick={event => event.stopPropagation()}>
             <div className="learn-drawer-topbar">

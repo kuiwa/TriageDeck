@@ -254,10 +254,20 @@ public class LearnTaskRepository {
     public List<LearnTaskSummaryView> findPage(String ownerSubject, UUID childId,
                                                int limit, int offset) {
         return jdbc.query(
-                "select t.id, t.child_id, t.title, t.status, t.progress, t.image_count, t.created_at, "
+                "select t.id, t.child_id, t.grade_id, t.title, t.status, t.progress, t.image_count, "
+                        + "  t.exam_date, t.deprecated, t.created_at, "
+                        + "  coalesce(g.grade, (select gg.grade from learn_child_grade gg "
+                        + "    where gg.child_id = t.child_id and gg.effective order by gg.created_at limit 1), '') "
+                        + "    as grade_name, "
+                        + "  coalesce(g.subject, (select gg.subject from learn_child_grade gg "
+                        + "    where gg.child_id = t.child_id and gg.effective order by gg.created_at limit 1), '') "
+                        + "    as subject_name, "
                         + "  (select count(*) from learn_annotation a where a.task_id = t.id) as annotations, "
+                        + "  (select count(*) from learn_annotation a where a.task_id = t.id "
+                        + "    and a.status = 'WRONG' and a.merged_into is null) as wrong_count, "
                         + "  exists(select 1 from learn_summary s where s.task_id = t.id) as has_summary "
                         + "from learn_upload_task t "
+                        + "left join learn_child_grade g on g.id = t.grade_id "
                         + "where t.owner_subject = :owner "
                         // 必须 cast：JDBC 发送的是无类型参数，Postgres 无法推断 `? is null` 的类型
                         + "  and (cast(:childId as uuid) is null or t.child_id = cast(:childId as uuid)) "
@@ -270,11 +280,17 @@ public class LearnTaskRepository {
                 (rs, rowNum) -> new LearnTaskSummaryView(
                         rs.getObject("id", UUID.class),
                         rs.getObject("child_id", UUID.class),
+                        rs.getObject("grade_id", UUID.class),
+                        rs.getString("grade_name"),
+                        rs.getString("subject_name"),
                         rs.getString("title"),
                         rs.getString("status"),
                         rs.getInt("progress"),
                         rs.getInt("image_count"),
                         rs.getInt("annotations"),
+                        rs.getInt("wrong_count"),
+                        rs.getObject("exam_date", LocalDate.class),
+                        rs.getBoolean("deprecated"),
                         rs.getBoolean("has_summary"),
                         rs.getTimestamp("created_at").toInstant()));
     }

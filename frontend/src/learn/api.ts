@@ -315,6 +315,10 @@ export interface Task {
   images: TaskImage[];
   annotations: Annotation[];
   hasSummary: boolean;
+  /** 列表摘要里返回的错题数（详情里可由 annotations 计算）。 */
+  wrongCount?: number;
+  /** 是否已加载完整详情（列表摘要为 false，选择后再拉详情）。 */
+  detailed?: boolean;
   stats?: TaskStats;
 }
 
@@ -429,11 +433,17 @@ export interface LearnModels {
 export interface TaskSummary {
   id: string;
   childId: string;
+  gradeId: string | null;
+  grade: string;
+  subject: string;
   title: string;
   status: TaskStatus;
   progress: number;
   imageCount: number;
   annotationCount: number;
+  wrongCount: number;
+  examDate: string | null;
+  deprecated: boolean;
   hasSummary: boolean;
   createdAt: string;
 }

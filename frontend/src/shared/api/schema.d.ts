@@ -815,7 +815,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 上传试卷图片（#40，权限 learn:write；≤8MB/张，≤9 张/任务） */
+        /** 上传试卷图片（#40，权限 learn:write；≤8MB/张，≤14 张/任务） */
         post: operations["uploadLearnTaskImage"];
         delete?: never;
         options?: never;
@@ -2073,12 +2073,20 @@ export interface components {
             id: string;
             /** Format: uuid */
             childId: string;
+            /** Format: uuid */
+            gradeId?: string | null;
+            grade?: string;
+            subject?: string;
             title: string;
             /** @enum {string} */
             status: "PENDING" | "ANALYZING" | "ANALYZED" | "SUMMARIZED" | "FAILED";
             progress: number;
             imageCount: number;
             annotationCount: number;
+            wrongCount: number;
+            /** Format: date */
+            examDate?: string | null;
+            deprecated: boolean;
             hasSummary: boolean;
             stats?: components["schemas"]["LearnTaskStatsView"];
             /** Format: date-time */
