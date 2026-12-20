@@ -5,6 +5,12 @@ spring:
     # 无 Accept-Language 时默认中文；前端始终显式发送该头。
     locale: zh_CN
     locale-resolver: accept-header
+    resources:
+      cache:
+        cachecontrol:
+          # 入口 HTML 等未带 hash 的静态资源每次协商（Last-Modified → 304）；
+          # /assets/** 由 SpaWebConfig 单独覆盖为一年 immutable。
+          no-cache: true
   datasource:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/triagedeck}
     username: ${DB_USERNAME:triagedeck}
@@ -50,6 +56,11 @@ spring:
 server:
   port: 8080
   shutdown: graceful
+  compression:
+    # 前端 JS/CSS 经 gzip 传输（theme 包 295KB → 约 86KB）；nginx 透传 Accept-Encoding 即可生效
+    enabled: true
+    mime-types: text/html,text/css,text/plain,text/javascript,application/javascript,application/json,image/svg+xml
+    min-response-size: 1KB
   tomcat:
     # 超过 multipart 上限时 Tomcat 默认只吞 2MB 剩余请求体，连接会被重置而不是返回 400。
     # 教材单文件上限 100MB（ADR-0041），设为 -1 让客户端一定拿到契约错误响应。

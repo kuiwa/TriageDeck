@@ -1,6 +1,10 @@
 package com.triagedeck.app.config;
 
+import java.time.Duration;
+
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.CacheControl;
+import org.springframework.web.servlet.config.annotation.ResourceHandlerRegistry;
 import org.springframework.web.servlet.config.annotation.ViewControllerRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
@@ -23,5 +27,16 @@ public class SpaWebConfig implements WebMvcConfigurer {
         // 子目录 /landing/ 不会自动落到 index.html，这里显式补上，方便分享 /landing 链接。
         registry.addViewController("/landing").setViewName("redirect:/landing/index.html");
         registry.addViewController("/landing/").setViewName("forward:/landing/index.html");
+    }
+
+    /**
+     * Vite 产物文件名带内容 hash，内容变化必然换名，可以放心让浏览器缓存一年且不再校验。
+     * 入口 HTML 不能长缓存（否则发版后仍指向旧 hash），由 spring.web.resources 的默认 no-cache 处理。
+     */
+    @Override
+    public void addResourceHandlers(ResourceHandlerRegistry registry) {
+        registry.addResourceHandler("/assets/**")
+                .addResourceLocations("classpath:/static/assets/")
+                .setCacheControl(CacheControl.maxAge(Duration.ofDays(365)).cachePublic().immutable());
     }
 }

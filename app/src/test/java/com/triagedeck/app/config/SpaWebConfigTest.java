@@ -1,6 +1,8 @@
 package com.triagedeck.app.config;
 
+import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -30,5 +32,21 @@ class SpaWebConfigTest {
         mockMvc.perform(get("/landing"))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/landing/index.html"));
+    }
+
+    @Test
+    void should_cache_hashed_assets_immutably() throws Exception {
+        mockMvc.perform(get("/assets/test-abc123.js"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", containsString("max-age=31536000")))
+                .andExpect(header().string("Cache-Control", containsString("public")))
+                .andExpect(header().string("Cache-Control", containsString("immutable")));
+    }
+
+    @Test
+    void should_revalidate_unhashed_static_resources() throws Exception {
+        mockMvc.perform(get("/learn/index.html"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", containsString("no-cache")));
     }
 }

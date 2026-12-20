@@ -2,6 +2,7 @@ package com.triagedeck.security.config;
 
 import static org.mockito.Mockito.mock;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.time.Instant;
@@ -22,6 +23,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.test.web.servlet.MockMvc;
@@ -59,6 +61,15 @@ class StaticAssetsSecurityTest {
     @Test
     void should_serve_shared_assets_anonymously() throws Exception {
         mockMvc.perform(get("/assets/landing-test.js")).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void should_not_overwrite_asset_cache_control_from_resource_handler() throws Exception {
+        mockMvc.perform(get("/assets/theme-test.js"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "public, max-age=31536000, immutable"))
+                .andExpect(header().doesNotExist("Pragma"))
+                .andExpect(header().doesNotExist("Expires"));
     }
 
     @Test
@@ -116,6 +127,13 @@ class StaticAssetsSecurityTest {
         @GetMapping({"/index.html", "/landing/index.html", "/learn/index.html"})
         String page() {
             return "<!doctype html>";
+        }
+
+        @GetMapping("/assets/theme-test.js")
+        ResponseEntity<String> asset() {
+            return ResponseEntity.ok()
+                    .header("Cache-Control", "public, max-age=31536000, immutable")
+                    .body("console.log('asset');");
         }
     }
 }
