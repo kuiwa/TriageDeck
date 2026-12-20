@@ -32,5 +32,5 @@ ADR-0104 改为列表只加载摘要、选中任务后再懒加载完整详情�
 
 ## 提交记录
 
-- commit-id：（待回填）
+- commit-id：e707b3b
 - 提交信息：`fix(learn): 懒加载详情后题集视图不显示 [ai-generated]`

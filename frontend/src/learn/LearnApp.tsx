@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode, Fragment } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode, Fragment } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { Modal } from "../shared/components/Modal";
 import {
@@ -130,6 +130,56 @@ function summaryToTask(item: TaskSummary): Task {
 
 function copyText(text: string) {
   void navigator.clipboard?.writeText(text).catch(() => undefined);
+}
+
+/**
+ * 可见时按固定间隔轮询，页面隐藏时暂停、回到前台立即查一次；
+ * 连续失败按 2 倍退避（上限 6 倍间隔）；poll 返回 false 时停止（ADR-0107）。
+ */
+function useAdaptivePolling(enabled: boolean, poll: () => Promise<boolean>, intervalMs: number) {
+  const pollRef = useRef(poll);
+  pollRef.current = poll;
+  useEffect(() => {
+    if (!enabled) return;
+    let disposed = false;
+    let timer: number | undefined;
+    let failures = 0;
+
+    function schedule(delay: number) {
+      if (disposed || document.hidden) return;
+      timer = window.setTimeout(() => void tick(), delay);
+    }
+
+    async function tick() {
+      timer = undefined;
+      if (disposed || document.hidden) return;
+      let keepGoing = true;
+      try {
+        keepGoing = await pollRef.current();
+        failures = 0;
+      } catch {
+        failures += 1;
+      }
+      if (disposed || !keepGoing) return;
+      schedule(Math.min(intervalMs * 2 ** failures, intervalMs * 6));
+    }
+
+    const onVisibility = () => {
+      if (document.hidden) {
+        window.clearTimeout(timer);
+        timer = undefined;
+      } else if (timer === undefined) {
+        void tick();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    schedule(intervalMs);
+    return () => {
+      disposed = true;
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [enabled, intervalMs]);
 }
 
 function IdLine(props: { label: string; value: string }) {
@@ -450,6 +500,9 @@ export function LearnApp() {
           tasks={tasks}
           activeTask={activeTask}
           onSelectTask={setActiveTaskId}
+          onTaskStatus={(taskId, patch) =>
+            setTasks(prev => prev.map(t => (t.id === taskId ? { ...t, ...patch } : t)))
+          }
           onReload={async (childId, taskId) => {
             const targetId = taskId ?? activeTaskId;
             if (!targetId) {
@@ -1137,6 +1190,7 @@ function TasksPanel(props: {
   tasks: Task[];
   activeTask: Task | null;
   onSelectTask: (id: string | null) => void;
+  onTaskStatus: (taskId: string, patch: Partial<Pick<Task, "status" | "progress" | "errorMessage">>) => void;
   onReload: (childId: string | null, taskId?: string) => Promise<void>;
   onError: (message: string) => void;
 }) {
@@ -1430,14 +1484,23 @@ function TasksPanel(props: {
     };
   }, [props.activeTask?.id, props.activeTask?.hasSummary]);
 
-  useEffect(() => {
-    const task = props.activeTask;
-    if (!task || task.status !== "ANALYZING") return;
-    const timer = window.setInterval(() => {
-      void props.onReload(props.activeChildId);
-    }, 2000);
-    return () => window.clearInterval(timer);
-  }, [props.activeTask?.status, props.activeTask?.id, props.activeChildId]);
+  useAdaptivePolling(
+    props.activeTask?.status === "ANALYZING",
+    async () => {
+      const task = props.activeTask;
+      if (!task) return false;
+      const snapshot = await learnApi.taskStatus(task.id);
+      props.onTaskStatus(task.id, {
+        status: snapshot.status,
+        progress: snapshot.progress,
+        errorMessage: snapshot.errorMessage,
+      });
+      if (snapshot.status === "ANALYZING") return true;
+      await props.onReload(props.activeChildId, task.id);
+      return false;
+    },
+    2000,
+  );
 
   const MAX_IMAGES_PER_TASK = 14;
 
@@ -2941,35 +3004,36 @@ function TextbookPanel(props: {
     void reloadJobs();
   }, []);
 
-  // 后台解析：PENDING/PARSING 时轮询，READY 自动填入草稿，FAILED 保留原因（ADR-0041）
-  useEffect(() => {
-    if (!job || (job.status !== "PENDING" && job.status !== "PARSING")) return;
-    const currentStatus = job.status;
-    const timer = window.setInterval(() => {
-      void learnApi
-        .textbookJob(job.id)
-        .then(next => {
-          setJob(next);
-          // 列表只显示状态，状态一变就刷新，避免与上方任务卡片不一致（ADR-0043）
-          if (next.status !== currentStatus) {
-            void reloadJobs();
-          }
-          if (next.status === "READY" && next.draft) {
-            setDraftText(
-              JSON.stringify({ textbook: next.draft.textbook, chapters: next.draft.chapters }, null, 2),
-            );
-            setWarnings(next.draft.warnings ?? []);
-            setStats(next.draft.stats ?? null);
-            applyDraftMeta(next.draft.textbook);
-          }
-        })
-        .catch(e => {
-          props.onError(e instanceof Error ? e.message : String(e));
-          setJob(null);
-        });
-    }, 1500);
-    return () => window.clearInterval(timer);
-  }, [job?.id, job?.status]);
+  // 后台解析：PENDING/PARSING 时轮询，READY 自动填入草稿，FAILED 保留原因（ADR-0041/ADR-0107）
+  useAdaptivePolling(
+    job !== null && (job.status === "PENDING" || job.status === "PARSING"),
+    async () => {
+      if (!job) return false;
+      const currentStatus = job.status;
+      try {
+        const next = await learnApi.textbookJob(job.id);
+        setJob(next);
+        // 列表只显示状态，状态一变就刷新，避免与上方任务卡片不一致（ADR-0043）
+        if (next.status !== currentStatus) {
+          void reloadJobs();
+        }
+        if (next.status === "READY" && next.draft) {
+          setDraftText(
+            JSON.stringify({ textbook: next.draft.textbook, chapters: next.draft.chapters }, null, 2),
+          );
+          setWarnings(next.draft.warnings ?? []);
+          setStats(next.draft.stats ?? null);
+          applyDraftMeta(next.draft.textbook);
+        }
+        return next.status === "PENDING" || next.status === "PARSING";
+      } catch (e) {
+        props.onError(e instanceof Error ? e.message : String(e));
+        setJob(null);
+        return false;
+      }
+    },
+    1500,
+  );
 
   const fail = (e: unknown) => props.onError(e instanceof Error ? e.message : String(e));
 

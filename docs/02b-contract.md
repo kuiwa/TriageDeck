@@ -1273,6 +1273,17 @@ V20 初始化 `('ocr_retries','1')`；缺失/非法值读取时回退默认 1。
 删除标注不再物理删除或置 `DELETED`，改为 `status=CORRECT` 保留在数据库中（保留 `autoStatus` 计入 FP；ADR-0073 #128）。
 `stats` 只返回 `tp/fn/fp/total/recall/precision/accuracy`（ADR-0056 #90），已合并的源题目不计入统计。
 
+### #80 `GET /api/learn/tasks/{taskId}/status`
+
+权限 `learn:read`。识别进度轮询用轻量状态（ADR-0107），只返回任务头字段，不含图片、标注与统计：
+
+```json
+{ "id": "uuid", "status": "ANALYZING", "progress": 42, "errorMessage": "", "updatedAt": "…" }
+```
+
+任务不存在或不属于当前用户返回 404。前端在任务 `ANALYZING` 时每 2 秒轮询本接口（页面隐藏时暂停，回到前台立即查一次，连续失败退避），
+状态进入终态后再拉一次 #38 详情。错误：401、403、404。
+
 ### #39 `DELETE /api/learn/tasks/{taskId}`
 
 权限 `learn:write`。**必须先废弃**（#67 `deprecated=true`）才能彻底删除；未废弃返回 `409`。删除任务、图片文件与级联数据。错误：401、403、404、409。
@@ -1319,7 +1330,7 @@ V20 初始化 `('ocr_retries','1')`；缺失/非法值读取时回退默认 1。
 
 权限 `learn:write`。`modelId` 可选；`purpose` 可选 `rich_layout_recognition`（默认）/ `text_recognition`（用于对比，ADR-0069 #123）。
 始终调用已配置视觉模型（未配置时保留纯 OCR 题块，不再有「识别调用大模型」开关；红迹兜底已移除，ADR-0069 #119）。
-异步触发识别，立即返回 `status=ANALYZING`；前端轮询 `#38` 的 `progress`。
+异步触发识别，立即返回 `status=ANALYZING`；前端轮询 `#80` 的 `progress`（ADR-0107）。
 每张图识别后写入 V11 诊断快照并输出 `action=learn_pipeline_counts` 日志；某图无候选时保留旧模型标注，不再整任务清空。
 `analysisCount >= 1` 或已有图片置 `analyzed_at` 时返回 409（识别只能一次，ADR-0069 #122）；
 识别开始时该任务所有图片置 `analyzed_at`。

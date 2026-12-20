@@ -322,6 +322,14 @@ export interface Task {
   stats?: TaskStats;
 }
 
+export interface TaskStatusView {
+  id: string;
+  status: TaskStatus;
+  progress: number;
+  errorMessage: string;
+  updatedAt: string;
+}
+
 export interface TaskStats {
   tp: number;
   fn: number;
@@ -611,6 +619,9 @@ export const learnApi = {
   models: () => learnFetch("/api/learn/models").then(r => json<LearnModels>(r, "MODELS_FAILED")),
   task: (taskId: string) =>
     learnFetch(`/api/learn/tasks/${taskId}`).then(r => json<Task>(r, "TASK_FAILED")),
+  /** 识别轮询用的轻量状态（ADR-0107）。 */
+  taskStatus: (taskId: string) =>
+    learnFetch(`/api/learn/tasks/${taskId}/status`).then(r => json<TaskStatusView>(r, "TASK_FAILED")),
   updateTask: (
     taskId: string,
     body: {

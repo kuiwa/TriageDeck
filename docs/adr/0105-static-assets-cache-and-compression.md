@@ -43,5 +43,5 @@ Vite 产物文件名带内容 hash（如 `theme-CNQpogXR.js`），内容变化�
 
 ## 提交记录
 
-- commit-id：（待回填）
+- commit-id：a7f0322
 - 提交信息：`perf(learn): 静态资源长缓存与 gzip 压缩`

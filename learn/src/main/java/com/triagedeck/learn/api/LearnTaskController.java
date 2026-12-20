@@ -75,6 +75,14 @@ public class LearnTaskController {
         return service.detail(actor, taskId);
     }
 
+    /** 识别进度轮询用的轻量状态（ADR-0107）。 */
+    @GetMapping("/api/learn/tasks/{taskId}/status")
+    @RequirePermission(obj = "learn", act = "read")
+    public LearnTaskStatusView status(@AuthenticationPrincipal CurrentActor actor,
+                                      @PathVariable UUID taskId) {
+        return service.taskStatus(actor, taskId);
+    }
+
     @DeleteMapping("/api/learn/tasks/{taskId}")
     @RequirePermission(obj = "learn", act = "write")
     public void delete(@AuthenticationPrincipal CurrentActor actor, @PathVariable UUID taskId) {

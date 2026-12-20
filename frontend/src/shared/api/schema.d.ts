@@ -784,6 +784,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/learn/tasks/{taskId}/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 任务识别进度轻量状态（#80，权限 learn:read；ADR-0107） */
+        get: operations["getLearnTaskStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/learn/tasks/{taskId}": {
         parameters: {
             query?: never;
@@ -1919,6 +1936,16 @@ export interface components {
             annotations: components["schemas"]["LearnAnnotationView"][];
             hasSummary: boolean;
             stats?: components["schemas"]["LearnTaskStatsView"];
+        };
+        LearnTaskStatusView: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            status: "PENDING" | "ANALYZING" | "ANALYZED" | "SUMMARIZED" | "FAILED";
+            progress: number;
+            errorMessage: string;
+            /** Format: date-time */
+            updatedAt: string;
         };
         LearnTaskStatsView: {
             tp: number;
@@ -3745,6 +3772,31 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LearnChapterView"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getLearnTaskStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                taskId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 仅任务头状态字段（不含图片/标注/统计） */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearnTaskStatusView"];
                 };
             };
             401: components["responses"]["Unauthorized"];

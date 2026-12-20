@@ -1065,6 +1065,23 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /api/learn/tasks/{taskId}/status:
+    get:
+      tags: [learn]
+      operationId: getLearnTaskStatus
+      summary: 任务识别进度轻量状态（#80，权限 learn:read；ADR-0107）
+      parameters:
+        - { name: taskId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: 仅任务头状态字段（不含图片/标注/统计）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LearnTaskStatusView' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   /api/learn/tasks/{taskId}:
     get:
       tags: [learn]
@@ -2666,6 +2683,16 @@ components:
           items: { $ref: '#/components/schemas/LearnAnnotationView' }
         hasSummary: { type: boolean }
         stats: { $ref: '#/components/schemas/LearnTaskStatsView' }
+
+    LearnTaskStatusView:
+      type: object
+      required: [id, status, progress, errorMessage, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        status: { type: string, enum: [PENDING, ANALYZING, ANALYZED, SUMMARIZED, FAILED] }
+        progress: { type: integer, minimum: 0, maximum: 100 }
+        errorMessage: { type: string }
+        updatedAt: { type: string, format: date-time }
 
     LearnTaskStatsView:
       type: object

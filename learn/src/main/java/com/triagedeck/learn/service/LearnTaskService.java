@@ -42,6 +42,7 @@ import com.triagedeck.learn.api.LearnImageView;
 import com.triagedeck.learn.api.LearnRetrievalCandidate;
 import com.triagedeck.learn.api.LearnTaskCreateRequest;
 import com.triagedeck.learn.api.LearnTaskPage;
+import com.triagedeck.learn.api.LearnTaskStatusView;
 import com.triagedeck.learn.api.LearnTaskSummaryView;
 import com.triagedeck.learn.api.LearnTaskUpdateRequest;
 import com.triagedeck.learn.api.LearnTaskStatsView;
@@ -344,6 +345,14 @@ public class LearnTaskService {
         }
         return new TaskScope(grade.subject(), grade.grade(), grade.publisher(), grade.edition(),
                 textbookId, unitPrefix);
+    }
+
+    /** 前端识别轮询用轻量状态：只查任务头，不加载图片/标注（ADR-0107）。 */
+    @Transactional(readOnly = true)
+    public LearnTaskStatusView taskStatus(CurrentActor actor, UUID taskId) {
+        LearnTaskRepository.TaskRow task = requireTask(actor, taskId);
+        return new LearnTaskStatusView(task.id(), task.status(), task.progress(),
+                task.errorMessage(), task.updatedAt());
     }
 
     @Transactional(readOnly = true)
