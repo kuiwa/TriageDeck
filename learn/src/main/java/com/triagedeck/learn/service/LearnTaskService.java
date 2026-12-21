@@ -429,6 +429,7 @@ public class LearnTaskService {
                 task.errorMessage(),
                 task.note(),
                 task.recognizePromptExtra(),
+                task.recognizePromptUsed(),
                 task.createdAt(), task.updatedAt(),
                 imageRows.stream()
                         .map(image -> new LearnImageView(image.id(), image.ordinal(), image.fileName(),
@@ -950,6 +951,8 @@ public class LearnTaskService {
         Instant now = Instant.now();
         taskRepository.incrementAnalysisCount(taskId, now);
         taskRepository.updateState(taskId, LearnTaskStatus.ANALYZING.name(), 1, "", now);
+        taskRepository.updateRecognizePromptUsed(taskId,
+                analysisService.effectivePromptFor(task.recognizePromptExtra()), now);
         String subject = scope.subject();
         String gradeName = scope.grade();
         UUID textbookId = scope.textbookId();
@@ -980,6 +983,8 @@ public class LearnTaskService {
         TaskScope scope = scopeFor(actor, task);
         Instant now = Instant.now();
         taskRepository.updateState(taskId, LearnTaskStatus.ANALYZING.name(), 1, "", now);
+        taskRepository.updateRecognizePromptUsed(taskId,
+                analysisService.effectivePromptFor(task.recognizePromptExtra()), now);
         String subject = scope.subject();
         String gradeName = scope.grade();
         UUID textbookId = scope.textbookId();

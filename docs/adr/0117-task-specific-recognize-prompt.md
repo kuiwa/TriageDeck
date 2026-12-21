@@ -16,12 +16,14 @@
    `LearnTaskView` 增加 `recognizePromptExtra` 用于回显。
 3. 识别时 `LearnAnalysisService` 读取任务提示词，非空则覆盖全局 `recognize_prompt_extra`，否则回退全局设置（`pickExtraPrompt`）。
 4. 复制任务（`LearnTaskService.copy`）一并复制专用提示词。
-5. 前端作业详情「更多操作」新增「专用提示词」按钮：仅 `canConfigure` 用户可见，已识别时禁用；弹窗编辑并保存，留空使用全局提示词。
+5. 前端作业详情「更多操作」新增「专用提示词」按钮：**所有人可见可查看**（`LearnTaskView.recognizePromptExtra` 为 `learn:read` 字段）；
+   仅 `canConfigure` 且未识别的作业可编辑保存（弹窗可编辑，留空使用全局提示词）；其它情况弹窗只读展示提示词与原因。
+6. 作业详情标题下方：备注非空时显示备注；备注为空时默认显示专用提示词（带「专用提示词：」前缀）。
 
 ## 契约/代码改动清单
 
 - 后端：迁移 V23、`LearnTaskPromptRequest`、`LearnTaskRepository`（列映射、`updateRecognizePrompt`、`findRecognizePromptExtra`）、`LearnTaskService.updateRecognizePrompt`/`copy`、`LearnTaskController.updateRecognizePrompt`、`LearnAnalysisService.pickExtraPrompt`/`withExtraPrompt`
-- 前端：`api.ts`（`Task.recognizePromptExtra`、`updateTaskPrompt`）、`LearnApp.tsx`（`canConfigure` 传参、按钮与弹窗）
+- 前端：`api.ts`（`Task.recognizePromptExtra`、`updateTaskPrompt`）、`LearnApp.tsx`（`canConfigure` 传参、按钮始终可见、弹窗按权限/识别状态切换只读或编辑）
 - 文档：`docs/02b-contract.md`（#82、#43、#74、#38 示例）、`docs/api/openapi.yaml`、`frontend/src/shared/api/schema.d.ts`
 - 测试：`LearnTaskServiceTest` 新增已识别 409、超长 400、专用优先于全局 3 个用例
 
@@ -39,5 +41,5 @@
 
 ## 提交记录
 
-- commit-id：（待回填）
+- commit-id：44040d4
 - 提交信息：`feat(learn): 作业专用识别提示词（管理员可见、识别后锁定、复制带走） [ai-generated]`

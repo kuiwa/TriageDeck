@@ -26,6 +26,8 @@ import {
   type StageReport,
   type ExamDocument,
   type TaskSummary,
+  type LearnSettings,
+  type PromptPreset,
 } from "./api";
 import { AnnotationCanvas } from "./components/AnnotationCanvas";
 import { MarkdownView } from "./components/MarkdownView";
@@ -120,6 +122,7 @@ function summaryToTask(item: TaskSummary): Task {
     errorMessage: "",
     note: "",
     recognizePromptExtra: "",
+    recognizePromptUsed: "",
     createdAt: item.createdAt,
     updatedAt: item.createdAt,
     images: [],
@@ -1290,12 +1293,6 @@ function TasksPanel(props: {
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState("");
   const [uploadHint, setUploadHint] = useState("");
-  const [noteOpen, setNoteOpen] = useState(false);
-  const [noteDraft, setNoteDraft] = useState("");
-  const [noteSaving, setNoteSaving] = useState(false);
-  const [promptOpen, setPromptOpen] = useState(false);
-  const [promptDraft, setPromptDraft] = useState("");
-  const [promptSaving, setPromptSaving] = useState(false);
 
   const child = props.children.find(c => c.id === props.activeChildId) ?? null;
   const effectiveGrade = child?.grades.find(g => g.effective) ?? null;
@@ -1535,42 +1532,6 @@ function TasksPanel(props: {
     setEditingTitle(false);
     if (!next || next === task.title) return;
     await run(() => learnApi.updateTask(task.id, { title: next }), task.id);
-  };
-
-  const saveNote = async () => {
-    const task = props.activeTask;
-    if (!task || noteSaving) return;
-    setNoteSaving(true);
-    try {
-      await learnApi.updateTaskNote(task.id, noteDraft);
-      setNoteOpen(false);
-      await props.onReload(props.activeChildId, task.id);
-    } catch (e) {
-      props.onError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setNoteSaving(false);
-    }
-  };
-
-  const taskRecognized = (task: Task) =>
-    task.analysisCount > 0
-    || task.status === "ANALYZING"
-    || task.status === "ANALYZED"
-    || task.status === "SUMMARIZED";
-
-  const saveTaskPrompt = async () => {
-    const task = props.activeTask;
-    if (!task || promptSaving) return;
-    setPromptSaving(true);
-    try {
-      await learnApi.updateTaskPrompt(task.id, promptDraft);
-      setPromptOpen(false);
-      await props.onReload(props.activeChildId, task.id);
-    } catch (e) {
-      props.onError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setPromptSaving(false);
-    }
   };
 
   useEffect(() => {
@@ -2174,33 +2135,6 @@ function TasksPanel(props: {
                   </button>
                   <button
                     className="learn-secondary"
-                    title="记录本次作业的备注信息"
-                    onClick={() => {
-                      setNoteDraft(props.activeTask?.note ?? "");
-                      setNoteOpen(true);
-                    }}
-                  >
-                    备注{props.activeTask.note ? "（已填）" : ""}
-                  </button>
-                  {props.canConfigure && (
-                    <button
-                      className="learn-secondary"
-                      disabled={taskRecognized(props.activeTask)}
-                      title={
-                        taskRecognized(props.activeTask)
-                          ? "该作业已识别，不能修改专用提示词"
-                          : "设置本次作业专用的 LLM 识别提示词，覆盖设置页的全局提示词"
-                      }
-                      onClick={() => {
-                        setPromptDraft(props.activeTask?.recognizePromptExtra ?? "");
-                        setPromptOpen(true);
-                      }}
-                    >
-                      专用提示词{props.activeTask.recognizePromptExtra ? "（已设置）" : ""}
-                    </button>
-                  )}
-                  <button
-                    className="learn-secondary"
                     title="按当前教材与单元重新关联未挂章节的错题"
                     onClick={() =>
                       void run(() => learnApi.reassociateTask(props.activeTask!.id), props.activeTask!.id)
@@ -2271,8 +2205,12 @@ function TasksPanel(props: {
                   )}
                 </div>
               </details>
-              {props.activeTask.note && (
-                <p className="learn-task-note">{props.activeTask.note}</p>
+              {props.canConfigure
+                && (props.activeTask.recognizePromptUsed || props.activeTask.analysisCount > 0) && (
+                <p className="learn-task-note learn-task-prompt-note">
+                  <span className="learn-task-note-label">识别提示词：</span>
+                  {props.activeTask.recognizePromptUsed || "（未使用提示词）"}
+                </p>
               )}
               {props.activeTask.status === "ANALYZING" && (
                 <div className="learn-analysis-progress">
@@ -2434,87 +2372,6 @@ function TasksPanel(props: {
               </button>
               <button type="button" className="learn-secondary" onClick={() => setEditingMeta(false)}>
                 取消
-              </button>
-            </div>
-          </div>
-        </Modal>
-      )}
-
-      {promptOpen && (
-        <Modal
-          title="专用识别提示词"
-          ariaLabel="专用识别提示词"
-          closeLabel="关闭"
-          onClose={() => setPromptOpen(false)}
-          overlayClassName="learn-dialog-overlay"
-          dialogClassName="learn-dialog"
-          headerClassName="learn-dialog-header"
-        >
-          <div className="learn-form vertical learn-dialog-body">
-            <p className="learn-hint">
-              仅用于本次作业的错题识别，覆盖「设置」页里的全局提示词；留空则使用全局提示词。识别开始后不能再修改。
-            </p>
-            <label>
-              提示词内容（≤1000 字）
-              <textarea
-                autoFocus
-                rows={8}
-                maxLength={1000}
-                value={promptDraft}
-                onChange={e => setPromptDraft(e.target.value)}
-                placeholder="例如：只标注数学计算题中老师画红叉的题目，忽略口算题……"
-              />
-            </label>
-            <div className="learn-dialog-actions">
-              <button type="button" className="learn-secondary" onClick={() => setPromptOpen(false)}>
-                取消
-              </button>
-              <button
-                type="button"
-                className="learn-primary"
-                disabled={promptSaving}
-                onClick={() => void saveTaskPrompt()}
-              >
-                {promptSaving ? "保存中…" : "保存"}
-              </button>
-            </div>
-          </div>
-        </Modal>
-      )}
-
-      {noteOpen && (
-        <Modal
-          title="作业备注"
-          ariaLabel="作业备注"
-          closeLabel="关闭"
-          onClose={() => setNoteOpen(false)}
-          overlayClassName="learn-dialog-overlay"
-          dialogClassName="learn-dialog"
-          headerClassName="learn-dialog-header"
-        >
-          <div className="learn-form learn-dialog-body">
-            <label>
-              备注内容
-              <textarea
-                autoFocus
-                rows={6}
-                maxLength={2000}
-                value={noteDraft}
-                onChange={e => setNoteDraft(e.target.value)}
-                placeholder="记录本次作业需要注意的事情，例如粗心点、需要重做的题等"
-              />
-            </label>
-            <div className="learn-dialog-actions">
-              <button type="button" className="learn-secondary" onClick={() => setNoteOpen(false)}>
-                取消
-              </button>
-              <button
-                type="button"
-                className="learn-primary"
-                disabled={noteSaving}
-                onClick={() => void saveNote()}
-              >
-                {noteSaving ? "保存中…" : "保存"}
               </button>
             </div>
           </div>
@@ -3049,13 +2906,30 @@ const PROMPT_EXTRA_EXAMPLES: { title: string; text: string }[] = [
   },
 ];
 
+function newPresetId(): string {
+  const cryptoObj = globalThis.crypto as { randomUUID?: () => string } | undefined;
+  if (cryptoObj?.randomUUID) return cryptoObj.randomUUID();
+  return `p-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
 function SettingsPanel(props: { onError: (message: string) => void }) {
   const [retries, setRetries] = useState(1);
-  const [promptExtra, setPromptExtra] = useState("");
+  const [presets, setPresets] = useState<PromptPreset[]>([]);
+  const [activeId, setActiveId] = useState("");
+  const [selectedId, setSelectedId] = useState("");
   const [loaded, setLoaded] = useState(false);
   const [savingRetries, setSavingRetries] = useState(false);
   const [savingPrompt, setSavingPrompt] = useState(false);
   const [saved, setSaved] = useState<"" | "retries" | "prompt">("");
+
+  const applySettings = (value: LearnSettings) => {
+    const list = value.recognizePromptPresets ?? [];
+    const nextActive = value.recognizePromptActiveId || list[0]?.id || "";
+    setRetries(value.ocrRetries);
+    setPresets(list);
+    setActiveId(nextActive);
+    setSelectedId(prev => (list.some(item => item.id === prev) ? prev : nextActive));
+  };
 
   useEffect(() => {
     let active = true;
@@ -3063,8 +2937,7 @@ function SettingsPanel(props: { onError: (message: string) => void }) {
       .settings()
       .then(value => {
         if (!active) return;
-        setRetries(value.ocrRetries);
-        setPromptExtra(value.recognizePromptExtra ?? "");
+        applySettings(value);
         setLoaded(true);
       })
       .catch(e => {
@@ -3081,9 +2954,12 @@ function SettingsPanel(props: { onError: (message: string) => void }) {
     setSavingRetries(true);
     setSaved("");
     try {
-      const value = await learnApi.updateSettings({ ocrRetries: retries, recognizePromptExtra: promptExtra });
-      setRetries(value.ocrRetries);
-      setPromptExtra(value.recognizePromptExtra ?? promptExtra);
+      const value = await learnApi.updateSettings({
+        ocrRetries: retries,
+        recognizePromptPresets: presets,
+        recognizePromptActiveId: activeId,
+      });
+      applySettings(value);
       setSaved("retries");
     } catch (e) {
       props.onError(e instanceof Error ? e.message : String(e));
@@ -3096,9 +2972,12 @@ function SettingsPanel(props: { onError: (message: string) => void }) {
     setSavingPrompt(true);
     setSaved("");
     try {
-      const value = await learnApi.updateSettings({ ocrRetries: retries, recognizePromptExtra: promptExtra });
-      setRetries(value.ocrRetries);
-      setPromptExtra(value.recognizePromptExtra ?? promptExtra);
+      const value = await learnApi.updateSettings({
+        ocrRetries: retries,
+        recognizePromptPresets: presets,
+        recognizePromptActiveId: activeId,
+      });
+      applySettings(value);
       setSaved("prompt");
     } catch (e) {
       props.onError(e instanceof Error ? e.message : String(e));
@@ -3107,14 +2986,46 @@ function SettingsPanel(props: { onError: (message: string) => void }) {
     }
   };
 
-  const appendExample = (text: string) => {
-    setPromptExtra(prev => {
-      const base = prev.trim();
-      if (base.includes(text)) return prev;
-      const next = base ? `${base}\n${text}` : text;
-      return next.slice(0, 1000);
-    });
+  const selected = presets.find(item => item.id === selectedId) ?? null;
+
+  const updateSelected = (patch: Partial<PromptPreset>) => {
+    if (!selected) return;
+    setPresets(prev => prev.map(item => (item.id === selected.id ? { ...item, ...patch } : item)));
     setSaved("");
+  };
+
+  const addPreset = (content = "") => {
+    const id = newPresetId();
+    const next: PromptPreset = {
+      id,
+      name: `提示词 ${presets.length + 1}`,
+      content,
+    };
+    setPresets(prev => [...prev, next]);
+    setSelectedId(id);
+    if (!activeId) setActiveId(id);
+    setSaved("");
+  };
+
+  const removePreset = () => {
+    if (!selected) return;
+    const remaining = presets.filter(item => item.id !== selected.id);
+    const nextActive = activeId === selected.id ? (remaining[0]?.id ?? "") : activeId;
+    setPresets(remaining);
+    setActiveId(nextActive);
+    setSelectedId(remaining.some(item => item.id === nextActive) ? nextActive : (remaining[0]?.id ?? ""));
+    setSaved("");
+  };
+
+  const appendExample = (text: string) => {
+    if (!selected) {
+      addPreset(text);
+      return;
+    }
+    const base = selected.content.trim();
+    if (base.includes(text)) return;
+    const next = base ? `${base}\n${text}` : text;
+    updateSelected({ content: next.slice(0, 1000) });
   };
 
   return (
@@ -3151,50 +3062,109 @@ function SettingsPanel(props: { onError: (message: string) => void }) {
       </section>
 
       <section className="learn-card learn-settings">
-        <h2>识别补充提示</h2>
+        <h2>识别补充提示词</h2>
         <p className="learn-settings-hint">
+          可保存多条提示词预设，并选择其中一条生效（标记「生效中」）；作业未设置专用提示词时使用该条。
           仅追加到视觉模型的错题判定提示词（不修改 OCR 原文与试卷结构），保存后下次识别/重新识别生效。
-          最多 1000 字，只写识别判断规则，不要写输出格式。
+          每条最多 1000 字，只写识别判断规则，不要写输出格式。
         </p>
-        <textarea
-          className="learn-prompt-extra"
-          value={promptExtra}
-          maxLength={1000}
-          rows={6}
-          disabled={!loaded}
-          placeholder="例如：不要识别红色手写汉字；忽略页眉页脚；答案行不算错题……"
-          onChange={e => {
-            setPromptExtra(e.target.value);
-            setSaved("");
-          }}
-        />
-        <div className="learn-prompt-extra-bar">
-          <span className="learn-settings-hint">{promptExtra.length} / 1000</span>
-          <div className="learn-actions">
+        <div className="learn-prompt-presets" role="tablist" aria-label="提示词预设">
+          {presets.map(preset => (
             <button
+              key={preset.id}
               type="button"
-              className="learn-secondary"
-              disabled={!loaded || savingPrompt}
-              onClick={() => {
-                setPromptExtra("");
-                setSaved("");
-              }}
+              role="tab"
+              aria-selected={preset.id === selectedId}
+              className={`learn-prompt-preset-tile${preset.id === selectedId ? " active" : ""}${preset.id === activeId ? " enabled" : ""}`}
+              onClick={() => setSelectedId(preset.id)}
             >
-              清空
+              <strong>{preset.name || "未命名"}</strong>
+              <small>{preset.id === activeId ? "生效中" : "点击编辑"}</small>
             </button>
-            <button
-              type="button"
-              className="learn-primary"
-              disabled={!loaded || savingPrompt}
-              onClick={() => void savePrompt()}
-            >
-              {savingPrompt ? "保存中…" : "保存"}
-            </button>
-          </div>
+          ))}
+          <button
+            type="button"
+            className="learn-prompt-preset-tile learn-prompt-preset-add"
+            disabled={!loaded || presets.length >= 20}
+            title="新增一条提示词预设"
+            onClick={() => addPreset()}
+          >
+            <strong>＋ 新增提示词</strong>
+            <small>{presets.length} / 20</small>
+          </button>
         </div>
+        {presets.length === 0 && (
+          <p className="learn-settings-hint">还没有提示词预设，点击「新增提示词」创建第一条。</p>
+        )}
+        {selected && (
+          <>
+            <div className="learn-prompt-preset-bar">
+              <input
+                className="learn-prompt-preset-name"
+                value={selected.name}
+                maxLength={50}
+                aria-label="提示词名称"
+                placeholder="提示词名称"
+                onChange={e => updateSelected({ name: e.target.value })}
+              />
+              <div className="learn-actions">
+                <button
+                  type="button"
+                  className="learn-secondary"
+                  disabled={selected.id === activeId}
+                  title="选中的提示词作为当前生效项"
+                  onClick={() => {
+                    setActiveId(selected.id);
+                    setSaved("");
+                  }}
+                >
+                  {selected.id === activeId ? "已生效" : "设为生效"}
+                </button>
+                <button
+                  type="button"
+                  className="learn-danger"
+                  disabled={savingPrompt}
+                  onClick={() => removePreset()}
+                >
+                  删除
+                </button>
+              </div>
+            </div>
+            <textarea
+              className="learn-prompt-extra"
+              value={selected.content}
+              maxLength={1000}
+              rows={6}
+              disabled={!loaded}
+              placeholder="例如：不要识别红色手写汉字；忽略页眉页脚；答案行不算错题……"
+              onChange={e => updateSelected({ content: e.target.value })}
+            />
+            <div className="learn-prompt-extra-bar">
+              <span className="learn-settings-hint">{selected.content.length} / 1000</span>
+              <div className="learn-actions">
+                <button
+                  type="button"
+                  className="learn-secondary"
+                  disabled={!loaded || savingPrompt}
+                  onClick={() => updateSelected({ content: "" })}
+                >
+                  清空
+                </button>
+                <button
+                  type="button"
+                  className="learn-primary"
+                  disabled={!loaded || savingPrompt}
+                  onClick={() => void savePrompt()}
+                >
+                  {savingPrompt ? "保存中…" : "保存"}
+                </button>
+              </div>
+            </div>
+          </>
+        )}
         {saved === "prompt" && <p className="learn-settings-msg">已保存，对所有用户生效（下次识别起）。</p>}
         <div className="learn-prompt-examples">
-          <h3>常见示例（点击「添加」写入上方，可继续编辑）</h3>
+          <h3>常见示例（点击「添加」写入当前选中的提示词，可继续编辑）</h3>
           <ul>
             {PROMPT_EXTRA_EXAMPLES.map(example => (
               <li key={example.title}>

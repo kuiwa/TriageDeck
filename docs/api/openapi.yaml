@@ -2725,6 +2725,7 @@ components:
         errorMessage: { type: string }
         note: { type: string, maxLength: 2000, description: "作业备注（ADR-0113）" }
         recognizePromptExtra: { type: string, maxLength: 1000, description: "作业专用识别提示词（ADR-0117）" }
+        recognizePromptUsed: { type: string, maxLength: 1000, description: "识别时实际使用的提示词快照（ADR-0119）" }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
         images:
@@ -2873,19 +2874,36 @@ components:
         afterBlockId: { type: string, format: uuid, nullable: true }
         text: { type: string, minLength: 1 }
 
+    LearnPromptPresetView:
+      type: object
+      required: [id, name, content]
+      properties:
+        id: { type: string }
+        name: { type: string, maxLength: 50 }
+        content: { type: string, maxLength: 1000 }
+
     LearnSettingView:
       type: object
-      required: [ocrRetries, recognizePromptExtra]
+      required: [ocrRetries, recognizePromptExtra, recognizePromptActiveId, recognizePromptPresets]
       properties:
         ocrRetries: { type: integer, minimum: 0, maximum: 2 }
-        recognizePromptExtra: { type: string, description: 识别补充提示词（仅追加到视觉模型错题判定，ADR-0101） }
+        recognizePromptExtra: { type: string, description: 当前生效的识别补充提示词（ADR-0101/0118） }
+        recognizePromptActiveId: { type: string, description: 当前生效的提示词预设 id（ADR-0118） }
+        recognizePromptPresets:
+          type: array
+          items: { $ref: '#/components/schemas/LearnPromptPresetView' }
 
     LearnSettingUpdateRequest:
       type: object
       required: [ocrRetries]
       properties:
         ocrRetries: { type: integer, minimum: 0, maximum: 2 }
-        recognizePromptExtra: { type: string, maxLength: 1000 }
+        recognizePromptExtra: { type: string, maxLength: 1000, description: "兼容旧客户端：单条提示词" }
+        recognizePromptActiveId: { type: string, maxLength: 64 }
+        recognizePromptPresets:
+          type: array
+          maxItems: 20
+          items: { $ref: '#/components/schemas/LearnPromptPresetView' }
 
     ExamPage:
       type: object

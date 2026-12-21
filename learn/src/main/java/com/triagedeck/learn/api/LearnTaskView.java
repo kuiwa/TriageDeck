@@ -26,6 +26,7 @@ public record LearnTaskView(
         String errorMessage,
         String note,
         String recognizePromptExtra,
+        String recognizePromptUsed,
         Instant createdAt,
         Instant updatedAt,
         List<LearnImageView> images,

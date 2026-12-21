@@ -27,6 +27,7 @@ import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.web.server.ResponseStatusException;
 
 class LearnTaskServiceTest {
@@ -46,7 +47,7 @@ class LearnTaskServiceTest {
         LearnTaskRepository.TaskRow deprecated = new LearnTaskRepository.TaskRow(
                 UUID.randomUUID(), "user-1", UUID.randomUUID(), UUID.randomUUID(),
                 null, "", LocalDate.now(), "作业", "ANALYZED", 100, 1, 1,
-                true, "", "", "", Instant.now(), Instant.now());
+                true, "", "", "", "", Instant.now(), Instant.now());
 
         assertThat(LearnTaskService.canPurge(active)).isFalse();
         assertThat(LearnTaskService.canPurge(deprecated)).isTrue();
@@ -59,7 +60,7 @@ class LearnTaskServiceTest {
         Instant now = Instant.now();
         LearnTaskRepository.TaskRow row = new LearnTaskRepository.TaskRow(taskId, "user-1",
                 UUID.randomUUID(), UUID.randomUUID(), null, "", LocalDate.now(), "作业",
-                "ANALYZING", 42, 3, 1, false, "", "备注内容", "", now, now);
+                "ANALYZING", 42, 3, 1, false, "", "备注内容", "", "", now, now);
         when(repository.findTask(taskId, "user-1")).thenReturn(Optional.of(row));
         CurrentActor actor = new CurrentActor("user", "user-1", List.of());
 
@@ -175,7 +176,7 @@ class LearnTaskServiceTest {
         Instant now = Instant.now();
         LearnTaskRepository.TaskRow row = new LearnTaskRepository.TaskRow(taskId, "user-1", childId,
                 gradeId, 2, "", LocalDate.now(), "作业", "ANALYZED", 100, 1, 1,
-                false, "", "", "", now, now);
+                false, "", "", "", "", now, now);
         CurrentActor actor = new CurrentActor("user", "user-1", List.of());
         when(profileService.findGrade(childId, gradeId)).thenReturn(Optional.of(
                 new LearnGradeView(gradeId, "七年级", "数学", "人教版", "上册", true)));
@@ -240,6 +241,21 @@ class LearnTaskServiceTest {
     }
 
     @Test
+    void should_snapshot_effective_prompt_with_task_override_or_global() {
+        LearnSettingService settingService = mock(LearnSettingService.class);
+        when(settingService.recognizePromptExtra()).thenReturn("全局提示");
+        LearnAnalysisService analysis = new LearnAnalysisService(
+                mock(LearnTaskRepository.class), mock(LearnUploadStore.class),
+                mock(LearnRetrievalService.class), mock(ModelGateway.class),
+                mock(LearnImagePreprocessor.class), mock(LearnImageCropper.class),
+                mock(DeepSeekOcrClient.class), mock(LearnExamService.class),
+                settingService, new ObjectMapper(), mock(PlatformTransactionManager.class));
+
+        assertThat(analysis.effectivePromptFor("")).isEqualTo("全局提示");
+        assertThat(analysis.effectivePromptFor("作业专用")).isEqualTo("作业专用");
+    }
+
+    @Test
     void should_prefer_task_prompt_when_present() {
         assertThat(LearnAnalysisService.pickExtraPrompt("只标数学错题", "全局提示")).isEqualTo("只标数学错题");
         assertThat(LearnAnalysisService.pickExtraPrompt("  ", "全局提示")).isEqualTo("全局提示");
@@ -279,12 +295,12 @@ class LearnTaskServiceTest {
     private static LearnTaskRepository.TaskRow taskWithId(UUID id, String status, int analysisCount) {
         return new LearnTaskRepository.TaskRow(id, "user-1", UUID.randomUUID(), UUID.randomUUID(),
                 null, "", LocalDate.now(), "作业", status, 100, 1, analysisCount,
-                false, "", "", "", Instant.now(), Instant.now());
+                false, "", "", "", "", Instant.now(), Instant.now());
     }
 
     private static LearnTaskRepository.TaskRow task(String status, int analysisCount) {
         return new LearnTaskRepository.TaskRow(UUID.randomUUID(), "user-1", UUID.randomUUID(),
                 UUID.randomUUID(), null, "", LocalDate.now(), "作业", status, 100, 1, analysisCount,
-                false, "", "", "", Instant.now(), Instant.now());
+                false, "", "", "", "", Instant.now(), Instant.now());
     }
 }

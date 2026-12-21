@@ -210,10 +210,20 @@ export interface LearnCapabilities {
   canConfigure: boolean;
 }
 
+export interface PromptPreset {
+  id: string;
+  name: string;
+  content: string;
+}
+
 export interface LearnSettings {
   ocrRetries: number;
-  /** 识别补充提示词（ADR-0101，仅追加到视觉模型错题判定）。 */
+  /** 当前生效的识别补充提示词（ADR-0101/ADR-0118，仅追加到视觉模型错题判定）。 */
   recognizePromptExtra: string;
+  /** 当前生效的提示词预设 id（ADR-0118）。 */
+  recognizePromptActiveId: string;
+  /** 多条可选提示词预设（ADR-0118）。 */
+  recognizePromptPresets: PromptPreset[];
 }
 
 /** 教材解析任务（ADR-0041）：大文件在后台解析，前端轮询进度。 */
@@ -314,6 +324,8 @@ export interface Task {
   note: string;
   /** 作业专用识别提示词（ADR-0117）；空串表示使用设置里的全局提示词。 */
   recognizePromptExtra: string;
+  /** 识别时实际使用的提示词快照（ADR-0119），未识别为空串。 */
+  recognizePromptUsed: string;
   createdAt: string;
   updatedAt: string;
   images: TaskImage[];
@@ -553,7 +565,12 @@ export const learnApi = {
   settings: () =>
     learnFetch("/api/learn/settings").then(r => json<LearnSettings>(r, "SETTINGS_FAILED")),
 
-  updateSettings: (body: { ocrRetries: number; recognizePromptExtra: string }) =>
+  updateSettings: (body: {
+    ocrRetries: number;
+    recognizePromptPresets?: PromptPreset[];
+    recognizePromptActiveId?: string;
+    recognizePromptExtra?: string;
+  }) =>
     learnFetch("/api/learn/settings", jsonInit("PUT", body)).then(r =>
       json<LearnSettings>(r, "SETTINGS_FAILED"),
     ),

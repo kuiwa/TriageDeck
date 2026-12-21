@@ -1251,7 +1251,7 @@ V20 初始化 `('ocr_retries','1')`；缺失/非法值读取时回退默认 1。
 ```json
 { "id": "uuid", "childId": "uuid", "gradeId": "uuid", "title": "单元测验", "unitNo": 3, "unitLabel": "", "examDate": "2026-12-14",
   "status": "ANALYZED", "progress": 100, "imageCount": 2, "errorMessage": "", "note": "第五大题审题不清",
-  "recognizePromptExtra": "",
+  "recognizePromptExtra": "", "recognizePromptUsed": "",
   "createdAt": "…", "updatedAt": "…",
   "images": [{ "id": "uuid", "ordinal": 1, "fileName": "p1.jpg", "contentType": "image/jpeg", "byteSize": 12345 }],
   "annotations": [ { "id": "uuid", "imageId": "uuid", "x": 0.1, "y": 0.2, "w": 0.3, "h": 0.1,
@@ -1284,6 +1284,9 @@ V20 初始化 `('ocr_retries','1')`；缺失/非法值读取时回退默认 1。
 
 任务不存在或不属于当前用户返回 404。前端在任务 `ANALYZING` 时每 2 秒轮询本接口（页面隐藏时暂停，回到前台立即查一次，连续失败退避），
 状态进入终态后再拉一次 #38 详情。错误：401、403、404。
+
+`recognizePromptUsed` 为本次识别开始时实际使用的提示词快照（作业专用优先，否则为设置页当前生效预设；ADR-0119），
+仅在识别开始后写入；前端详情页仅对 `learn:configure` 用户展示。
 
 ### #39 `DELETE /api/learn/tasks/{taskId}`
 
@@ -1551,14 +1554,20 @@ question 含 id/number/blocks，读取时派生 `pageOrdinal`（所属页）、`
 
 ### #73 `GET /api/learn/settings`
 
-权限 `learn:configure`（仅 admin，由 Casbin 分配，ADR-0086 / ADR-0101）。返回全局设置
-`{ "ocrRetries": 0|1|2, "recognizePromptExtra": "..." }`（默认 1 与空串，对所有用户生效）。错误：401、403。
+权限 `learn:configure`（仅 admin，由 Casbin 分配，ADR-0086 / ADR-0101 / ADR-0118）。返回全局设置
+`{ "ocrRetries": 0|1|2, "recognizePromptExtra": "当前生效内容", "recognizePromptActiveId": "预设 id",
+"recognizePromptPresets": [ { "id": "uuid", "name": "数学", "content": "..." } ] }`（默认 1 与空列表，对所有用户生效）。
+旧数据只有单条提示词时自动合成为一条 `id=legacy` 的「默认提示词」。错误：401、403。
 
 ### #74 `PUT /api/learn/settings`
 
-权限 `learn:configure`。请求体 `{ "ocrRetries": 0|1|2, "recognizePromptExtra": "≤1000 字（可选，空串清空）" }`
-（越界或缺失返回 400 VALIDATION_FAILED），持久化到 `learn_setting` 并返回更新后的设置；
-`recognizePromptExtra` 仅追加到视觉模型错题判定提示词，下次识别/重新识别生效；作业级专用提示词（#82）优先于此处全局设置。错误：400、401、403。
+权限 `learn:configure`。请求体 `{ "ocrRetries": 0|1|2, "recognizePromptPresets": [{ "id", "name", "content" }],
+"recognizePromptActiveId": "预设 id" }`（越界或缺失返回 400 VALIDATION_FAILED；兼容旧的单条 `recognizePromptExtra`），
+持久化到 `learn_setting` 并返回更新后的设置：
+- 预设最多 20 条，每条 `name ≤ 50` 字、`content ≤ 1000` 字，空内容预设会被忽略；`id` 为空/重复时自动生成；
+- `recognizePromptActiveId` 必须匹配某条预设，否则回退第一条生效；无预设时为空串；
+- 生效预设内容同步写入 `recognize_prompt_extra`（`recognizePromptExtra` 即生效内容），仅追加到视觉模型错题判定提示词，
+  下次识别/重新识别生效；作业级专用提示词（#82）优先于此处全局设置。错误：400、401、403。
 
 ### #65 `GET /api/learn/tasks/{taskId}/assets/{assetId}`
 

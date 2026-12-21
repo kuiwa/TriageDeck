@@ -525,6 +525,11 @@ public class LearnAnalysisService {
         }
     }
 
+    /** 识别开始时用于记录快照的提示词：作业专用优先，否则全局生效项（ADR-0117 / ADR-0119）。 */
+    public String effectivePromptFor(String taskPrompt) {
+        return pickExtraPrompt(taskPrompt, settingService.recognizePromptExtra());
+    }
+
     /** 作业专用提示词优先，未设置时回退设置里的全局提示词（ADR-0117）。 */
     private String promptExtraFor(UUID taskId) {
         String taskExtra = taskRepository.findRecognizePromptExtra(taskId).orElse("");

@@ -40,6 +40,7 @@ public class LearnTaskRepository {
             String errorMessage,
             String note,
             String recognizePromptExtra,
+            String recognizePromptUsed,
             Instant createdAt,
             Instant updatedAt) {
     }
@@ -209,6 +210,17 @@ public class LearnTaskRepository {
                         .addValue("owner", ownerSubject)
                         .addValue("prompt", prompt == null ? "" : truncate(prompt, 1000))
                         .addValue("now", Timestamp.from(now))) > 0;
+    }
+
+    /** 识别开始时记录实际使用的提示词快照（ADR-0119）。 */
+    public void updateRecognizePromptUsed(UUID id, String prompt, Instant now) {
+        jdbc.update(
+                "update learn_upload_task set recognize_prompt_used = :prompt, updated_at = :now "
+                        + "where id = :id",
+                new MapSqlParameterSource()
+                        .addValue("id", id)
+                        .addValue("prompt", prompt == null ? "" : truncate(prompt, 1000))
+                        .addValue("now", Timestamp.from(now)));
     }
 
     public Optional<String> findRecognizePromptExtra(UUID id) {
@@ -693,6 +705,7 @@ public class LearnTaskRepository {
                 rs.getString("error_message"),
                 rs.getString("note"),
                 rs.getString("recognize_prompt_extra"),
+                rs.getString("recognize_prompt_used"),
                 rs.getTimestamp("created_at").toInstant(),
                 rs.getTimestamp("updated_at").toInstant());
     }

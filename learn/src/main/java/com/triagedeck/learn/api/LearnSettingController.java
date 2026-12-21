@@ -1,5 +1,7 @@
 package com.triagedeck.learn.api;
 
+import java.util.List;
+
 import com.triagedeck.learn.service.LearnSettingService;
 import com.triagedeck.platform.security.RequirePermission;
 
@@ -25,17 +27,28 @@ public class LearnSettingController {
     @GetMapping
     @RequirePermission(obj = "learn", act = "configure")
     public LearnSettingView get() {
-        return new LearnSettingView(service.ocrRetries(), service.recognizePromptExtra());
+        return view();
     }
 
     @PutMapping
     @RequirePermission(obj = "learn", act = "configure")
     public LearnSettingView update(@Valid @RequestBody LearnSettingUpdateRequest request) {
-        int retries = request.ocrRetries() == null
-                ? service.ocrRetries() : service.updateOcrRetries(request.ocrRetries());
-        String extra = request.recognizePromptExtra() == null
-                ? service.recognizePromptExtra()
-                : service.updateRecognizePromptExtra(request.recognizePromptExtra());
-        return new LearnSettingView(retries, extra);
+        if (request.ocrRetries() != null) {
+            service.updateOcrRetries(request.ocrRetries());
+        }
+        if (request.recognizePromptPresets() != null) {
+            List<LearnPromptPresetView> presets = request.recognizePromptPresets().stream()
+                    .map(item -> new LearnPromptPresetView(item.id(), item.name(), item.content()))
+                    .toList();
+            service.updatePromptPresets(presets, request.recognizePromptActiveId());
+        } else if (request.recognizePromptExtra() != null) {
+            service.updateRecognizePromptExtra(request.recognizePromptExtra());
+        }
+        return view();
+    }
+
+    private LearnSettingView view() {
+        return new LearnSettingView(service.ocrRetries(), service.recognizePromptExtra(),
+                service.recognizePromptActiveId(), service.recognizePromptPresets());
     }
 }

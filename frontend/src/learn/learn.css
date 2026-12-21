@@ -3161,3 +3161,89 @@ body,
   white-space: pre-wrap;
   word-break: break-word;
 }
+
+.learn-task-prompt-note {
+  border-left-color: #3b5bdb;
+  background: #eef2ff;
+  color: #1e3a8a;
+}
+
+.learn-task-note-label {
+  font-weight: 600;
+}
+
+/* 提示词预设列表（ADR-0118） */
+.learn-prompt-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.learn-prompt-preset-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 140px;
+  max-width: 220px;
+  padding: 8px 12px;
+  border: 1px solid #dbe1f5;
+  border-left: 4px solid #94a3b8;
+  border-radius: 8px;
+  background: #fff;
+  cursor: pointer;
+  text-align: left;
+}
+
+.learn-prompt-preset-tile strong {
+  font-size: 13px;
+  color: #1f2937;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 190px;
+}
+
+.learn-prompt-preset-tile small {
+  font-size: 11px;
+  color: #6b7280;
+}
+
+.learn-prompt-preset-tile.active {
+  border-color: #3b5bdb;
+  background: #eef2ff;
+}
+
+.learn-prompt-preset-tile.enabled {
+  border-left-color: #16a34a;
+}
+
+.learn-prompt-preset-tile.enabled small {
+  color: #15803d;
+  font-weight: 600;
+}
+
+.learn-prompt-preset-add {
+  border-left-color: #3b5bdb;
+  border-style: dashed;
+}
+
+.learn-prompt-preset-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  margin: 8px 0;
+}
+
+.learn-prompt-preset-name {
+  flex: 1 1 220px;
+  min-width: 160px;
+  max-width: 360px;
+  border: 1px solid #d7dae5;
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 14px;
+}

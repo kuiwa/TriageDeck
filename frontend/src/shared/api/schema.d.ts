@@ -1972,6 +1972,8 @@ export interface components {
             note?: string;
             /** @description 作业专用识别提示词（ADR-0117） */
             recognizePromptExtra?: string;
+            /** @description 识别时实际使用的提示词快照（ADR-0119） */
+            recognizePromptUsed?: string;
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
@@ -2080,14 +2082,25 @@ export interface components {
             afterBlockId?: string | null;
             text: string;
         };
+        LearnPromptPresetView: {
+            id: string;
+            name: string;
+            content: string;
+        };
         LearnSettingView: {
             ocrRetries: number;
-            /** @description 识别补充提示词（仅追加到视觉模型错题判定，ADR-0101） */
+            /** @description 当前生效的识别补充提示词（ADR-0101/0118） */
             recognizePromptExtra: string;
+            /** @description 当前生效的提示词预设 id（ADR-0118） */
+            recognizePromptActiveId: string;
+            recognizePromptPresets: components["schemas"]["LearnPromptPresetView"][];
         };
         LearnSettingUpdateRequest: {
             ocrRetries: number;
+            /** @description 兼容旧客户端：单条提示词 */
             recognizePromptExtra?: string;
+            recognizePromptActiveId?: string;
+            recognizePromptPresets?: components["schemas"]["LearnPromptPresetView"][];
         };
         ExamPage: {
             /** Format: uuid */
