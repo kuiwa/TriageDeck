@@ -25,6 +25,7 @@ public record LearnTaskView(
         boolean deprecated,
         String errorMessage,
         String note,
+        String recognizePromptExtra,
         Instant createdAt,
         Instant updatedAt,
         List<LearnImageView> images,

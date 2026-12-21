@@ -119,6 +119,7 @@ function summaryToTask(item: TaskSummary): Task {
     deprecated: item.deprecated ?? false,
     errorMessage: "",
     note: "",
+    recognizePromptExtra: "",
     createdAt: item.createdAt,
     updatedAt: item.createdAt,
     images: [],
@@ -539,6 +540,7 @@ export function LearnApp() {
           }}
           tasks={tasks}
           activeTask={activeTask}
+          canConfigure={canConfigure}
           onSelectTask={setActiveTaskId}
           onTaskStatus={(taskId, patch) =>
             setTasks(prev => prev.map(t => (t.id === taskId ? { ...t, ...patch } : t)))
@@ -1244,6 +1246,8 @@ function TasksPanel(props: {
   onOcrPurposeChange: (value: string) => void;
   tasks: Task[];
   activeTask: Task | null;
+  /** 是否可管理设置（learn:configure）：控制作业专用识别提示词入口显隐（ADR-0117）。 */
+  canConfigure: boolean;
   onSelectTask: (id: string | null) => void;
   onTaskStatus: (taskId: string, patch: Partial<Pick<Task, "status" | "progress" | "errorMessage">>) => void;
   onReload: (childId: string | null, taskId?: string) => Promise<void>;
@@ -1289,6 +1293,9 @@ function TasksPanel(props: {
   const [noteOpen, setNoteOpen] = useState(false);
   const [noteDraft, setNoteDraft] = useState("");
   const [noteSaving, setNoteSaving] = useState(false);
+  const [promptOpen, setPromptOpen] = useState(false);
+  const [promptDraft, setPromptDraft] = useState("");
+  const [promptSaving, setPromptSaving] = useState(false);
 
   const child = props.children.find(c => c.id === props.activeChildId) ?? null;
   const effectiveGrade = child?.grades.find(g => g.effective) ?? null;
@@ -1542,6 +1549,27 @@ function TasksPanel(props: {
       props.onError(e instanceof Error ? e.message : String(e));
     } finally {
       setNoteSaving(false);
+    }
+  };
+
+  const taskRecognized = (task: Task) =>
+    task.analysisCount > 0
+    || task.status === "ANALYZING"
+    || task.status === "ANALYZED"
+    || task.status === "SUMMARIZED";
+
+  const saveTaskPrompt = async () => {
+    const task = props.activeTask;
+    if (!task || promptSaving) return;
+    setPromptSaving(true);
+    try {
+      await learnApi.updateTaskPrompt(task.id, promptDraft);
+      setPromptOpen(false);
+      await props.onReload(props.activeChildId, task.id);
+    } catch (e) {
+      props.onError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setPromptSaving(false);
     }
   };
 
@@ -2154,6 +2182,23 @@ function TasksPanel(props: {
                   >
                     备注{props.activeTask.note ? "（已填）" : ""}
                   </button>
+                  {props.canConfigure && (
+                    <button
+                      className="learn-secondary"
+                      disabled={taskRecognized(props.activeTask)}
+                      title={
+                        taskRecognized(props.activeTask)
+                          ? "该作业已识别，不能修改专用提示词"
+                          : "设置本次作业专用的 LLM 识别提示词，覆盖设置页的全局提示词"
+                      }
+                      onClick={() => {
+                        setPromptDraft(props.activeTask?.recognizePromptExtra ?? "");
+                        setPromptOpen(true);
+                      }}
+                    >
+                      专用提示词{props.activeTask.recognizePromptExtra ? "（已设置）" : ""}
+                    </button>
+                  )}
                   <button
                     className="learn-secondary"
                     title="按当前教材与单元重新关联未挂章节的错题"
@@ -2389,6 +2434,48 @@ function TasksPanel(props: {
               </button>
               <button type="button" className="learn-secondary" onClick={() => setEditingMeta(false)}>
                 取消
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {promptOpen && (
+        <Modal
+          title="专用识别提示词"
+          ariaLabel="专用识别提示词"
+          closeLabel="关闭"
+          onClose={() => setPromptOpen(false)}
+          overlayClassName="learn-dialog-overlay"
+          dialogClassName="learn-dialog"
+          headerClassName="learn-dialog-header"
+        >
+          <div className="learn-form vertical learn-dialog-body">
+            <p className="learn-hint">
+              仅用于本次作业的错题识别，覆盖「设置」页里的全局提示词；留空则使用全局提示词。识别开始后不能再修改。
+            </p>
+            <label>
+              提示词内容（≤1000 字）
+              <textarea
+                autoFocus
+                rows={8}
+                maxLength={1000}
+                value={promptDraft}
+                onChange={e => setPromptDraft(e.target.value)}
+                placeholder="例如：只标注数学计算题中老师画红叉的题目，忽略口算题……"
+              />
+            </label>
+            <div className="learn-dialog-actions">
+              <button type="button" className="learn-secondary" onClick={() => setPromptOpen(false)}>
+                取消
+              </button>
+              <button
+                type="button"
+                className="learn-primary"
+                disabled={promptSaving}
+                onClick={() => void saveTaskPrompt()}
+              >
+                {promptSaving ? "保存中…" : "保存"}
               </button>
             </div>
           </div>

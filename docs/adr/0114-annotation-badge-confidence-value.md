@@ -28,5 +28,5 @@
 
 ## 提交记录
 
-- commit-id：（待回填）
+- commit-id：92cf8d6
 - 提交信息：`feat(learn): 标记框显示 AI 置信度数值 [ai-generated]`

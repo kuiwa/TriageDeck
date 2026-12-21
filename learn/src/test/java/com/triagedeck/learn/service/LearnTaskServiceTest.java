@@ -46,7 +46,7 @@ class LearnTaskServiceTest {
         LearnTaskRepository.TaskRow deprecated = new LearnTaskRepository.TaskRow(
                 UUID.randomUUID(), "user-1", UUID.randomUUID(), UUID.randomUUID(),
                 null, "", LocalDate.now(), "作业", "ANALYZED", 100, 1, 1,
-                true, "", "", Instant.now(), Instant.now());
+                true, "", "", "", Instant.now(), Instant.now());
 
         assertThat(LearnTaskService.canPurge(active)).isFalse();
         assertThat(LearnTaskService.canPurge(deprecated)).isTrue();
@@ -59,7 +59,7 @@ class LearnTaskServiceTest {
         Instant now = Instant.now();
         LearnTaskRepository.TaskRow row = new LearnTaskRepository.TaskRow(taskId, "user-1",
                 UUID.randomUUID(), UUID.randomUUID(), null, "", LocalDate.now(), "作业",
-                "ANALYZING", 42, 3, 1, false, "", "备注内容", now, now);
+                "ANALYZING", 42, 3, 1, false, "", "备注内容", "", now, now);
         when(repository.findTask(taskId, "user-1")).thenReturn(Optional.of(row));
         CurrentActor actor = new CurrentActor("user", "user-1", List.of());
 
@@ -175,7 +175,7 @@ class LearnTaskServiceTest {
         Instant now = Instant.now();
         LearnTaskRepository.TaskRow row = new LearnTaskRepository.TaskRow(taskId, "user-1", childId,
                 gradeId, 2, "", LocalDate.now(), "作业", "ANALYZED", 100, 1, 1,
-                false, "", "", now, now);
+                false, "", "", "", now, now);
         CurrentActor actor = new CurrentActor("user", "user-1", List.of());
         when(profileService.findGrade(childId, gradeId)).thenReturn(Optional.of(
                 new LearnGradeView(gradeId, "七年级", "数学", "人教版", "上册", true)));
@@ -213,6 +213,39 @@ class LearnTaskServiceTest {
         assertThat(kept.knowledgePointId()).isEqualTo(point);
     }
 
+    @Test
+    void should_reject_updating_prompt_after_recognized() {
+        LearnTaskRepository repository = mock(LearnTaskRepository.class);
+        UUID taskId = UUID.randomUUID();
+        when(repository.findTask(taskId, "user-1"))
+                .thenReturn(Optional.of(taskWithId(taskId, "ANALYZED", 1)));
+        CurrentActor actor = new CurrentActor("user", "user-1", List.of());
+
+        assertThatThrownBy(() -> serviceWith(repository).updateRecognizePrompt(actor, taskId, "只标红叉"))
+                .isInstanceOfSatisfying(ResponseStatusException.class, error ->
+                        assertThat(error.getStatusCode()).isEqualTo(HttpStatus.CONFLICT));
+    }
+
+    @Test
+    void should_reject_too_long_task_prompt() {
+        LearnTaskRepository repository = mock(LearnTaskRepository.class);
+        UUID taskId = UUID.randomUUID();
+        when(repository.findTask(taskId, "user-1"))
+                .thenReturn(Optional.of(taskWithId(taskId, "PENDING", 0)));
+        CurrentActor actor = new CurrentActor("user", "user-1", List.of());
+
+        assertThatThrownBy(() -> serviceWith(repository).updateRecognizePrompt(actor, taskId, "长".repeat(1001)))
+                .isInstanceOfSatisfying(ResponseStatusException.class, error ->
+                        assertThat(error.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST));
+    }
+
+    @Test
+    void should_prefer_task_prompt_when_present() {
+        assertThat(LearnAnalysisService.pickExtraPrompt("只标数学错题", "全局提示")).isEqualTo("只标数学错题");
+        assertThat(LearnAnalysisService.pickExtraPrompt("  ", "全局提示")).isEqualTo("全局提示");
+        assertThat(LearnAnalysisService.pickExtraPrompt("", "  ")).isEmpty();
+    }
+
     private static LearnTaskService serviceWith(LearnTaskRepository repository) {
         return serviceWith(repository, mock(LearnExamService.class));
     }
@@ -246,12 +279,12 @@ class LearnTaskServiceTest {
     private static LearnTaskRepository.TaskRow taskWithId(UUID id, String status, int analysisCount) {
         return new LearnTaskRepository.TaskRow(id, "user-1", UUID.randomUUID(), UUID.randomUUID(),
                 null, "", LocalDate.now(), "作业", status, 100, 1, analysisCount,
-                false, "", "", Instant.now(), Instant.now());
+                false, "", "", "", Instant.now(), Instant.now());
     }
 
     private static LearnTaskRepository.TaskRow task(String status, int analysisCount) {
         return new LearnTaskRepository.TaskRow(UUID.randomUUID(), "user-1", UUID.randomUUID(),
                 UUID.randomUUID(), null, "", LocalDate.now(), "作业", status, 100, 1, analysisCount,
-                false, "", "", Instant.now(), Instant.now());
+                false, "", "", "", Instant.now(), Instant.now());
     }
 }

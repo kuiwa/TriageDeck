@@ -312,6 +312,8 @@ export interface Task {
   errorMessage: string;
   /** 作业备注（ADR-0113）。 */
   note: string;
+  /** 作业专用识别提示词（ADR-0117）；空串表示使用设置里的全局提示词。 */
+  recognizePromptExtra: string;
   createdAt: string;
   updatedAt: string;
   images: TaskImage[];
@@ -624,6 +626,10 @@ export const learnApi = {
   /** 识别轮询用的轻量状态（ADR-0107）。 */
   taskStatus: (taskId: string) =>
     learnFetch(`/api/learn/tasks/${taskId}/status`).then(r => json<TaskStatusView>(r, "TASK_FAILED")),
+  updateTaskPrompt: (taskId: string, recognizePromptExtra: string) =>
+    learnFetch(`/api/learn/tasks/${taskId}/recognize-prompt`, jsonInit("PUT", { recognizePromptExtra })).then(r =>
+      json<Task>(r, "TASK_FAILED"),
+    ),
   updateTaskNote: (taskId: string, note: string) =>
     learnFetch(`/api/learn/tasks/${taskId}/note`, jsonInit("PUT", { note })).then(r =>
       json<Task>(r, "TASK_FAILED"),

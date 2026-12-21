@@ -1082,6 +1082,31 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /api/learn/tasks/{taskId}/recognize-prompt:
+    put:
+      tags: [learn]
+      operationId: updateLearnTaskRecognizePrompt
+      summary: 设置/清空作业专用识别提示词（#82，权限 learn:configure；ADR-0117）
+      description: 识别开始后不可修改（409）；复制作业时一并复制；未设置时回退全局设置提示词。
+      parameters:
+        - { name: taskId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LearnTaskPromptRequest' }
+      responses:
+        '200':
+          description: 更新后的任务详情
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LearnTaskView' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 作业已识别，不能修改专用提示词 }
+
   /api/learn/tasks/{taskId}/note:
     put:
       tags: [learn]
@@ -2699,6 +2724,7 @@ components:
         deprecated: { type: boolean, description: "废弃标记（ADR-0061 #104）" }
         errorMessage: { type: string }
         note: { type: string, maxLength: 2000, description: "作业备注（ADR-0113）" }
+        recognizePromptExtra: { type: string, maxLength: 1000, description: "作业专用识别提示词（ADR-0117）" }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
         images:
@@ -2731,6 +2757,11 @@ components:
         recall: { type: number }
         precision: { type: number }
         accuracy: { type: number }
+
+    LearnTaskPromptRequest:
+      type: object
+      properties:
+        recognizePromptExtra: { type: string, maxLength: 1000 }
 
     LearnTaskNoteRequest:
       type: object

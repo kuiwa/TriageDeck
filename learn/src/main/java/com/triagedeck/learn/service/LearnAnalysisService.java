@@ -126,13 +126,14 @@ public class LearnAnalysisService {
             boolean modelUsable = modelGateway.isConfigured(modelId)
                     && !modelGateway.visionModelName(modelId).isBlank();
             String modelNote = modelUsable ? "" : "vision model not configured";
+            String promptExtra = promptExtraFor(taskId);
             int total = images.size();
             List<List<Candidate>> pageCandidates = new ArrayList<>(total);
             boolean anySignal = false;
             for (int i = 0; i < total; i++) {
                 LearnTaskRepository.ImageRow image = images.get(i);
                 ImageResult result = analyzeImage(taskId, image, subject, grade, modelId,
-                        modelUsable, purpose, textbookId, unitPrefix);
+                        modelUsable, purpose, textbookId, unitPrefix, promptExtra);
                 anySignal |= result.signal();
                 pageCandidates.add(result.items());
                 int progress = (int) Math.round((i + 1) * 95.0 / total);
@@ -181,8 +182,9 @@ public class LearnAnalysisService {
             boolean modelUsable = modelGateway.isConfigured(modelId)
                     && !modelGateway.visionModelName(modelId).isBlank();
             String modelNote = modelUsable ? "" : "vision model not configured";
+            String promptExtra = promptExtraFor(taskId);
             ImageResult result = analyzeImage(taskId, image, subject, grade, modelId,
-                    modelUsable, purpose, textbookId, unitPrefix);
+                    modelUsable, purpose, textbookId, unitPrefix, promptExtra);
             Map<UUID, List<PendingAnnotation>> pendingByImage = new LinkedHashMap<>();
             if (!result.items().isEmpty()) {
                 List<PendingAnnotation> list = new ArrayList<>(result.items().size());
@@ -207,7 +209,7 @@ public class LearnAnalysisService {
     private ImageResult analyzeImage(UUID taskId, LearnTaskRepository.ImageRow image,
                                      String subject, String grade, String modelId,
                                      boolean modelUsable, String purpose,
-                                     UUID textbookId, String unitPrefix) {
+                                     UUID textbookId, String unitPrefix, String promptExtra) {
         Path path;
         try {
             path = uploadStore.resolve(image.storagePath());
@@ -243,7 +245,7 @@ public class LearnAnalysisService {
         String note = ocrNote(ocr);
         if (modelUsable) {
             if (candidates.isEmpty()) {
-                Optional<String> reply = modelGateway.describeImage(modelId, withExtraPrompt(FULL_SYSTEM),
+                Optional<String> reply = modelGateway.describeImage(modelId, withExtraPrompt(FULL_SYSTEM, promptExtra),
                         "请识别这张" + (subject.isBlank() ? "" : subject)
                                 + (grade.isBlank() ? "" : grade) + "试卷里的错题，按要求输出 JSON。",
                         prepared, image.contentType());
@@ -255,7 +257,8 @@ public class LearnAnalysisService {
             } else {
                 List<Candidate> adjudicated = new ArrayList<>(candidates.size());
                 for (Candidate candidate : candidates) {
-                    adjudicated.add(adjudicate(image, prepared, modelId, candidate).orElse(candidate));
+                    adjudicated.add(adjudicate(image, prepared, modelId, candidate, promptExtra)
+                            .orElse(candidate));
                 }
                 candidates = adjudicated;
                 signal = true;
@@ -522,9 +525,23 @@ public class LearnAnalysisService {
         }
     }
 
-    /** 追加管理员配置的识别补充提示（ADR-0101）；只影响视觉模型判定，不改 JSON 输出契约。 */
-    private String withExtraPrompt(String base) {
-        String extra = settingService.recognizePromptExtra();
+    /** 作业专用提示词优先，未设置时回退设置里的全局提示词（ADR-0117）。 */
+    private String promptExtraFor(UUID taskId) {
+        String taskExtra = taskRepository.findRecognizePromptExtra(taskId).orElse("");
+        return LearnAnalysisService.pickExtraPrompt(taskExtra, settingService.recognizePromptExtra());
+    }
+
+    static String pickExtraPrompt(String taskExtra, String globalExtra) {
+        String value = taskExtra == null ? "" : taskExtra.strip();
+        if (!value.isEmpty()) {
+            return value;
+        }
+        String fallback = globalExtra == null ? "" : globalExtra.strip();
+        return fallback;
+    }
+
+    /** 追加识别补充提示（ADR-0101/ADR-0117）；只影响视觉模型判定，不改 JSON 输出契约。 */
+    private String withExtraPrompt(String base, String extra) {
         if (extra == null || extra.isBlank()) {
             return base;
         }
@@ -548,13 +565,13 @@ public class LearnAnalysisService {
     }
 
     private Optional<Candidate> adjudicate(LearnTaskRepository.ImageRow image, byte[] prepared,
-                                           String modelId, Candidate candidate) {
+                                           String modelId, Candidate candidate, String promptExtra) {
         Optional<byte[]> crop = imageCropper.crop(prepared, candidate.x(), candidate.y(),
                 candidate.w(), candidate.h());
         if (crop.isEmpty()) {
             return Optional.empty();
         }
-        Optional<String> reply = modelGateway.describeImage(modelId, withExtraPrompt(CROP_SYSTEM),
+        Optional<String> reply = modelGateway.describeImage(modelId, withExtraPrompt(CROP_SYSTEM, promptExtra),
                 "请判断这道题是否被老师判错，按要求输出 JSON。", crop.get(), "image/jpeg");
         if (reply.isEmpty()) {
             return Optional.empty();

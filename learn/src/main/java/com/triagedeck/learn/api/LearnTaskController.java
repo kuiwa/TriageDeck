@@ -83,6 +83,15 @@ public class LearnTaskController {
         return service.taskStatus(actor, taskId);
     }
 
+    /** 作业专用识别提示词（ADR-0117，权限同设置页 learn:configure）。 */
+    @PutMapping("/api/learn/tasks/{taskId}/recognize-prompt")
+    @RequirePermission(obj = "learn", act = "configure")
+    public LearnTaskView updateRecognizePrompt(@AuthenticationPrincipal CurrentActor actor,
+                                               @PathVariable UUID taskId,
+                                               @Valid @RequestBody LearnTaskPromptRequest request) {
+        return service.updateRecognizePrompt(actor, taskId, request.recognizePromptExtra());
+    }
+
     /** 修改作业备注（ADR-0113）。 */
     @PutMapping("/api/learn/tasks/{taskId}/note")
     @RequirePermission(obj = "learn", act = "write")

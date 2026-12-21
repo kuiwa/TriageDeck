@@ -44,5 +44,5 @@
 
 ## 提交记录
 
-- commit-id：（待回填）
+- commit-id：92cf8d6
 - 提交信息：`feat(learn): 作业详情支持删除图片并清理对应识别结果与试卷内容 [ai-generated]`

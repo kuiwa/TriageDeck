@@ -214,6 +214,29 @@ public class LearnTaskService {
         return detail(actor, taskId);
     }
 
+    /** 作业专用识别提示词（ADR-0117）：识别开始后不可再改；空串表示使用全局设置。 */
+    @Transactional
+    public LearnTaskView updateRecognizePrompt(CurrentActor actor, UUID taskId, String prompt) {
+        LearnTaskRepository.TaskRow task = requireTask(actor, taskId);
+        if (isRecognizedOrAnalyzing(task)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "已识别，不能修改专用提示词");
+        }
+        String value = prompt == null ? "" : prompt.strip();
+        if (value.length() > 1000) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        }
+        taskRepository.updateRecognizePrompt(taskId, actor.subject(), value, Instant.now());
+        log.info("action=learn_task_prompt_updated taskId={} length={}", taskId, value.length());
+        return detail(actor, taskId);
+    }
+
+    static boolean isRecognizedOrAnalyzing(LearnTaskRepository.TaskRow task) {
+        return task.analysisCount() > 0
+                || LearnTaskStatus.ANALYZING.name().equals(task.status())
+                || LearnTaskStatus.ANALYZED.name().equals(task.status())
+                || LearnTaskStatus.SUMMARIZED.name().equals(task.status());
+    }
+
     /** 修改作业备注（ADR-0113）：仅记录文字，不影响任务状态与标注。 */
     @Transactional
     public LearnTaskView updateNote(CurrentActor actor, UUID taskId, String note) {
@@ -290,6 +313,10 @@ public class LearnTaskService {
         Instant now = Instant.now();
         taskRepository.insertTask(newId, actor.subject(), source.childId(), source.gradeId(),
                 source.unitNo(), source.unitLabel(), source.examDate(), title, now);
+        if (source.recognizePromptExtra() != null && !source.recognizePromptExtra().isBlank()) {
+            taskRepository.updateRecognizePrompt(newId, actor.subject(),
+                    source.recognizePromptExtra(), now);
+        }
         int copied = 0;
         for (LearnTaskRepository.ImageRow image : taskRepository.findImages(taskId)) {
             byte[] bytes;
@@ -401,6 +428,7 @@ public class LearnTaskService {
                 task.analysisCount(), canAnalyzeNow, task.deprecated(),
                 task.errorMessage(),
                 task.note(),
+                task.recognizePromptExtra(),
                 task.createdAt(), task.updatedAt(),
                 imageRows.stream()
                         .map(image -> new LearnImageView(image.id(), image.ordinal(), image.fileName(),
