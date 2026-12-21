@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { imageObjectUrl, learnApi, type Annotation, type Chapter, type Task, type TaskImage } from "../api";
+import { imageObjectUrl, learnApi, learnErrorMessage, type Annotation, type Chapter, type Task, type TaskImage } from "../api";
 
 /**
  * 在原图上查看/标注错题（ADR-0051 / ADR-0052）。
@@ -217,7 +217,7 @@ export function AnnotationCanvas(props: {
       .then(url => {
         if (active) setImageUrl(url);
       })
-      .catch(e => props.onError(e instanceof Error ? e.message : String(e)));
+      .catch(e => props.onError(learnErrorMessage(e)));
     const next = task.images[imageIndex + 1];
     if (next) {
       void imageObjectUrl(task.id, next.id).catch(() => undefined);
@@ -507,7 +507,7 @@ export function AnnotationCanvas(props: {
       await props.onChanged();
       return true;
     } catch (e) {
-      props.onError(e instanceof Error ? e.message : String(e));
+      props.onError(learnErrorMessage(e));
       return false;
     }
   };
@@ -541,7 +541,7 @@ export function AnnotationCanvas(props: {
       await props.onChanged();
       return true;
     } catch (e) {
-      props.onError(e instanceof Error ? e.message : String(e));
+      props.onError(learnErrorMessage(e));
       return false;
     }
   };
@@ -729,7 +729,7 @@ export function AnnotationCanvas(props: {
       updatePending(selected.id, null);
       await props.onChanged();
     } catch (e) {
-      props.onError(e instanceof Error ? e.message : String(e));
+      props.onError(learnErrorMessage(e));
     } finally {
       setRecognizing(false);
     }
@@ -773,7 +773,7 @@ export function AnnotationCanvas(props: {
       dragStart.current = null;
       await props.onChanged();
     } catch (e) {
-      props.onError(e instanceof Error ? e.message : String(e));
+      props.onError(learnErrorMessage(e));
     }
   };
 
@@ -784,7 +784,7 @@ export function AnnotationCanvas(props: {
       await learnApi.analyzeImage(task.id, image.id, props.modelId, props.purpose);
       await props.onChanged();
     } catch (e) {
-      props.onError(e instanceof Error ? e.message : String(e));
+      props.onError(learnErrorMessage(e));
     } finally {
       setSingleBusy(false);
     }
@@ -805,7 +805,7 @@ export function AnnotationCanvas(props: {
         props.onError(`有 ${failedCount} 个框未能识别文字，请手动修改题目`);
       }
     } catch (e) {
-      props.onError(e instanceof Error ? e.message : String(e));
+      props.onError(learnErrorMessage(e));
     } finally {
       setBatchRecognizing(false);
     }
@@ -934,7 +934,7 @@ export function AnnotationCanvas(props: {
       setImageIndex(overIndex);
       await props.onChanged();
     } catch (e) {
-      props.onError(e instanceof Error ? e.message : String(e));
+      props.onError(learnErrorMessage(e));
     }
   };
 

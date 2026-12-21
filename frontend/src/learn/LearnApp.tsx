@@ -10,6 +10,7 @@ import {
 } from "./userManager";
 import {
   learnApi,
+  learnErrorMessage,
   currentToken,
   type Annotation,
   type Child,
@@ -389,7 +390,7 @@ export function LearnApp() {
 
   useEffect(() => {
     if (!ready) return;
-    void refreshChildren().catch(e => setError(String(e)));
+    void refreshChildren().catch(e => setError(learnErrorMessage(e)));
   }, [ready]);
 
   // 任务列表首屏不展示（需先选档案标签），等 children 就绪后再在空闲时加载（ADR-0108）
@@ -403,7 +404,7 @@ export function LearnApp() {
           if (active) setTasks(page.items.map(summaryToTask));
         })
         .catch(e => {
-          if (active) setError(String(e));
+          if (active) setError(learnErrorMessage(e));
         });
     });
     return () => {
@@ -426,7 +427,7 @@ export function LearnApp() {
         setTasks(prev => prev.map(t => (t.id === fresh.id ? withDetail : t)));
       })
       .catch(e => {
-        if (active) setError(e instanceof Error ? e.message : String(e));
+        if (active) setError(learnErrorMessage(e));
       });
     return () => {
       active = false;
@@ -701,7 +702,7 @@ function ProfileSection(props: {
         checked: false,
       });
     } catch (e) {
-      props.onError(e instanceof Error ? e.message : String(e));
+      props.onError(learnErrorMessage(e));
     }
   };
 
@@ -721,7 +722,7 @@ function ProfileSection(props: {
       setExpandedChildId(null);
       await props.onChanged();
     } catch (e) {
-      props.onError(e instanceof Error ? e.message : String(e));
+      props.onError(learnErrorMessage(e));
     }
   };
 
@@ -738,7 +739,7 @@ function ProfileSection(props: {
         checked: false,
       });
     } catch (e) {
-      props.onError(e instanceof Error ? e.message : String(e));
+      props.onError(learnErrorMessage(e));
     }
   };
 
@@ -758,7 +759,7 @@ function ProfileSection(props: {
       props.onSelectGrade(null);
       await props.onChanged();
     } catch (e) {
-      props.onError(e instanceof Error ? e.message : String(e));
+      props.onError(learnErrorMessage(e));
     }
   };
 
@@ -783,7 +784,7 @@ function ProfileSection(props: {
       await action();
       await props.onChanged();
     } catch (e) {
-      props.onError(e instanceof Error ? e.message : String(e));
+      props.onError(learnErrorMessage(e));
     }
   };
 
@@ -1443,7 +1444,7 @@ function TasksPanel(props: {
       await action();
       await props.onReload(props.activeChildId, taskId);
     } catch (e) {
-      props.onError(e instanceof Error ? e.message : String(e));
+      props.onError(learnErrorMessage(e));
     }
   };
 
@@ -1618,7 +1619,7 @@ function TasksPanel(props: {
       setUploadHint(hints.join("；"));
       await props.onReload(props.activeChildId);
     } catch (e) {
-      props.onError(e instanceof Error ? e.message : String(e));
+      props.onError(learnErrorMessage(e));
     } finally {
       setUploadPercent(null);
     }
@@ -1653,7 +1654,7 @@ function TasksPanel(props: {
       setSummary(null);
       await props.onReload(props.activeChildId);
     } catch (e) {
-      props.onError(e instanceof Error ? e.message : String(e));
+      props.onError(learnErrorMessage(e));
     }
   };
 
@@ -1727,7 +1728,7 @@ function TasksPanel(props: {
         setReportPrintSeq(prev => prev + 1);
       });
     } catch (e) {
-      props.onError(e instanceof Error ? e.message : String(e));
+      props.onError(learnErrorMessage(e));
     } finally {
       setWrongBookLoading(false);
     }
@@ -1742,7 +1743,7 @@ function TasksPanel(props: {
       props.onSelectTask(null);
       await props.onReload(props.activeChildId);
     } catch (e) {
-      props.onError(e instanceof Error ? e.message : String(e));
+      props.onError(learnErrorMessage(e));
     }
   };
   // 切换作业时若当前仍在试卷标签（非图片），直接允许挂载该作业的试卷视图
@@ -2154,7 +2155,7 @@ function TasksPanel(props: {
                           await props.onReload(props.activeChildId, copied.id);
                           props.onSelectTask(copied.id);
                         } catch (e) {
-                          props.onError(e instanceof Error ? e.message : String(e));
+                          props.onError(learnErrorMessage(e));
                         }
                       })()
                     }
@@ -2683,7 +2684,7 @@ function StageReportDialog(props: {
       await props.onGenerated();
       props.onClose();
     } catch (e) {
-      props.onError(e instanceof Error ? e.message : String(e));
+      props.onError(learnErrorMessage(e));
     } finally {
       setGenerating(false);
       setProgressText("");
@@ -2945,7 +2946,7 @@ function SettingsPanel(props: { onError: (message: string) => void }) {
       .catch(e => {
         if (!active) return;
         setLoaded(true);
-        props.onError(e instanceof Error ? e.message : String(e));
+        props.onError(learnErrorMessage(e));
       });
     return () => {
       active = false;
@@ -2964,7 +2965,7 @@ function SettingsPanel(props: { onError: (message: string) => void }) {
       applySettings(value);
       setSaved("retries");
     } catch (e) {
-      props.onError(e instanceof Error ? e.message : String(e));
+      props.onError(learnErrorMessage(e));
     } finally {
       setSavingRetries(false);
     }
@@ -2982,7 +2983,7 @@ function SettingsPanel(props: { onError: (message: string) => void }) {
       applySettings(value);
       setSaved("prompt");
     } catch (e) {
-      props.onError(e instanceof Error ? e.message : String(e));
+      props.onError(learnErrorMessage(e));
     } finally {
       setSavingPrompt(false);
     }
@@ -3001,7 +3002,7 @@ function SettingsPanel(props: { onError: (message: string) => void }) {
       applySettings(value);
       setSaved("prompt");
     } catch (e) {
-      props.onError(e instanceof Error ? e.message : String(e));
+      props.onError(learnErrorMessage(e));
     } finally {
       setSavingPrompt(false);
     }
@@ -3248,7 +3249,7 @@ function TextbookPanel(props: {
   };
 
   const reload = () =>
-    learnApi.textbooks().then(setTextbooks).catch(e => props.onError(String(e)));
+    learnApi.textbooks().then(setTextbooks).catch(e => props.onError(learnErrorMessage(e)));
 
   const reloadJobs = () =>
     learnApi.textbookJobs(5).then(setJobs).catch(() => undefined);
@@ -3281,7 +3282,7 @@ function TextbookPanel(props: {
         }
         return next.status === "PENDING" || next.status === "PARSING";
       } catch (e) {
-        props.onError(e instanceof Error ? e.message : String(e));
+        props.onError(learnErrorMessage(e));
         setJob(null);
         return false;
       }
@@ -3289,7 +3290,7 @@ function TextbookPanel(props: {
     1500,
   );
 
-  const fail = (e: unknown) => props.onError(e instanceof Error ? e.message : String(e));
+  const fail = (e: unknown) => props.onError(learnErrorMessage(e));
 
   const startParse = async (file: File) => {
     if (!/\.(json|docx|pdf)$/i.test(file.name)) {

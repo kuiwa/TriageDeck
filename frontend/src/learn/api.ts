@@ -9,6 +9,20 @@ import { ApiRequestError } from "../shared/api/apiError";
  * 401 时用 refresh token 续期后重试一次，避免用户停在页面上被 token 过期打断。
  */
 
+/**
+ * 学习中心错误文案（ADR-0122）：优先展示后端返回的 serverMessage（具体原因），
+ * 没有时退回错误码/异常文本，避免界面只显示 VALIDATION_FAILED 这类代码。
+ */
+export function learnErrorMessage(error: unknown): string {
+  if (error instanceof ApiRequestError) {
+    const serverMessage = error.serverMessage?.trim();
+    if (serverMessage) return serverMessage;
+    return error.message;
+  }
+  if (error instanceof Error) return error.message;
+  return String(error);
+}
+
 let inflightRenewal: Promise<string | null> | null = null;
 
 /** 并发请求共享同一次续期，避免多路 401 触发多次 signinSilent。 */

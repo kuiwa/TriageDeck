@@ -3,6 +3,7 @@ import { createPortal, flushSync } from "react-dom";
 import {
   examAssetObjectUrl,
   learnApi,
+  learnErrorMessage,
   type ExamBlock,
   type ExamDocument,
   type ExamQuestion,
@@ -170,7 +171,7 @@ export function ExamDocumentView(props: {
       const next = await learnApi.setExamDocumentRemoved(props.taskId, targetId, removed);
       props.onDocumentChange?.(next);
     } catch (e) {
-      props.onError?.(e instanceof Error ? e.message : String(e));
+      props.onError?.(learnErrorMessage(e));
     } finally {
       setBusyId(null);
     }
@@ -186,7 +187,7 @@ export function ExamDocumentView(props: {
       const next = await learnApi.setExamQuestionStatus(props.taskId, questionId, status);
       props.onDocumentChange?.(next);
     } catch (e) {
-      props.onError?.(e instanceof Error ? e.message : String(e));
+      props.onError?.(learnErrorMessage(e));
     } finally {
       setBusyId(null);
     }
@@ -202,7 +203,7 @@ export function ExamDocumentView(props: {
       const next = await learnApi.updateExamDocumentBlock(props.taskId, blockId, body);
       props.onDocumentChange?.(next);
     } catch (e) {
-      props.onError?.(e instanceof Error ? e.message : String(e));
+      props.onError?.(learnErrorMessage(e));
     } finally {
       setBusyId(null);
     }
@@ -225,7 +226,7 @@ export function ExamDocumentView(props: {
       setAddingAfter(null);
       setAddingText("");
     } catch (e) {
-      props.onError?.(e instanceof Error ? e.message : String(e));
+      props.onError?.(learnErrorMessage(e));
     } finally {
       setBusyId(null);
     }
@@ -243,7 +244,7 @@ export function ExamDocumentView(props: {
       const next = await learnApi.setExamBlockHandwriting(props.taskId, blockId, restore);
       props.onDocumentChange?.(next);
     } catch (e) {
-      props.onError?.(e instanceof Error ? e.message : String(e));
+      props.onError?.(learnErrorMessage(e));
     } finally {
       setBusyId(null);
     }
@@ -259,7 +260,7 @@ export function ExamDocumentView(props: {
       props.onDocumentChange?.(next);
       setEditingBlockId(null);
     } catch (e) {
-      props.onError?.(e instanceof Error ? e.message : String(e));
+      props.onError?.(learnErrorMessage(e));
     } finally {
       setBusyId(null);
     }
