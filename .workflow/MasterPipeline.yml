@@ -6,14 +6,16 @@ strategy:
   blocking: true
   stepTimeout: 60
 
-# 日常发布入口：只监听 main，避免 feature/doc 分支消耗免费额度。
+# 已暂停 Gitee Go 自动触发（2026-12-22）：不再监听 main，避免每次 push 触发流水线并上报失败红叉。
+# stages 已全部注释；文件保留以便随时恢复。
+# 恢复自动发布：把 branches 改回 `- main`，并取消下方 stages 的注释，同时在 Gitee Go 控制台确认 master-pipeline 处于启用状态。
 triggers:
   push:
     branches:
       precise:
-        - main
+        - gitee-go-auto-trigger-disabled
 
-stages:
+stages: []
 #   - name: test
 #     displayName: 测试
 #     strategy: naturally
@@ -42,64 +44,64 @@ stages:
 #             ./gradlew test --no-daemon
 #
 # 说明：test 阶段已注释（Gitee Go 构建时长额度不足），推送前改由本地 local-pipeline-test skill 执行 ./gradlew test --no-daemon。
-  - name: build-image
-    displayName: 构建并推送 TCR 镜像
-    strategy: naturally
-    trigger: auto
-    steps:
-      - step: build@docker
-        name: build_docker
-        displayName: 构建并推送镜像
-        # 使用 Gitee Go「凭证管理」中的 Docker Registry 凭据（triagedeck-tcr）登录 TCR。
-        # 账号密码模式里的 ${TCR_USERNAME} / ${TCR_PASSWORD} 不会被插件替换，导致推送时匿名认证。
-        type: cert
-        certificate: af9b41b0-db90-013f-ccdb-0e27ce6e8f0b
-        tag: michael_wang_space/triagedeck:${GITEE_COMMIT}
-        dockerfile: ./Dockerfile
-        isCache: true
-        # Gitee Go 构建节点访问 docker.io 超时；基础镜像已镜像到 TCR，通过 build arg 指定来源。
-        parameter:
-          BASE_REGISTRY: ccr.ccs.tencentyun.com/michael_wang_space
+  # - name: build-image
+  #   displayName: 构建并推送 TCR 镜像
+  #   strategy: naturally
+  #   trigger: auto
+  #   steps:
+  #     - step: build@docker
+  #       name: build_docker
+  #       displayName: 构建并推送镜像
+  #       # 使用 Gitee Go「凭证管理」中的 Docker Registry 凭据（triagedeck-tcr）登录 TCR。
+  #       # 账号密码模式里的 ${TCR_USERNAME} / ${TCR_PASSWORD} 不会被插件替换，导致推送时匿名认证。
+  #       type: cert
+  #       certificate: af9b41b0-db90-013f-ccdb-0e27ce6e8f0b
+  #       tag: michael_wang_space/triagedeck:${GITEE_COMMIT}
+  #       dockerfile: ./Dockerfile
+  #       isCache: true
+  #       # Gitee Go 构建节点访问 docker.io 超时；基础镜像已镜像到 TCR，通过 build arg 指定来源。
+  #       parameter:
+  #         BASE_REGISTRY: ccr.ccs.tencentyun.com/michael_wang_space
 
-  - name: deploy
-    displayName: 部署到服务器
-    strategy: naturally
-    trigger: auto
-    steps:
-      - step: shell@agent
-        name: deploy_server
-        displayName: 服务器仲裁与部署
-        # 需在 Gitee Go「主机组管理」创建该主机组并添加服务器
-        #（agent 以部署用户身份运行，能执行 docker compose 且不是 root）。
-        # Gitee Go 的 shell@agent 以 hostGroupID.ID + hostGroupID.hostID 绑定主机组与主机，
-        # 写错格式任务会报 agents not available。
-        hostGroupID:
-          ID: triagedeck-deploy
-          hostID:
-            - 2838c22d-bfbd-4b90-8ef2-b97fdf76104f
-        # 主机 agent 用 /bin/sh（dash）执行脚本，必须保持 POSIX sh 兼容，不能用 pipefail 和 [[ ]]。
-        script: |
-          set -eu
-          tag="${GITEE_COMMIT}"
-          stage="/tmp/triagedeck-deploy-${tag}"
-          repo="${DEPLOY_REPO_URL:-https://gitee.com/altitude2021/TriageDeck.git}"
-          work="$(mktemp -d)"
-          trap 'rm -rf "$work"' EXIT
-          git -C "$work" init -q
-          git -C "$work" remote add origin "$repo"
-          GIT_TERMINAL_PROMPT=0 git -C "$work" fetch --depth=1 origin main
-          actual="$(git -C "$work" rev-parse FETCH_HEAD)"
-          if [ "$actual" != "$tag" ]; then
-            echo "Authoritative Gitee main is $actual; refusing to deploy $tag." >&2
-            exit 1
-          fi
-          rm -rf -- "$stage"
-          mkdir -m 700 -p "$stage/keycloak"
-          git -C "$work" show FETCH_HEAD:docker-compose.yml > "$stage/docker-compose.yml"
-          git -C "$work" show FETCH_HEAD:compose.server.yml > "$stage/compose.server.yml"
-          git -C "$work" show FETCH_HEAD:scripts/deploy-server.sh > "$stage/deploy-server.sh"
-          git -C "$work" show FETCH_HEAD:scripts/triagedeck-deploy > "$stage/triagedeck-deploy"
-          git -C "$work" show FETCH_HEAD:keycloak/triagedeck-spa-client.patch.json > "$stage/keycloak/triagedeck-spa-client.patch.json"
-          git -C "$work" show FETCH_HEAD:keycloak/triagedeck-guest-client.patch.json > "$stage/keycloak/triagedeck-guest-client.patch.json"
-          chmod 700 "$stage/triagedeck-deploy"
-          bash "$stage/triagedeck-deploy" "$tag" "$stage"
+  # - name: deploy
+  #   displayName: 部署到服务器
+  #   strategy: naturally
+  #   trigger: auto
+  #   steps:
+  #     - step: shell@agent
+  #       name: deploy_server
+  #       displayName: 服务器仲裁与部署
+  #       # 需在 Gitee Go「主机组管理」创建该主机组并添加服务器
+  #       #（agent 以部署用户身份运行，能执行 docker compose 且不是 root）。
+  #       # Gitee Go 的 shell@agent 以 hostGroupID.ID + hostGroupID.hostID 绑定主机组与主机，
+  #       # 写错格式任务会报 agents not available。
+  #       hostGroupID:
+  #         ID: triagedeck-deploy
+  #         hostID:
+  #           - 2838c22d-bfbd-4b90-8ef2-b97fdf76104f
+  #       # 主机 agent 用 /bin/sh（dash）执行脚本，必须保持 POSIX sh 兼容，不能用 pipefail 和 [[ ]]。
+  #       script: |
+  #         set -eu
+  #         tag="${GITEE_COMMIT}"
+  #         stage="/tmp/triagedeck-deploy-${tag}"
+  #         repo="${DEPLOY_REPO_URL:-https://gitee.com/altitude2021/TriageDeck.git}"
+  #         work="$(mktemp -d)"
+  #         trap 'rm -rf "$work"' EXIT
+  #         git -C "$work" init -q
+  #         git -C "$work" remote add origin "$repo"
+  #         GIT_TERMINAL_PROMPT=0 git -C "$work" fetch --depth=1 origin main
+  #         actual="$(git -C "$work" rev-parse FETCH_HEAD)"
+  #         if [ "$actual" != "$tag" ]; then
+  #           echo "Authoritative Gitee main is $actual; refusing to deploy $tag." >&2
+  #           exit 1
+  #         fi
+  #         rm -rf -- "$stage"
+  #         mkdir -m 700 -p "$stage/keycloak"
+  #         git -C "$work" show FETCH_HEAD:docker-compose.yml > "$stage/docker-compose.yml"
+  #         git -C "$work" show FETCH_HEAD:compose.server.yml > "$stage/compose.server.yml"
+  #         git -C "$work" show FETCH_HEAD:scripts/deploy-server.sh > "$stage/deploy-server.sh"
+  #         git -C "$work" show FETCH_HEAD:scripts/triagedeck-deploy > "$stage/triagedeck-deploy"
+  #         git -C "$work" show FETCH_HEAD:keycloak/triagedeck-spa-client.patch.json > "$stage/keycloak/triagedeck-spa-client.patch.json"
+  #         git -C "$work" show FETCH_HEAD:keycloak/triagedeck-guest-client.patch.json > "$stage/keycloak/triagedeck-guest-client.patch.json"
+  #         chmod 700 "$stage/triagedeck-deploy"
+  #         bash "$stage/triagedeck-deploy" "$tag" "$stage"

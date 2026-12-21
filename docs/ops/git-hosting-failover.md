@@ -4,6 +4,8 @@
 > 读者：运维 / 开发者
 > 关联：[cd-deployment.md](./cd-deployment.md)、[deployment-runbook.md](./deployment-runbook.md)
 
+> **2026-12-22 起暂停 Gitee Go 自动触发（ADR-0126）**：`.workflow/MasterPipeline.yml` 保留但 `stages` 全部注释、`triggers.push` 不再监听 `main`（改为不可达占位分支），push Gitee 不再触发流水线或上报失败红叉；请在 Gitee Go 控制台同步停用 `master-pipeline`。恢复自动发布时按文件内注释还原并在控制台重新启用。本地测试门禁仍由 `local-pipeline-test` skill 执行。
+
 ## 1. 目标与结论
 
 - **主链路**：本地只推 Gitee `main` → Gitee Go 测试 / 构建镜像 / 推腾讯云 TCR / 服务器部署。
