@@ -301,7 +301,15 @@ public class LearnAnalysisService {
     public record BoxTarget(UUID annotationId, UUID imageId, double x, double y, double w, double h) {
     }
 
-    public record BoxRecognition(UUID annotationId, boolean success, String text, String message) {
+    public record BoxRecognition(UUID annotationId, boolean success, String text, String message,
+                                 String questionType) {
+        public BoxRecognition(UUID annotationId, boolean success, String text, String message) {
+            this(annotationId, success, text, message, "");
+        }
+    }
+
+    record Match(String text, String questionType) {
+        static final Match EMPTY = new Match("", "");
     }
 
     /**
@@ -325,18 +333,18 @@ public class LearnAnalysisService {
             }
             List<QuestionBlockGrouper.Block> ocrBlocks = ocrBlocksByImage.computeIfAbsent(
                     target.imageId(), imageId -> storedOcrBlocks(taskId, imageId));
-            String text = matchingText(ocrBlocks, target.x(), target.y(), target.w(), target.h());
-            if (text.isBlank()) {
+            Match match = match(ocrBlocks, target.x(), target.y(), target.w(), target.h());
+            if (match.text().isBlank()) {
                 List<QuestionBlockGrouper.Block> documentBlocks = documentBlocksByImage.computeIfAbsent(
                         target.imageId(), imageId -> storedDocumentBlocks(taskId, imageId));
-                text = matchingText(documentBlocks, target.x(), target.y(), target.w(), target.h());
+                match = match(documentBlocks, target.x(), target.y(), target.w(), target.h());
             }
-            if (text.isBlank()) {
+            if (match.text().isBlank()) {
                 ordered.add(failed(target.annotationId(),
                         "未找到该框对应的题目文字，请手动修改题目"));
             } else {
                 ordered.add(new BoxRecognition(target.annotationId(), true,
-                        truncate(text, 20000), ""));
+                        truncate(match.text(), 20000), "", match.questionType()));
             }
         }
         return ordered;
@@ -423,8 +431,13 @@ public class LearnAnalysisService {
      */
     static String matchingText(List<QuestionBlockGrouper.Block> blocks,
                                double x, double y, double w, double h) {
+        return match(blocks, x, y, w, h).text();
+    }
+
+    static Match match(List<QuestionBlockGrouper.Block> blocks,
+                       double x, double y, double w, double h) {
         if (blocks == null || blocks.isEmpty() || w <= 0 || h <= 0) {
-            return "";
+            return Match.EMPTY;
         }
         double boxArea = w * h;
         List<QuestionBlockGrouper.Block> hits = new ArrayList<>();
@@ -452,12 +465,16 @@ public class LearnAnalysisService {
             }
         }
         if (hits.isEmpty()) {
-            return best == null ? "" : best.text().strip();
+            return best == null ? Match.EMPTY : new Match(best.text().strip(), best.questionType());
         }
         StringBuilder text = new StringBuilder();
         java.util.Set<String> seen = new java.util.HashSet<>();
+        String questionType = "";
         for (QuestionBlockGrouper.Block hit : hits) {
             String value = hit.text() == null ? "" : hit.text().strip();
+            if (questionType.isBlank() && hit.questionType() != null) {
+                questionType = hit.questionType();
+            }
             if (value.isEmpty() || !seen.add(value)) {
                 continue;
             }
@@ -466,7 +483,7 @@ public class LearnAnalysisService {
             }
             text.append(value);
         }
-        return text.toString();
+        return new Match(text.toString(), questionType);
     }
 
     private static BoxRecognition failed(UUID annotationId, String message) {

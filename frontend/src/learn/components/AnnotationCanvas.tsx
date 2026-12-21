@@ -721,12 +721,38 @@ export function AnnotationCanvas(props: {
 
   const recognizeSelected = async () => {
     if (!selected || recognizing) return;
+    const previous = selected;
     const box = pendingById[selected.id]
       ?? { x: selected.x, y: selected.y, w: selected.w, h: selected.h };
     setRecognizing(true);
     try {
-      await learnApi.recognizeBox(task.id, selected.id, box, props.purpose);
+      const recognized = await learnApi.recognizeBox(task.id, selected.id, box, props.purpose);
       updatePending(selected.id, null);
+      // 重新识别后自动回填编辑框（ADR-0124）：用户没填的题干/题型用返回值补上，已手动改过的保留
+      const previousStatus =
+        previous.status === "CORRECT" || previous.status === "UNSURE" ? previous.status : "WRONG";
+      const recognizedStatus =
+        recognized.status === "CORRECT" || recognized.status === "UNSURE" ? recognized.status : "WRONG";
+      setLabel(prev => (prev === previous.label ? recognized.label : prev));
+      setErrorType(prev => (prev === (previous.errorType || ERROR_TYPES[0])
+        ? (recognized.errorType || prev) : prev));
+      setStatus(prev => (prev === previousStatus ? recognizedStatus : prev));
+      setChapterId(prev => (prev === (previous.chapterId ?? "") ? (recognized.chapterId ?? "") : prev));
+      setQuestionType(prev => {
+        const unchanged = prev === (previous.questionType || "未分类");
+        if (!prev || prev === "未分类" || unchanged) {
+          const next = recognized.questionType || "未分类";
+          return next;
+        }
+        return prev;
+      });
+      setStem(prev => {
+        if (prev.trim() && prev !== (previous.stem ?? "")) return prev;
+        if (prev.trim()) return prev;
+        const recognizedText =
+          (recognized.stem || recognized.editedQuestionText || recognized.questionText || "").trim();
+        return recognizedText ? recognizedText.slice(0, 500) : prev;
+      });
       await props.onChanged();
     } catch (e) {
       props.onError(learnErrorMessage(e));

@@ -1128,7 +1128,8 @@ public class LearnTaskService {
         if (!result.success()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, result.message());
         }
-        taskRepository.updateAnnotationRecognizedText(taskId, annotationId, result.text(), Instant.now());
+        taskRepository.updateAnnotationRecognizedResult(taskId, annotationId, result.text(),
+                truncate(result.text(), 500), QuestionTypes.normalize(result.questionType()), Instant.now());
         return requireAnnotation(taskId, annotationId);
     }
 
@@ -1169,7 +1170,9 @@ public class LearnTaskService {
         Instant now = Instant.now();
         for (LearnAnalysisService.BoxRecognition result : results) {
             if (result.success()) {
-                taskRepository.updateAnnotationRecognizedText(taskId, result.annotationId(), result.text(), now);
+                taskRepository.updateAnnotationRecognizedResult(taskId, result.annotationId(),
+                        result.text(), truncate(result.text(), 500),
+                        QuestionTypes.normalize(result.questionType()), now);
                 items.put(result.annotationId(), new LearnBoxRecognizeView.Item(
                         result.annotationId(), true, result.text(), ""));
             } else {

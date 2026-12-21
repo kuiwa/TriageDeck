@@ -43,6 +43,17 @@ class LearnAnalysisBoxMatchTest {
     }
 
     @Test
+    void should_carry_question_type_from_matched_block() {
+        List<QuestionBlockGrouper.Block> blocks = List.of(
+                new QuestionBlockGrouper.Block(0.1, 0.1, 0.4, 0.1, "1. 3.5×4=?", "选择"));
+
+        LearnAnalysisService.Match match = LearnAnalysisService.match(blocks, 0.12, 0.12, 0.3, 0.08);
+
+        assertThat(match.text()).isEqualTo("1. 3.5×4=?");
+        assertThat(match.questionType()).isEqualTo("选择");
+    }
+
+    @Test
     void should_return_empty_when_box_misses_all_blocks() {
         List<QuestionBlockGrouper.Block> blocks = List.of(
                 block(0.1, 0.1, 0.4, 0.1, "1. 大块"));

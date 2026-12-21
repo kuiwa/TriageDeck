@@ -37,5 +37,5 @@
 
 ## 提交记录
 
-- commit-id：（待回填）
+- commit-id：6d1e7d9
 - 提交信息：`feat(learn): 标记框重新识别改为匹配已存 OCR 与试卷内容 [ai-generated]`

@@ -576,14 +576,30 @@ public class LearnTaskRepository {
 
     /** 重新识别框文字写入修改版本并清除手动改框标记（ADR-0078 #149）。 */
     public boolean updateAnnotationRecognizedText(UUID taskId, UUID annotationId, String text, Instant now) {
+        return updateAnnotationRecognizedResult(taskId, annotationId, text, "", "", now);
+    }
+
+    /**
+     * 重新识别结果写入（ADR-0078 / ADR-0124）：写入 edited_question_text 并清除手动改框标记；
+     * 只在原题干为空时填充 stem、原题型为未分类时填充 question_type，不覆盖用户已填内容。
+     */
+    public boolean updateAnnotationRecognizedResult(UUID taskId, UUID annotationId, String text,
+                                                    String stem, String questionType, Instant now) {
         return jdbc.update(
                 "update learn_annotation set edited_question_text = :text, active_version = 'EDITED', "
-                        + "  box_edited = false, updated_at = :now "
+                        + "  box_edited = false, "
+                        + "  stem = case when btrim(coalesce(stem, '')) = '' then :stem else stem end, "
+                        + "  question_type = case when question_type is null or question_type = '' "
+                        + "    or question_type = '未分类' then :questionType else question_type end, "
+                        + "  updated_at = :now "
                         + "where task_id = :taskId and id = :id",
                 new MapSqlParameterSource()
                         .addValue("taskId", taskId)
                         .addValue("id", annotationId)
                         .addValue("text", text == null ? "" : text)
+                        .addValue("stem", stem == null ? "" : truncate(stem, 500))
+                        .addValue("questionType", questionType == null || questionType.isBlank()
+                                ? "未分类" : questionType)
                         .addValue("now", Timestamp.from(now))) > 0;
     }
 
