@@ -38,6 +38,7 @@ public class LearnTaskRepository {
             int analysisCount,
             boolean deprecated,
             String errorMessage,
+            String note,
             Instant createdAt,
             Instant updatedAt) {
     }
@@ -185,6 +186,17 @@ public class LearnTaskRepository {
                         .addValue("progress", progress)
                         .addValue("error", errorMessage == null ? "" : truncate(errorMessage, 500))
                         .addValue("now", Timestamp.from(now)));
+    }
+
+    public boolean updateNote(UUID id, String ownerSubject, String note, Instant now) {
+        return jdbc.update(
+                "update learn_upload_task set note = :note, updated_at = :now "
+                        + "where id = :id and owner_subject = :owner",
+                new MapSqlParameterSource()
+                        .addValue("id", id)
+                        .addValue("owner", ownerSubject)
+                        .addValue("note", note == null ? "" : truncate(note, 2000))
+                        .addValue("now", Timestamp.from(now))) > 0;
     }
 
     public boolean updateTitle(UUID id, String ownerSubject, String title, Instant now) {
@@ -660,6 +672,7 @@ public class LearnTaskRepository {
                 rs.getInt("analysis_count"),
                 rs.getBoolean("deprecated"),
                 rs.getString("error_message"),
+                rs.getString("note"),
                 rs.getTimestamp("created_at").toInstant(),
                 rs.getTimestamp("updated_at").toInstant());
     }

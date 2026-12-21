@@ -83,6 +83,15 @@ public class LearnTaskController {
         return service.taskStatus(actor, taskId);
     }
 
+    /** 修改作业备注（ADR-0113）。 */
+    @PutMapping("/api/learn/tasks/{taskId}/note")
+    @RequirePermission(obj = "learn", act = "write")
+    public LearnTaskView updateNote(@AuthenticationPrincipal CurrentActor actor,
+                                    @PathVariable UUID taskId,
+                                    @Valid @RequestBody LearnTaskNoteRequest request) {
+        return service.updateNote(actor, taskId, request.note());
+    }
+
     @DeleteMapping("/api/learn/tasks/{taskId}")
     @RequirePermission(obj = "learn", act = "write")
     public void delete(@AuthenticationPrincipal CurrentActor actor, @PathVariable UUID taskId) {

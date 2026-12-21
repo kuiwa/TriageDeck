@@ -118,6 +118,7 @@ function summaryToTask(item: TaskSummary): Task {
     canReanalyze: false,
     deprecated: item.deprecated ?? false,
     errorMessage: "",
+    note: "",
     createdAt: item.createdAt,
     updatedAt: item.createdAt,
     images: [],
@@ -1285,6 +1286,9 @@ function TasksPanel(props: {
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState("");
   const [uploadHint, setUploadHint] = useState("");
+  const [noteOpen, setNoteOpen] = useState(false);
+  const [noteDraft, setNoteDraft] = useState("");
+  const [noteSaving, setNoteSaving] = useState(false);
 
   const child = props.children.find(c => c.id === props.activeChildId) ?? null;
   const effectiveGrade = child?.grades.find(g => g.effective) ?? null;
@@ -1524,6 +1528,21 @@ function TasksPanel(props: {
     setEditingTitle(false);
     if (!next || next === task.title) return;
     await run(() => learnApi.updateTask(task.id, { title: next }), task.id);
+  };
+
+  const saveNote = async () => {
+    const task = props.activeTask;
+    if (!task || noteSaving) return;
+    setNoteSaving(true);
+    try {
+      await learnApi.updateTaskNote(task.id, noteDraft);
+      setNoteOpen(false);
+      await props.onReload(props.activeChildId, task.id);
+    } catch (e) {
+      props.onError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setNoteSaving(false);
+    }
   };
 
   useEffect(() => {
@@ -2127,6 +2146,16 @@ function TasksPanel(props: {
                   </button>
                   <button
                     className="learn-secondary"
+                    title="记录本次作业的备注信息"
+                    onClick={() => {
+                      setNoteDraft(props.activeTask?.note ?? "");
+                      setNoteOpen(true);
+                    }}
+                  >
+                    备注{props.activeTask.note ? "（已填）" : ""}
+                  </button>
+                  <button
+                    className="learn-secondary"
                     title="按当前教材与单元重新关联未挂章节的错题"
                     onClick={() =>
                       void run(() => learnApi.reassociateTask(props.activeTask!.id), props.activeTask!.id)
@@ -2197,6 +2226,9 @@ function TasksPanel(props: {
                   )}
                 </div>
               </details>
+              {props.activeTask.note && (
+                <p className="learn-task-note">{props.activeTask.note}</p>
+              )}
               {editingMeta && (
                 <div className="learn-meta-editor">
                   <label>
@@ -2349,6 +2381,45 @@ function TasksPanel(props: {
             </>
             </aside>
         </div>
+      )}
+
+      {noteOpen && (
+        <Modal
+          title="作业备注"
+          ariaLabel="作业备注"
+          closeLabel="关闭"
+          onClose={() => setNoteOpen(false)}
+          overlayClassName="learn-dialog-overlay"
+          dialogClassName="learn-dialog"
+          headerClassName="learn-dialog-header"
+        >
+          <div className="learn-form learn-dialog-body">
+            <label>
+              备注内容
+              <textarea
+                autoFocus
+                rows={6}
+                maxLength={2000}
+                value={noteDraft}
+                onChange={e => setNoteDraft(e.target.value)}
+                placeholder="记录本次作业需要注意的事情，例如粗心点、需要重做的题等"
+              />
+            </label>
+            <div className="learn-dialog-actions">
+              <button type="button" className="learn-secondary" onClick={() => setNoteOpen(false)}>
+                取消
+              </button>
+              <button
+                type="button"
+                className="learn-primary"
+                disabled={noteSaving}
+                onClick={() => void saveNote()}
+              >
+                {noteSaving ? "保存中…" : "保存"}
+              </button>
+            </div>
+          </div>
+        </Modal>
       )}
 
       {activeReport && (

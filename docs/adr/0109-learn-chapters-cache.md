@@ -33,5 +33,5 @@
 
 ## 提交记录
 
-- commit-id：（待回填）
+- commit-id：0cc1da3
 - 提交信息：`perf(learn): 缓存作业章节列表避免切换标签重复请求 [ai-generated]`

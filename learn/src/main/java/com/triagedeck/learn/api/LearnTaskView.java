@@ -24,6 +24,7 @@ public record LearnTaskView(
         boolean canReanalyze,
         boolean deprecated,
         String errorMessage,
+        String note,
         Instant createdAt,
         Instant updatedAt,
         List<LearnImageView> images,

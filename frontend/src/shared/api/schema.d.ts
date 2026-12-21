@@ -801,6 +801,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/learn/tasks/{taskId}/note": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** 设置/清空作业备注（#81，权限 learn:write；ADR-0113） */
+        put: operations["updateLearnTaskNote"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/learn/tasks/{taskId}": {
         parameters: {
             query?: never;
@@ -1928,6 +1945,8 @@ export interface components {
             /** @description 废弃标记（ADR-0061 #104） */
             deprecated: boolean;
             errorMessage?: string;
+            /** @description 作业备注（ADR-0113） */
+            note?: string;
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
@@ -1955,6 +1974,9 @@ export interface components {
             recall: number;
             precision: number;
             accuracy: number;
+        };
+        LearnTaskNoteRequest: {
+            note?: string;
         };
         LearnTaskUpdateRequest: {
             title?: string;
@@ -3799,6 +3821,36 @@ export interface operations {
                     "application/json": components["schemas"]["LearnTaskStatusView"];
                 };
             };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    updateLearnTaskNote: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                taskId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LearnTaskNoteRequest"];
+            };
+        };
+        responses: {
+            /** @description 更新后的任务详情 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearnTaskView"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];

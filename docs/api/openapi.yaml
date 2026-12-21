@@ -1082,6 +1082,29 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /api/learn/tasks/{taskId}/note:
+    put:
+      tags: [learn]
+      operationId: updateLearnTaskNote
+      summary: 设置/清空作业备注（#81，权限 learn:write；ADR-0113）
+      parameters:
+        - { name: taskId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LearnTaskNoteRequest' }
+      responses:
+        '200':
+          description: 更新后的任务详情
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LearnTaskView' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   /api/learn/tasks/{taskId}:
     get:
       tags: [learn]
@@ -2673,6 +2696,7 @@ components:
         canReanalyze: { type: boolean }
         deprecated: { type: boolean, description: "废弃标记（ADR-0061 #104）" }
         errorMessage: { type: string }
+        note: { type: string, maxLength: 2000, description: "作业备注（ADR-0113）" }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
         images:
@@ -2705,6 +2729,11 @@ components:
         recall: { type: number }
         precision: { type: number }
         accuracy: { type: number }
+
+    LearnTaskNoteRequest:
+      type: object
+      properties:
+        note: { type: string, maxLength: 2000 }
 
     LearnTaskUpdateRequest:
       type: object

@@ -3147,3 +3147,17 @@ body,
 .learn-form.vertical .learn-primary {
   width: 100%;
 }
+
+/* 作业备注（ADR-0113） */
+.learn-task-note {
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  border-left: 3px solid #f59e0b;
+  border-radius: 6px;
+  background: #fffbeb;
+  color: #78350f;
+  font-size: 13px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+}

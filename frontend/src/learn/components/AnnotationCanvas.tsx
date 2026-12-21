@@ -399,7 +399,7 @@ export function AnnotationCanvas(props: {
     });
   };
 
-  const onPointerUp = () => {
+  const onPointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
     const pan = panRef.current;
     panRef.current = { ...pan, active: false, moved: false, targetBoxId: null };
     const activeInteraction = interaction.current;
@@ -423,8 +423,21 @@ export function AnnotationCanvas(props: {
     }
     if (drawMode) {
       setIsDrawing(false);
+      const start = dragStart.current;
       dragStart.current = null;
-      if (draft && (draft.w < MIN_BOX || draft.h < MIN_BOX)) {
+      // 用抬起位置计算最终框（pointermove 的 state 可能尚未提交），并保留它以便自动打开编辑框
+      const point = start ? ratio(event.clientX, event.clientY) : null;
+      const box = start && point
+        ? {
+            x: Math.min(start.x, point.x),
+            y: Math.min(start.y, point.y),
+            w: Math.abs(point.x - start.x),
+            h: Math.abs(point.y - start.y),
+          }
+        : draft;
+      if (box && box.w >= MIN_BOX && box.h >= MIN_BOX) {
+        setDraft(box);
+      } else {
         setDraft(null);
       }
     }
@@ -831,8 +844,9 @@ export function AnnotationCanvas(props: {
       window.removeEventListener("resize", compute);
       viewport?.removeEventListener("scroll", compute);
     };
+    // formOpen 必须参与依赖：拖动结束时 isDrawing 才变为 false，此前 formRef 不存在、位置没有计算（ADR-0113）
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedId, draft?.x, draft?.y, draft?.w, draft?.h, zoom, imageIndex, hidePage, hideImage]);
+  }, [formOpen, selectedId, draft?.x, draft?.y, draft?.w, draft?.h, zoom, imageIndex, hidePage, hideImage]);
 
   const canReorderImages = task.images.length > 1
     && task.status !== "ANALYZING"

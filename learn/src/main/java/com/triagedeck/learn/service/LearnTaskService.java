@@ -214,6 +214,17 @@ public class LearnTaskService {
         return detail(actor, taskId);
     }
 
+    /** 修改作业备注（ADR-0113）：仅记录文字，不影响任务状态与标注。 */
+    @Transactional
+    public LearnTaskView updateNote(CurrentActor actor, UUID taskId, String note) {
+        String value = note == null ? "" : note.strip();
+        if (value.length() > 2000) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        }
+        taskRepository.updateNote(taskId, actor.subject(), value, Instant.now());
+        return detail(actor, taskId);
+    }
+
     /** 废弃/恢复任务（ADR-0061 #104）：只改标记，不删除图片与标注。 */
     @Transactional
     public LearnTaskView setDeprecated(CurrentActor actor, UUID taskId, boolean deprecated) {
@@ -374,6 +385,7 @@ public class LearnTaskService {
                 task.unitLabel(), task.examDate(), task.status(), task.progress(), task.imageCount(),
                 task.analysisCount(), canAnalyzeNow, task.deprecated(),
                 task.errorMessage(),
+                task.note(),
                 task.createdAt(), task.updatedAt(),
                 imageRows.stream()
                         .map(image -> new LearnImageView(image.id(), image.ordinal(), image.fileName(),

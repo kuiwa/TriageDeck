@@ -1250,7 +1250,7 @@ V20 初始化 `('ocr_retries','1')`；缺失/非法值读取时回退默认 1。
 
 ```json
 { "id": "uuid", "childId": "uuid", "gradeId": "uuid", "title": "单元测验", "unitNo": 3, "unitLabel": "", "examDate": "2026-12-14",
-  "status": "ANALYZED", "progress": 100, "imageCount": 2, "errorMessage": "",
+  "status": "ANALYZED", "progress": 100, "imageCount": 2, "errorMessage": "", "note": "第五大题审题不清",
   "createdAt": "…", "updatedAt": "…",
   "images": [{ "id": "uuid", "ordinal": 1, "fileName": "p1.jpg", "contentType": "image/jpeg", "byteSize": 12345 }],
   "annotations": [ { "id": "uuid", "imageId": "uuid", "x": 0.1, "y": 0.2, "w": 0.3, "h": 0.1,
@@ -1294,6 +1294,11 @@ V20 初始化 `('ocr_retries','1')`；缺失/非法值读取时回退默认 1。
 仅传 `title` 时只改名，其余字段为空保留任务原单元/日期/年级；同时传其他字段时按提交值更新（`unitNo` 为 null 即「未知」）。
 若 `gradeId/unitNo/unitLabel` 发生变化，后端自动对未挂章节的 WRONG 标注重新关联教材（ADR-0058 #95）。
 返回 Task 详情（含 `grade/subject/publisher/edition`）。错误：400、401、403、404。
+
+### #81 `PUT /api/learn/tasks/{taskId}/note`
+
+权限 `learn:write`。设置/清空作业备注（ADR-0113）：请求体 `{"note": "本次考试粗心，第五大题需要重做"}`，
+`note` 可为空串（清空），最长 2000 字符；不影响任务状态、标注与总结。返回最新 `LearnTaskView`。错误：400（超长）、401、403、404。
 
 ### #67 `POST /api/learn/tasks/{taskId}/deprecate?deprecated=true|false`
 
