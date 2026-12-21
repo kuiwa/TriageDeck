@@ -133,6 +133,19 @@ function copyText(text: string) {
 }
 
 /**
+ * 把首屏非必需的请求推迟到首屏绘制后的空闲时段（ADR-0108）。
+ * 返回取消函数；不支持 requestIdleCallback 的环境退回 setTimeout(0)。
+ */
+function runWhenIdle(task: () => void, timeoutMs = 800): () => void {
+  if (typeof window.requestIdleCallback === "function") {
+    const id = window.requestIdleCallback(() => task(), { timeout: timeoutMs });
+    return () => window.cancelIdleCallback(id);
+  }
+  const timer = window.setTimeout(task, 0);
+  return () => window.clearTimeout(timer);
+}
+
+/**
  * 可见时按固定间隔轮询，页面隐藏时暂停、回到前台立即查一次；
  * 连续失败按 2 倍退避（上限 6 倍间隔）；poll 返回 false 时停止（ADR-0107）。
  */
@@ -297,6 +310,7 @@ export function LearnApp() {
   const [canConfigure, setCanConfigure] = useState(false);
   const [view, setView] = useState<View>("tasks");
   const [children, setChildren] = useState<Child[]>([]);
+  const [childrenLoaded, setChildrenLoaded] = useState(false);
   const [activeChildId, setActiveChildId] = useState<string | null>(null);
   const [historyVisible, setHistoryVisible] = useState(false);
   const [stageSubjectFilter, setStageSubjectFilter] = useState("all");
@@ -332,25 +346,35 @@ export function LearnApp() {
     };
   }, []);
 
-  // 管理区显隐：后端按 Casbin 判定，前端只负责体验（ADR-0039）
+  // 管理区显隐：后端按 Casbin 判定，前端只负责体验（ADR-0039）；不阻塞首屏，空闲后再查（ADR-0108）
   useEffect(() => {
     if (!ready) return;
-    void learnApi
-      .capabilities()
-      .then(result => {
-        setCanCurate(result.canCurate);
-        setCanConfigure(result.canConfigure);
-      })
-      .catch(() => {
-        setCanCurate(false);
-        setCanConfigure(false);
-      });
+    let active = true;
+    const cancel = runWhenIdle(() => {
+      void learnApi
+        .capabilities()
+        .then(result => {
+          if (!active) return;
+          setCanCurate(result.canCurate);
+          setCanConfigure(result.canConfigure);
+        })
+        .catch(() => {
+          if (!active) return;
+          setCanCurate(false);
+          setCanConfigure(false);
+        });
+    });
+    return () => {
+      active = false;
+      cancel();
+    };
   }, [ready]);
 
   const refreshChildren = async () => {
     const list = await learnApi.children();
     setChildren(list);
     setActiveChildId(prev => prev ?? list[0]?.id ?? null);
+    setChildrenLoaded(true);
     return list;
   };
 
@@ -364,10 +388,25 @@ export function LearnApp() {
     void refreshChildren().catch(e => setError(String(e)));
   }, [ready]);
 
+  // 任务列表首屏不展示（需先选档案标签），等 children 就绪后再在空闲时加载（ADR-0108）
   useEffect(() => {
-    if (!ready) return;
-    void refreshTasks(activeChildId).catch(e => setError(String(e)));
-  }, [ready, activeChildId]);
+    if (!ready || !childrenLoaded) return;
+    let active = true;
+    const cancel = runWhenIdle(() => {
+      void learnApi
+        .tasks(activeChildId ?? undefined, 0, 50)
+        .then(page => {
+          if (active) setTasks(page.items.map(summaryToTask));
+        })
+        .catch(e => {
+          if (active) setError(String(e));
+        });
+    });
+    return () => {
+      active = false;
+      cancel();
+    };
+  }, [ready, childrenLoaded, activeChildId]);
 
   // 列表只加载摘要；选中任务后再按需请求一次完整详情
   useEffect(() => {
@@ -563,6 +602,8 @@ function ProfileSection(props: {
   const [editingGrade, setEditingGrade] = useState<{ childId: string; gradeId: string } | null>(null);
   const [gradeModalChildId, setGradeModalChildId] = useState<string | null>(null);
   const [textbooks, setTextbooks] = useState<TextbookOption[]>([]);
+  const [textbooksLoading, setTextbooksLoading] = useState(false);
+  const textbooksRequested = useRef(false);
   const [expandedChildId, setExpandedChildId] = useState<string | null>(
     () => props.activeChildId ?? null,
   );
@@ -580,9 +621,19 @@ function ProfileSection(props: {
     checked: boolean;
   } | null>(null);
 
-  useEffect(() => {
-    void learnApi.textbookOptions().then(setTextbooks).catch(() => undefined);
-  }, []);
+  // 教材基础选项只在打开「添加/编辑年级/教材」弹窗时按需加载，首屏学生档案不请求（ADR-0108）
+  const ensureTextbookOptions = () => {
+    if (textbooksRequested.current) return;
+    textbooksRequested.current = true;
+    setTextbooksLoading(true);
+    void learnApi
+      .textbookOptions()
+      .then(setTextbooks)
+      .catch(() => {
+        textbooksRequested.current = false;
+      })
+      .finally(() => setTextbooksLoading(false));
+  };
 
   useEffect(() => {
     setExpandedChildId(prev => {
@@ -704,6 +755,7 @@ function ProfileSection(props: {
   };
 
   const openAddGrade = (child: Child) => {
+    ensureTextbookOptions();
     const allGradeValues = sortGrades(
       distinctValues([...kbSemesterGrades, ...child.grades.map(g => g.grade)]),
     );
@@ -809,6 +861,7 @@ function ProfileSection(props: {
                   },
                 });
                 setEditingGrade({ childId: expandedChild.id, gradeId: grade.id });
+                ensureTextbookOptions();
                 setGradeModalChildId(expandedChild.id);
               }}
             >
@@ -1106,7 +1159,8 @@ function ProfileSection(props: {
               {effectiveList.length === 0 && (
                 <p className="learn-warn">该学生还没有添加年级 / 教材。</p>
               )}
-              {textbooks.length === 0 && (
+              {textbooksLoading && <p className="learn-hint">正在加载教材选项…</p>}
+              {!textbooksLoading && textbooks.length === 0 && (
                 <p className="learn-warn">知识库还没有教材，请先让管理员在「教材知识库」导入后再添加年级。</p>
               )}
               <div className="learn-dialog-actions">
@@ -1325,31 +1379,36 @@ function TasksPanel(props: {
     }
   };
 
+  // 阶段汇总只在选中档案标签后才展示，首屏空闲时再加载（ADR-0108）
   useEffect(() => {
-    if (!props.activeChildId) {
+    const childId = props.activeChildId;
+    if (!childId) {
       setStageReports([]);
       setActiveReport(null);
       return;
     }
     let active = true;
-    void learnApi
-      .stageReports(props.activeChildId, 0, 50)
-      .then(page => {
-        if (!active) return;
-        setStageReports(page.items);
-      })
-      .catch(() => {
-        if (active) setStageReports([]);
-      });
+    const cancel = runWhenIdle(() => {
+      void learnApi
+        .stageReports(childId, 0, 50)
+        .then(page => {
+          if (!active) return;
+          setStageReports(page.items);
+        })
+        .catch(() => {
+          if (active) setStageReports([]);
+        });
+    });
     return () => {
       active = false;
+      cancel();
     };
   }, [props.activeChildId]);
 
   useEffect(() => {
     setUnitChoice("");
     setCustomUnit("");
-    if (!chosenGrade) {
+    if (!newTaskOpen || !chosenGrade) {
       setUnits([]);
       return;
     }
@@ -1365,7 +1424,7 @@ function TasksPanel(props: {
     return () => {
       active = false;
     };
-  }, [chosenGrade?.id]);
+  }, [chosenGrade?.id, newTaskOpen]);
 
   const run = async (action: () => Promise<unknown>, taskId?: string) => {
     try {

@@ -40,5 +40,5 @@ payload 大且即使页面在后台也持续请求；教材解析任务同样每
 
 ## 提交记录
 
-- commit-id：（待回填）
+- commit-id：f01ef51
 - 提交信息：`perf(learn): 识别轮询改用轻量状态接口与自适应轮询 [ai-generated]`
