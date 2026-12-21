@@ -801,26 +801,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/learn/tasks/{taskId}/recognize-prompt": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /**
-         * 设置/清空作业专用识别提示词（#82，权限 learn:configure；ADR-0117）
-         * @description 识别开始后不可修改（409）；复制作业时一并复制；未设置时回退全局设置提示词。
-         */
-        put: operations["updateLearnTaskRecognizePrompt"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/learn/tasks/{taskId}/note": {
         parameters: {
             query?: never;
@@ -1970,9 +1950,7 @@ export interface components {
             errorMessage?: string;
             /** @description 作业备注（ADR-0113） */
             note?: string;
-            /** @description 作业专用识别提示词（ADR-0117） */
-            recognizePromptExtra?: string;
-            /** @description 识别时实际使用的提示词快照（ADR-0119） */
+            /** @description 识别时实际使用的提示词快照（ADR-0119/ADR-0121） */
             recognizePromptUsed?: string;
             /** Format: date-time */
             createdAt: string;
@@ -2001,9 +1979,6 @@ export interface components {
             recall: number;
             precision: number;
             accuracy: number;
-        };
-        LearnTaskPromptRequest: {
-            recognizePromptExtra?: string;
         };
         LearnTaskNoteRequest: {
             note?: string;
@@ -3865,43 +3840,6 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
-        };
-    };
-    updateLearnTaskRecognizePrompt: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                taskId: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["LearnTaskPromptRequest"];
-            };
-        };
-        responses: {
-            /** @description 更新后的任务详情 */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LearnTaskView"];
-                };
-            };
-            400: components["responses"]["ValidationFailed"];
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
-            404: components["responses"]["NotFound"];
-            /** @description 作业已识别，不能修改专用提示词 */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
         };
     };
     updateLearnTaskNote: {

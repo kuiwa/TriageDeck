@@ -42,5 +42,5 @@
 
 ## 提交记录
 
-- commit-id：（待回填）
+- commit-id：ae2cbb8
 - 提交信息：`feat(learn): 全局识别提示词支持多条预设与生效选择 [ai-generated]`

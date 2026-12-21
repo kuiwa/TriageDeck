@@ -1251,7 +1251,7 @@ V20 初始化 `('ocr_retries','1')`；缺失/非法值读取时回退默认 1。
 ```json
 { "id": "uuid", "childId": "uuid", "gradeId": "uuid", "title": "单元测验", "unitNo": 3, "unitLabel": "", "examDate": "2026-12-14",
   "status": "ANALYZED", "progress": 100, "imageCount": 2, "errorMessage": "", "note": "第五大题审题不清",
-  "recognizePromptExtra": "", "recognizePromptUsed": "",
+  "recognizePromptUsed": "",
   "createdAt": "…", "updatedAt": "…",
   "images": [{ "id": "uuid", "ordinal": 1, "fileName": "p1.jpg", "contentType": "image/jpeg", "byteSize": 12345 }],
   "annotations": [ { "id": "uuid", "imageId": "uuid", "x": 0.1, "y": 0.2, "w": 0.3, "h": 0.1,
@@ -1285,7 +1285,7 @@ V20 初始化 `('ocr_retries','1')`；缺失/非法值读取时回退默认 1。
 任务不存在或不属于当前用户返回 404。前端在任务 `ANALYZING` 时每 2 秒轮询本接口（页面隐藏时暂停，回到前台立即查一次，连续失败退避），
 状态进入终态后再拉一次 #38 详情。错误：401、403、404。
 
-`recognizePromptUsed` 为本次识别开始时实际使用的提示词快照（作业专用优先，否则为设置页当前生效预设；ADR-0119），
+`recognizePromptUsed` 为本次识别开始时实际使用的提示词快照（统一取设置页当前生效预设；ADR-0119/ADR-0121），
 仅在识别开始后写入；前端详情页仅对 `learn:configure` 用户展示。
 
 ### #39 `DELETE /api/learn/tasks/{taskId}`
@@ -1304,14 +1304,6 @@ V20 初始化 `('ocr_retries','1')`；缺失/非法值读取时回退默认 1。
 
 权限 `learn:write`。设置/清空作业备注（ADR-0113）：请求体 `{"note": "本次考试粗心，第五大题需要重做"}`，
 `note` 可为空串（清空），最长 2000 字符；不影响任务状态、标注与总结。返回最新 `LearnTaskView`。错误：400（超长）、401、403、404。
-
-### #82 `PUT /api/learn/tasks/{taskId}/recognize-prompt`
-
-权限 `learn:configure`（与设置页相同，仅管理员）。设置/清空该作业专用识别提示词（ADR-0117）：
-请求体 `{"recognizePromptExtra": "只标数学错题"}`，≤1000 字，空串表示使用设置里的全局提示词。
-仅识别前可修改：已识别（`analysisCount > 0` 或状态 `ANALYZING/ANALYZED/SUMMARIZED`）返回 409。
-识别时优先使用专用提示词，未设置时回退 `#74` 的全局提示词；复制作业（#65）时一并复制。返回最新 `LearnTaskView`。
-错误：400、401、403、404、409。
 
 ### #67 `POST /api/learn/tasks/{taskId}/deprecate?deprecated=true|false`
 
@@ -1352,7 +1344,7 @@ V20 初始化 `('ocr_retries','1')`；缺失/非法值读取时回退默认 1。
 始终调用已配置视觉模型（未配置时保留纯 OCR 题块，不再有「识别调用大模型」开关；红迹兜底已移除，ADR-0069 #119）。
 异步触发识别，立即返回 `status=ANALYZING`；前端轮询 `#80` 的 `progress`（ADR-0107）。
 作业关联了编号单元时，AI 识别产生的标记未精确命中章节则默认关联该单元根章节（ADR-0116）。
-若作业设置了专用提示词（#82），识别使用该提示词覆盖全局提示词；未设置回退全局（ADR-0117）。
+作业不再有专用提示词，识别统一使用设置页当前生效预设（ADR-0121）。
 每张图识别后写入 V11 诊断快照并输出 `action=learn_pipeline_counts` 日志；某图无候选时保留旧模型标注，不再整任务清空。
 `analysisCount >= 1` 或已有图片置 `analyzed_at` 时返回 409（识别只能一次，ADR-0069 #122）；
 识别开始时该任务所有图片置 `analyzed_at`。
@@ -1567,7 +1559,7 @@ question 含 id/number/blocks，读取时派生 `pageOrdinal`（所属页）、`
 - 预设最多 20 条，每条 `name ≤ 50` 字、`content ≤ 1000` 字，空内容预设会被忽略；`id` 为空/重复时自动生成；
 - `recognizePromptActiveId` 必须匹配某条预设，否则回退第一条生效；无预设时为空串；
 - 生效预设内容同步写入 `recognize_prompt_extra`（`recognizePromptExtra` 即生效内容），仅追加到视觉模型错题判定提示词，
-  下次识别/重新识别生效；作业级专用提示词（#82）优先于此处全局设置。错误：400、401、403。
+  下次识别/重新识别生效；作业无专用提示词，识别统一使用此处生效预设（ADR-0121）。错误：400、401、403。
 
 ### #65 `GET /api/learn/tasks/{taskId}/assets/{assetId}`
 

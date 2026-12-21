@@ -81,7 +81,7 @@ class LearnStageReportServiceTest {
 
     private static LearnTaskRepository.TaskRow task(LocalDate examDate) {
         return new LearnTaskRepository.TaskRow(UUID.randomUUID(), "user-1", UUID.randomUUID(),
-                UUID.randomUUID(), null, "", examDate, "作业", "ANALYZED", 100, 1, 1, false, "", "", "", "", Instant.now(), Instant.now());
+                UUID.randomUUID(), null, "", examDate, "作业", "ANALYZED", 100, 1, 1, false, "", "", "", Instant.now(), Instant.now());
     }
 
     private static LearnAnnotationView annotation(String label, String errorType, String chapterPath) {

@@ -39,7 +39,6 @@ public class LearnTaskRepository {
             boolean deprecated,
             String errorMessage,
             String note,
-            String recognizePromptExtra,
             String recognizePromptUsed,
             Instant createdAt,
             Instant updatedAt) {
@@ -201,18 +200,6 @@ public class LearnTaskRepository {
                         .addValue("now", Timestamp.from(now))) > 0;
     }
 
-    public boolean updateRecognizePrompt(UUID id, String ownerSubject, String prompt, Instant now) {
-        return jdbc.update(
-                "update learn_upload_task set recognize_prompt_extra = :prompt, updated_at = :now "
-                        + "where id = :id and owner_subject = :owner",
-                new MapSqlParameterSource()
-                        .addValue("id", id)
-                        .addValue("owner", ownerSubject)
-                        .addValue("prompt", prompt == null ? "" : truncate(prompt, 1000))
-                        .addValue("now", Timestamp.from(now))) > 0;
-    }
-
-    /** 识别开始时记录实际使用的提示词快照（ADR-0119）。 */
     public void updateRecognizePromptUsed(UUID id, String prompt, Instant now) {
         jdbc.update(
                 "update learn_upload_task set recognize_prompt_used = :prompt, updated_at = :now "
@@ -221,13 +208,6 @@ public class LearnTaskRepository {
                         .addValue("id", id)
                         .addValue("prompt", prompt == null ? "" : truncate(prompt, 1000))
                         .addValue("now", Timestamp.from(now)));
-    }
-
-    public Optional<String> findRecognizePromptExtra(UUID id) {
-        return jdbc.query(
-                "select recognize_prompt_extra from learn_upload_task where id = :id",
-                new MapSqlParameterSource("id", id),
-                (rs, rowNum) -> rs.getString("recognize_prompt_extra")).stream().findFirst();
     }
 
     public boolean updateTitle(UUID id, String ownerSubject, String title, Instant now) {
@@ -704,7 +684,6 @@ public class LearnTaskRepository {
                 rs.getBoolean("deprecated"),
                 rs.getString("error_message"),
                 rs.getString("note"),
-                rs.getString("recognize_prompt_extra"),
                 rs.getString("recognize_prompt_used"),
                 rs.getTimestamp("created_at").toInstant(),
                 rs.getTimestamp("updated_at").toInstant());

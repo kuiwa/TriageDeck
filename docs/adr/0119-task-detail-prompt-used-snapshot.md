@@ -44,5 +44,5 @@
 
 ## 提交记录
 
-- commit-id：（待回填）
+- commit-id：ae2cbb8
 - 提交信息：`feat(learn): 作业详情展示识别提示词快照并移除备注/专用提示词按钮 [ai-generated]`

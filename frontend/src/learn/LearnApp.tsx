@@ -121,7 +121,6 @@ function summaryToTask(item: TaskSummary): Task {
     deprecated: item.deprecated ?? false,
     errorMessage: "",
     note: "",
-    recognizePromptExtra: "",
     recognizePromptUsed: "",
     createdAt: item.createdAt,
     updatedAt: item.createdAt,
@@ -443,7 +442,10 @@ export function LearnApp() {
     return (
       <div className="learn-auth">
         <h1>登录失败</h1>
-        <p>请返回官网重新进入学习中心，或检查账号是否已获得 learner 角色。</p>
+        <p>登录状态已失效或登录回调校验未通过，请重新登录；若仍失败，请返回官网重新进入学习中心。</p>
+        <button className="learn-primary" onClick={() => void signinWithLocaleLearn("login")}>
+          重新登录
+        </button>
       </div>
     );
   }

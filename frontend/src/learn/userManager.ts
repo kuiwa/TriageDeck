@@ -44,15 +44,92 @@ export const learnUserManager = new UserManager({
 let callbackCompletion: Promise<void> | undefined;
 
 /**
- * 完成学习中心 OIDC 回调并回到干净 URL。
+ * 自动重新登录的节流时间戳（ADR-0120）。
+ * 回调兑换失败或 refresh token 失效时自动重新走一次 OIDC；同一标签页 60 秒内只自动重试一次，
+ * 避免 Keycloak 不可用或配置错误时无限跳转。sessionStorage 不可用时不做自动重试（直接展示错误页）。
+ */
+const AUTO_RETRY_KEY = "triagedeck.learn.authRetryAt";
+const AUTO_RETRY_WINDOW_MS = 60_000;
+
+function consumeAutoRetry(): boolean {
+  try {
+    const now = Date.now();
+    const last = Number(window.sessionStorage.getItem(AUTO_RETRY_KEY) ?? "0");
+    if (Number.isFinite(last) && last > 0 && now - last < AUTO_RETRY_WINDOW_MS) {
+      return false;
+    }
+    window.sessionStorage.setItem(AUTO_RETRY_KEY, String(now));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function clearAutoRetry(): void {
+  try {
+    window.sessionStorage.removeItem(AUTO_RETRY_KEY);
+  } catch {
+    // 存储不可用时忽略
+  }
+}
+
+/**
+ * 完成学习中心 OIDC 回调并回到干净 URL（ADR-0120）。
  * dev 的 StrictMode 会让 effect 执行两次；两次并发调用会重复兑换同一个授权码，
  * 第二次得到 invalid_grant（Code not valid）并误报「登录失败」。这里共享同一次回调处理。
+ *
+ * 授权码一次性（刷新回调页、多标签/移动端丢弃 sessionStorage、网络抖动都会失败）、
+ * 或 state 丢失时，清掉残留状态后自动重新发起一次登录（限流），而不是停在错误页。
  */
 export function completeLearnSigninCallback(): Promise<void> {
-  callbackCompletion ??= learnUserManager.signinRedirectCallback().then(() => {
-    window.history.replaceState({}, "", LEARN_HOME_PATH);
-  });
+  callbackCompletion ??= (async () => {
+    try {
+      await learnUserManager.signinRedirectCallback();
+      clearAutoRetry();
+      window.history.replaceState({}, "", LEARN_HOME_PATH);
+    } catch (error) {
+      console.warn("learn signin callback failed, retry login", error instanceof Error ? error.message : "");
+      await learnUserManager.clearStaleState().catch(() => undefined);
+      if (consumeAutoRetry()) {
+        try {
+          await signinRedirectLearn("login");
+          // 正在跳转 Keycloak：保持 pending，避免闪一下登录门/错误页
+          await new Promise<void>(() => undefined);
+        } catch {
+          throw error;
+        }
+      }
+      throw error;
+    }
+  })();
   return callbackCompletion;
+}
+
+async function signinRedirectLearn(mode: "login" | "register"): Promise<void> {
+  const args: SigninRedirectArgs = {
+    ui_locales: getCurrentLocale() === "zh" ? "zh-CN" : "en",
+  };
+  if (mode === "register") {
+    args.prompt = "create";
+  }
+  await learnUserManager.clearStaleState().catch(() => undefined);
+  await learnUserManager.signinRedirect(args);
+}
+
+/**
+ * 会话失效（refresh token 无效/租户登出/空闲超时）时自动重新登录（ADR-0120）；
+ * 与回调重试共享 60 秒节流，避免循环跳转。返回是否已发起跳转。
+ */
+export async function recoverLearnSession(): Promise<boolean> {
+  if (!consumeAutoRetry()) {
+    return false;
+  }
+  try {
+    await signinRedirectLearn("login");
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -63,13 +140,7 @@ export function completeLearnSigninCallback(): Promise<void> {
  * 这样学习中心自己就能给出「注册新账号」入口，不必让用户先去登录页找 Register 链接。
  */
 export function signinWithLocaleLearn(mode: "login" | "register" = "login"): Promise<void> {
-  const args: SigninRedirectArgs = {
-    ui_locales: getCurrentLocale() === "zh" ? "zh-CN" : "en",
-  };
-  if (mode === "register") {
-    args.prompt = "create";
-  }
-  return learnUserManager.signinRedirect(args);
+  return signinRedirectLearn(mode);
 }
 
 /** 退出：清掉本地会话后回 Keycloak 结束 SSO；失败时退回本页登录门。 */

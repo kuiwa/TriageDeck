@@ -1,4 +1,4 @@
-import { learnUserManager } from "./userManager";
+import { learnUserManager, recoverLearnSession } from "./userManager";
 import { ApiRequestError } from "../shared/api/apiError";
 
 /**
@@ -29,7 +29,11 @@ async function accessToken(): Promise<string> {
     return user.access_token;
   }
   const renewed = await renew();
-  if (!renewed) throw new ApiRequestError("UNAUTHORIZED");
+  if (!renewed) {
+    // refresh token 失效（空闲超时/在别处登出）：自动重新登录一次，而不是停在报错页（ADR-0120）
+    void recoverLearnSession().catch(() => undefined);
+    throw new ApiRequestError("UNAUTHORIZED");
+  }
   return renewed;
 }
 
@@ -45,6 +49,7 @@ async function learnFetch(path: string, init: RequestInit = {}, retry = true): P
       retryHeaders.set("Authorization", `Bearer ${renewed}`);
       return fetch(path, { ...init, headers: retryHeaders });
     }
+    void recoverLearnSession().catch(() => undefined);
   }
   return response;
 }
@@ -322,8 +327,6 @@ export interface Task {
   errorMessage: string;
   /** 作业备注（ADR-0113）。 */
   note: string;
-  /** 作业专用识别提示词（ADR-0117）；空串表示使用设置里的全局提示词。 */
-  recognizePromptExtra: string;
   /** 识别时实际使用的提示词快照（ADR-0119），未识别为空串。 */
   recognizePromptUsed: string;
   createdAt: string;
@@ -643,10 +646,6 @@ export const learnApi = {
   /** 识别轮询用的轻量状态（ADR-0107）。 */
   taskStatus: (taskId: string) =>
     learnFetch(`/api/learn/tasks/${taskId}/status`).then(r => json<TaskStatusView>(r, "TASK_FAILED")),
-  updateTaskPrompt: (taskId: string, recognizePromptExtra: string) =>
-    learnFetch(`/api/learn/tasks/${taskId}/recognize-prompt`, jsonInit("PUT", { recognizePromptExtra })).then(r =>
-      json<Task>(r, "TASK_FAILED"),
-    ),
   updateTaskNote: (taskId: string, note: string) =>
     learnFetch(`/api/learn/tasks/${taskId}/note`, jsonInit("PUT", { note })).then(r =>
       json<Task>(r, "TASK_FAILED"),

@@ -126,7 +126,7 @@ public class LearnAnalysisService {
             boolean modelUsable = modelGateway.isConfigured(modelId)
                     && !modelGateway.visionModelName(modelId).isBlank();
             String modelNote = modelUsable ? "" : "vision model not configured";
-            String promptExtra = promptExtraFor(taskId);
+            String promptExtra = promptExtraFor();
             int total = images.size();
             List<List<Candidate>> pageCandidates = new ArrayList<>(total);
             boolean anySignal = false;
@@ -182,7 +182,7 @@ public class LearnAnalysisService {
             boolean modelUsable = modelGateway.isConfigured(modelId)
                     && !modelGateway.visionModelName(modelId).isBlank();
             String modelNote = modelUsable ? "" : "vision model not configured";
-            String promptExtra = promptExtraFor(taskId);
+            String promptExtra = promptExtraFor();
             ImageResult result = analyzeImage(taskId, image, subject, grade, modelId,
                     modelUsable, purpose, textbookId, unitPrefix, promptExtra);
             Map<UUID, List<PendingAnnotation>> pendingByImage = new LinkedHashMap<>();
@@ -525,24 +525,13 @@ public class LearnAnalysisService {
         }
     }
 
-    /** 识别开始时用于记录快照的提示词：作业专用优先，否则全局生效项（ADR-0117 / ADR-0119）。 */
-    public String effectivePromptFor(String taskPrompt) {
-        return pickExtraPrompt(taskPrompt, settingService.recognizePromptExtra());
+    /** 识别开始时用于记录快照的提示词：统一使用设置页当前生效预设（ADR-0121）。 */
+    public String effectivePromptFor() {
+        return settingService.recognizePromptExtra();
     }
 
-    /** 作业专用提示词优先，未设置时回退设置里的全局提示词（ADR-0117）。 */
-    private String promptExtraFor(UUID taskId) {
-        String taskExtra = taskRepository.findRecognizePromptExtra(taskId).orElse("");
-        return LearnAnalysisService.pickExtraPrompt(taskExtra, settingService.recognizePromptExtra());
-    }
-
-    static String pickExtraPrompt(String taskExtra, String globalExtra) {
-        String value = taskExtra == null ? "" : taskExtra.strip();
-        if (!value.isEmpty()) {
-            return value;
-        }
-        String fallback = globalExtra == null ? "" : globalExtra.strip();
-        return fallback;
+    private String promptExtraFor() {
+        return settingService.recognizePromptExtra();
     }
 
     /** 追加识别补充提示（ADR-0101/ADR-0117）；只影响视觉模型判定，不改 JSON 输出契约。 */
