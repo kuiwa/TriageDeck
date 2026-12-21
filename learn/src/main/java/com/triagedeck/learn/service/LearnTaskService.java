@@ -249,17 +249,26 @@ public class LearnTaskService {
         int matched = 0;
         Instant now = Instant.now();
         for (LearnAnnotationView annotation : taskRepository.findAnnotations(taskId)) {
-            if (!AnnotationStatuses.WRONG.equals(annotation.status()) || annotation.chapterId() != null) {
+            if (annotation.chapterId() != null) {
                 continue;
             }
-            Optional<LearnRetrievalCandidate> candidate = retrievalService.locate(
-                    annotation.label(), annotation.stem(), scope.subject(), scope.grade(),
-                    scope.textbookId(), scope.unitPrefix());
-            if (candidate.isEmpty()) {
+            UUID chapterId = null;
+            UUID knowledgePointId = null;
+            if (AnnotationStatuses.WRONG.equals(annotation.status())) {
+                Optional<LearnRetrievalCandidate> candidate = retrievalService.locate(
+                        annotation.label(), annotation.stem(), scope.subject(), scope.grade(),
+                        scope.textbookId(), scope.unitPrefix());
+                if (candidate.isPresent()) {
+                    chapterId = candidate.get().chapterId();
+                    knowledgePointId = candidate.get().knowledgePointId();
+                }
+            }
+            if (chapterId == null) {
+                chapterId = scope.unitChapterId();
+            }
+            if (chapterId == null) {
                 continue;
             }
-            UUID chapterId = candidate.get().chapterId();
-            UUID knowledgePointId = candidate.get().knowledgePointId();
             if (taskRepository.updateAnnotationAssociation(taskId, annotation.id(), chapterId,
                     knowledgePointId, now)) {
                 matched++;
@@ -328,7 +337,7 @@ public class LearnTaskService {
     }
 
     record TaskScope(String subject, String grade, String publisher, String edition,
-                     UUID textbookId, String unitPrefix) {
+                     UUID textbookId, String unitPrefix, UUID unitChapterId) {
     }
 
     private Optional<LearnGradeView> resolveTaskGrade(LearnTaskRepository.TaskRow task) {
@@ -347,15 +356,21 @@ public class LearnTaskService {
                 .findIdByKey(grade.subject(), grade.grade(), grade.publisher(), grade.edition())
                 .orElse(null);
         String unitPrefix = "";
+        UUID unitChapterId = null;
         if (textbookId != null && task.unitNo() != null) {
             List<String> roots = textbookRepository.rootChapterTitles(textbookId);
             unitPrefix = LearnUnitCatalog.options(roots).stream()
                     .filter(unit -> unit.unitNo().equals(task.unitNo()))
                     .map(LearnUnitView::label)
                     .findFirst().orElse("");
+            if (!unitPrefix.isBlank()) {
+                unitChapterId = textbookRepository
+                        .findRootChapterIdByPrefix(textbookId, unitPrefix)
+                        .orElse(null);
+            }
         }
         return new TaskScope(grade.subject(), grade.grade(), grade.publisher(), grade.edition(),
-                textbookId, unitPrefix);
+                textbookId, unitPrefix, unitChapterId);
     }
 
     /** 前端识别轮询用轻量状态：只查任务头，不加载图片/标注（ADR-0107）。 */
@@ -809,15 +824,42 @@ public class LearnTaskService {
     public record ImageContent(byte[] bytes, String contentType, String fileName, String etag) {
     }
 
+    /**
+     * 删除图片（ADR-0115）：未总结前允许；已识别任务删除图片时一并清理该页的标注（错题/全题）
+     * 与试卷内容（外键级联 + 配图资产清理）。剩余图片重排为 1..n，避免页序空洞与后续上传撞号。
+     */
     @Transactional
     public void deleteImage(CurrentActor actor, UUID taskId, UUID imageId) {
-        requireTask(actor, taskId);
+        LearnTaskRepository.TaskRow task = requireTask(actor, taskId);
+        requireEditable(task);
+        if (LearnTaskStatus.ANALYZING.name().equals(task.status())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "task is analyzing");
+        }
         if (!taskRepository.deleteImage(taskId, imageId)) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
         examService.deleteImageAssets(taskId, imageId);
-        taskRepository.incrementImageCount(taskId, -1, Instant.now());
-        taskRepository.updateState(taskId, LearnTaskStatus.PENDING.name(), 0, "", Instant.now());
+        Instant now = Instant.now();
+        taskRepository.incrementImageCount(taskId, -1, now);
+        List<LearnTaskRepository.ImageRow> remaining = taskRepository.findImages(taskId);
+        int offset = 100000 + remaining.size();
+        for (int i = 0; i < remaining.size(); i++) {
+            taskRepository.updateImageOrdinal(taskId, remaining.get(i).id(), offset + i);
+        }
+        for (int i = 0; i < remaining.size(); i++) {
+            taskRepository.updateImageOrdinal(taskId, remaining.get(i).id(), i + 1);
+        }
+        boolean keepAnalyzed = LearnTaskStatus.ANALYZED.name().equals(task.status())
+                && !remaining.isEmpty();
+        if (keepAnalyzed) {
+            taskRepository.updateState(taskId, LearnTaskStatus.ANALYZED.name(), 100,
+                    task.errorMessage(), now);
+        } else {
+            taskRepository.updateState(taskId, LearnTaskStatus.PENDING.name(), 0, "", now);
+        }
+        log.info("action=learn_image_deleted taskId={} imageId={} remaining={} status={}",
+                taskId, imageId, remaining.size(),
+                keepAnalyzed ? LearnTaskStatus.ANALYZED.name() : LearnTaskStatus.PENDING.name());
     }
 
     /** 彻底删除前必须已废弃（ADR-0064 #108）；未废弃时前端不显示删除入口，后端同样拦截。 */
@@ -884,8 +926,9 @@ public class LearnTaskService {
         String gradeName = scope.grade();
         UUID textbookId = scope.textbookId();
         String unitPrefix = scope.unitPrefix();
+        UUID unitChapterId = scope.unitChapterId();
         executor.submit(() -> analysisService.analyze(taskId, subject, gradeName, effectiveModel,
-                effectivePurpose, textbookId, unitPrefix));
+                effectivePurpose, textbookId, unitPrefix, unitChapterId));
         return detail(actor, taskId);
     }
 
@@ -913,8 +956,9 @@ public class LearnTaskService {
         String gradeName = scope.grade();
         UUID textbookId = scope.textbookId();
         String unitPrefix = scope.unitPrefix();
+        UUID unitChapterId = scope.unitChapterId();
         executor.submit(() -> analysisService.analyzeSingleImage(taskId, imageId, subject, gradeName,
-                effectiveModel, effectivePurpose, textbookId, unitPrefix));
+                effectiveModel, effectivePurpose, textbookId, unitPrefix, unitChapterId));
         return detail(actor, taskId);
     }
 
@@ -988,16 +1032,18 @@ public class LearnTaskService {
         double[] box = validatedBox(request.x(), request.y(), request.w(), request.h());
         String status = AnnotationStatuses.normalize(request.status(), AnnotationStatuses.WRONG);
         Assignment assignment = resolveAssignment(request.chapterId(), request.knowledgePointId());
-        if (assignment.chapterId() == null
-                && AnnotationStatuses.WRONG.equals(status)) {
+        if (assignment.chapterId() == null) {
             TaskScope scope = scopeFor(actor, task);
-            String stem = normalizeStem(request.stem());
-            Optional<LearnRetrievalCandidate> candidate = retrievalService.locate(
-                    request.label().strip(), stem, scope.subject(), scope.grade(),
-                    scope.textbookId(), scope.unitPrefix());
-            assignment = new Assignment(
-                    candidate.map(LearnRetrievalCandidate::chapterId).orElse(null),
-                    candidate.map(LearnRetrievalCandidate::knowledgePointId).orElse(null));
+            if (AnnotationStatuses.WRONG.equals(status)) {
+                String stem0 = normalizeStem(request.stem());
+                Optional<LearnRetrievalCandidate> candidate = retrievalService.locate(
+                        request.label().strip(), stem0, scope.subject(), scope.grade(),
+                        scope.textbookId(), scope.unitPrefix());
+                assignment = new Assignment(
+                        candidate.map(LearnRetrievalCandidate::chapterId).orElse(null),
+                        candidate.map(LearnRetrievalCandidate::knowledgePointId).orElse(null));
+            }
+            assignment = withUnitFallback(assignment, scope);
         }
         UUID id = UUID.randomUUID();
         String stem = normalizeStem(request.stem());
@@ -1017,7 +1063,8 @@ public class LearnTaskService {
     @Transactional
     public LearnAnnotationView updateAnnotation(CurrentActor actor, UUID taskId, UUID annotationId,
                                                 LearnAnnotationRequest request) {
-        requireEditable(requireTask(actor, taskId));
+        LearnTaskRepository.TaskRow task = requireTask(actor, taskId);
+        requireEditable(task);
         UUID imageId = requireImage(taskId, request.imageId());
         LearnAnnotationView existing = taskRepository.findAnnotations(taskId).stream()
                 .filter(a -> a.id().equals(annotationId))
@@ -1029,15 +1076,18 @@ public class LearnTaskService {
         double[] box = validatedBox(request.x(), request.y(), request.w(), request.h());
         Assignment assignment = resolveAssignment(request.chapterId(), request.knowledgePointId());
         String status = AnnotationStatuses.normalize(request.status(), existing.status());
-        if (assignment.chapterId() == null && AnnotationStatuses.WRONG.equals(status)) {
-            TaskScope scope = scopeFor(actor, requireTask(actor, taskId));
-            String normalizedStem = normalizeStem(request.stem());
-            Optional<LearnRetrievalCandidate> candidate = retrievalService.locate(
-                    request.label().strip(), normalizedStem, scope.subject(), scope.grade(),
-                    scope.textbookId(), scope.unitPrefix());
-            assignment = new Assignment(
-                    candidate.map(LearnRetrievalCandidate::chapterId).orElse(null),
-                    candidate.map(LearnRetrievalCandidate::knowledgePointId).orElse(null));
+        if (assignment.chapterId() == null) {
+            TaskScope scope = scopeFor(actor, task);
+            if (AnnotationStatuses.WRONG.equals(status)) {
+                String normalizedStem = normalizeStem(request.stem());
+                Optional<LearnRetrievalCandidate> candidate = retrievalService.locate(
+                        request.label().strip(), normalizedStem, scope.subject(), scope.grade(),
+                        scope.textbookId(), scope.unitPrefix());
+                assignment = new Assignment(
+                        candidate.map(LearnRetrievalCandidate::chapterId).orElse(null),
+                        candidate.map(LearnRetrievalCandidate::knowledgePointId).orElse(null));
+            }
+            assignment = withUnitFallback(assignment, scope);
         }
         boolean updated = taskRepository.updateAnnotation(taskId, annotationId, box[0], box[1], box[2], box[3],
                 truncate(request.label().strip(), 200), AnnotationErrorTypes.normalize(request.errorType()),
@@ -1303,6 +1353,14 @@ public class LearnTaskService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST));
     }
 
+    /** 作业关联了单元时，未精确关联章节的标记默认挂到该单元根章节（ADR-0116）。 */
+    static Assignment withUnitFallback(Assignment assignment, TaskScope scope) {
+        if (assignment.chapterId() != null || scope == null || scope.unitChapterId() == null) {
+            return assignment;
+        }
+        return new Assignment(scope.unitChapterId(), null);
+    }
+
     private Assignment resolveAssignment(UUID chapterId, UUID knowledgePointId) {
         if (knowledgePointId != null) {
             UUID resolvedChapter = textbookRepository.chapterIdOfKnowledgePoint(knowledgePointId)
@@ -1318,7 +1376,7 @@ public class LearnTaskService {
         return new Assignment(chapterId, null);
     }
 
-    private record Assignment(UUID chapterId, UUID knowledgePointId) {
+    record Assignment(UUID chapterId, UUID knowledgePointId) {
     }
 
     private static double[] validatedBox(Double x, Double y, Double w, Double h) {

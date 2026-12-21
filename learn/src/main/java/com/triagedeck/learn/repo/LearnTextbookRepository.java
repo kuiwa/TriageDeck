@@ -270,6 +270,22 @@ public class LearnTextbookRepository {
                 (rs, rowNum) -> rs.getString("title"));
     }
 
+    /** 按单元标题前缀找根级章节 id（任务单元默认关联，ADR-0116）。 */
+    public Optional<UUID> findRootChapterIdByPrefix(UUID textbookId, String prefix) {
+        if (textbookId == null || prefix == null || prefix.isBlank()) {
+            return Optional.empty();
+        }
+        String like = prefix.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";
+        return jdbc.query(
+                "select id from learn_textbook_chapter "
+                        + "where textbook_id = :textbookId and parent_id is null and title ilike :like "
+                        + "order by ordinal, id limit 1",
+                new MapSqlParameterSource()
+                        .addValue("textbookId", textbookId)
+                        .addValue("like", like),
+                (rs, rowNum) -> rs.getObject(1, UUID.class)).stream().findFirst();
+    }
+
     public List<LearnChapterView> chapters(UUID textbookId) {
         List<LearnChapterView> flat = jdbc.query(
                 "select c.id, c.parent_id, c.ordinal, c.title, c.path, c.page_from, c.page_to, "

@@ -7,6 +7,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.triagedeck.learn.api.LearnGradeView;
 import com.triagedeck.learn.api.LearnTaskStatusView;
 import com.triagedeck.learn.config.LearnProperties;
 import com.triagedeck.learn.repo.LearnSummaryRepository;
@@ -17,7 +18,11 @@ import com.triagedeck.security.auth.CurrentActor;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
@@ -89,18 +94,159 @@ class LearnTaskServiceTest {
                         assertThat(error.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND));
     }
 
+    @Test
+    void should_reject_deleting_image_after_summary() {
+        LearnTaskRepository repository = mock(LearnTaskRepository.class);
+        UUID taskId = UUID.randomUUID();
+        when(repository.findTask(taskId, "user-1"))
+                .thenReturn(Optional.of(taskWithId(taskId, "SUMMARIZED", 1)));
+        CurrentActor actor = new CurrentActor("user", "user-1", List.of());
+
+        assertThatThrownBy(() -> serviceWith(repository).deleteImage(actor, taskId, UUID.randomUUID()))
+                .isInstanceOfSatisfying(ResponseStatusException.class, error ->
+                        assertThat(error.getStatusCode()).isEqualTo(HttpStatus.CONFLICT));
+        verify(repository, never()).deleteImage(any(), any());
+    }
+
+    @Test
+    void should_reject_deleting_image_while_analyzing() {
+        LearnTaskRepository repository = mock(LearnTaskRepository.class);
+        UUID taskId = UUID.randomUUID();
+        when(repository.findTask(taskId, "user-1"))
+                .thenReturn(Optional.of(taskWithId(taskId, "ANALYZING", 1)));
+        CurrentActor actor = new CurrentActor("user", "user-1", List.of());
+
+        assertThatThrownBy(() -> serviceWith(repository).deleteImage(actor, taskId, UUID.randomUUID()))
+                .isInstanceOfSatisfying(ResponseStatusException.class, error ->
+                        assertThat(error.getStatusCode()).isEqualTo(HttpStatus.CONFLICT));
+        verify(repository, never()).deleteImage(any(), any());
+    }
+
+    @Test
+    void should_cleanup_assets_and_keep_analyzed_when_deleting_image() {
+        LearnTaskRepository repository = mock(LearnTaskRepository.class);
+        LearnExamService examService = mock(LearnExamService.class);
+        UUID taskId = UUID.randomUUID();
+        UUID imageId = UUID.randomUUID();
+        when(repository.findTask(taskId, "user-1"))
+                .thenReturn(Optional.of(taskWithId(taskId, "ANALYZED", 1)));
+        when(repository.deleteImage(taskId, imageId)).thenReturn(true);
+        when(repository.findImages(taskId)).thenReturn(List.of(
+                imageRow(UUID.randomUUID(), 1), imageRow(UUID.randomUUID(), 2)));
+        CurrentActor actor = new CurrentActor("user", "user-1", List.of());
+
+        serviceWith(repository, examService).deleteImage(actor, taskId, imageId);
+
+        verify(examService).deleteImageAssets(taskId, imageId);
+        verify(repository).incrementImageCount(eq(taskId), eq(-1), any());
+        verify(repository).updateImageOrdinal(eq(taskId), any(), eq(100002));
+        verify(repository).updateImageOrdinal(eq(taskId), any(), eq(100003));
+        verify(repository).updateImageOrdinal(eq(taskId), any(), eq(1));
+        verify(repository).updateImageOrdinal(eq(taskId), any(), eq(2));
+        verify(repository).updateState(eq(taskId), eq("ANALYZED"), eq(100), eq(""), any());
+    }
+
+    @Test
+    void should_return_to_pending_when_last_image_deleted() {
+        LearnTaskRepository repository = mock(LearnTaskRepository.class);
+        UUID taskId = UUID.randomUUID();
+        UUID imageId = UUID.randomUUID();
+        when(repository.findTask(taskId, "user-1"))
+                .thenReturn(Optional.of(taskWithId(taskId, "ANALYZED", 1)));
+        when(repository.deleteImage(taskId, imageId)).thenReturn(true);
+        when(repository.findImages(taskId)).thenReturn(List.of());
+        CurrentActor actor = new CurrentActor("user", "user-1", List.of());
+
+        serviceWith(repository).deleteImage(actor, taskId, imageId);
+
+        verify(repository).updateState(eq(taskId), eq("PENDING"), eq(0), eq(""), any());
+    }
+
+    @Test
+    void should_resolve_unit_root_chapter_for_task_unit() {
+        LearnTaskRepository repository = mock(LearnTaskRepository.class);
+        LearnProfileService profileService = mock(LearnProfileService.class);
+        LearnTextbookRepository textbookRepository = mock(LearnTextbookRepository.class);
+        UUID taskId = UUID.randomUUID();
+        UUID childId = UUID.randomUUID();
+        UUID gradeId = UUID.randomUUID();
+        UUID textbookId = UUID.randomUUID();
+        UUID unitChapterId = UUID.randomUUID();
+        Instant now = Instant.now();
+        LearnTaskRepository.TaskRow row = new LearnTaskRepository.TaskRow(taskId, "user-1", childId,
+                gradeId, 2, "", LocalDate.now(), "作业", "ANALYZED", 100, 1, 1,
+                false, "", "", now, now);
+        CurrentActor actor = new CurrentActor("user", "user-1", List.of());
+        when(profileService.findGrade(childId, gradeId)).thenReturn(Optional.of(
+                new LearnGradeView(gradeId, "七年级", "数学", "人教版", "上册", true)));
+        when(textbookRepository.findIdByKey("数学", "七年级", "人教版", "上册"))
+                .thenReturn(Optional.of(textbookId));
+        when(textbookRepository.rootChapterTitles(textbookId))
+                .thenReturn(List.of("第一单元 有理数", "第二单元 整式的加减"));
+        when(textbookRepository.findRootChapterIdByPrefix(textbookId, "第二单元"))
+                .thenReturn(Optional.of(unitChapterId));
+
+        LearnTaskService.TaskScope scope = serviceWith(repository, mock(LearnExamService.class),
+                profileService, textbookRepository).scopeFor(actor, row);
+
+        assertThat(scope.unitPrefix()).isEqualTo("第二单元");
+        assertThat(scope.unitChapterId()).isEqualTo(unitChapterId);
+    }
+
+    @Test
+    void should_fallback_annotation_chapter_to_task_unit() {
+        UUID unitChapter = UUID.randomUUID();
+        UUID textbookId = UUID.randomUUID();
+        LearnTaskService.TaskScope scope = new LearnTaskService.TaskScope(
+                "数学", "七年级", "人教版", "上册", textbookId, "第二单元", unitChapter);
+
+        LearnTaskService.Assignment fallback = LearnTaskService.withUnitFallback(
+                new LearnTaskService.Assignment(null, null), scope);
+        assertThat(fallback.chapterId()).isEqualTo(unitChapter);
+        assertThat(fallback.knowledgePointId()).isNull();
+
+        UUID explicit = UUID.randomUUID();
+        UUID point = UUID.randomUUID();
+        LearnTaskService.Assignment kept = LearnTaskService.withUnitFallback(
+                new LearnTaskService.Assignment(explicit, point), scope);
+        assertThat(kept.chapterId()).isEqualTo(explicit);
+        assertThat(kept.knowledgePointId()).isEqualTo(point);
+    }
+
     private static LearnTaskService serviceWith(LearnTaskRepository repository) {
+        return serviceWith(repository, mock(LearnExamService.class));
+    }
+
+    private static LearnTaskService serviceWith(LearnTaskRepository repository, LearnExamService examService) {
+        return serviceWith(repository, examService, mock(LearnProfileService.class),
+                mock(LearnTextbookRepository.class));
+    }
+
+    private static LearnTaskService serviceWith(LearnTaskRepository repository, LearnExamService examService,
+                                               LearnProfileService profileService,
+                                               LearnTextbookRepository textbookRepository) {
         return new LearnTaskService(repository,
                 mock(LearnSummaryRepository.class),
-                mock(LearnTextbookRepository.class),
-                mock(LearnProfileService.class),
+                textbookRepository,
+                profileService,
                 mock(LearnUploadStore.class),
                 mock(LearnAnalysisService.class),
-                mock(LearnExamService.class),
+                examService,
                 mock(LearnRetrievalService.class),
                 mock(ModelGateway.class),
                 mock(LearnProperties.class),
                 new ObjectMapper());
+    }
+
+    private static LearnTaskRepository.ImageRow imageRow(UUID id, int ordinal) {
+        return new LearnTaskRepository.ImageRow(id, UUID.randomUUID(), ordinal, "p.jpg",
+                "image/jpeg", 100, "path/" + ordinal + ".jpg", null);
+    }
+
+    private static LearnTaskRepository.TaskRow taskWithId(UUID id, String status, int analysisCount) {
+        return new LearnTaskRepository.TaskRow(id, "user-1", UUID.randomUUID(), UUID.randomUUID(),
+                null, "", LocalDate.now(), "作业", status, 100, 1, analysisCount,
+                false, "", "", Instant.now(), Instant.now());
     }
 
     private static LearnTaskRepository.TaskRow task(String status, int analysisCount) {

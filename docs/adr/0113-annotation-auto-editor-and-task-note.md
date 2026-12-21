@@ -39,5 +39,5 @@
 
 ## 提交记录
 
-- commit-id：（待回填）
+- commit-id：d61c3c7
 - 提交信息：`fix(learn): 新增标注后自动打开编辑框并支持作业备注 [ai-generated]`

@@ -1292,7 +1292,8 @@ V20 初始化 `('ocr_retries','1')`；缺失/非法值读取时回退默认 1。
 
 权限 `learn:write`。请求可传 `title`（1..200）、`gradeId`、`unitNo`、`unitLabel`、`examDate`；
 仅传 `title` 时只改名，其余字段为空保留任务原单元/日期/年级；同时传其他字段时按提交值更新（`unitNo` 为 null 即「未知」）。
-若 `gradeId/unitNo/unitLabel` 发生变化，后端自动对未挂章节的 WRONG 标注重新关联教材（ADR-0058 #95）。
+若 `gradeId/unitNo/unitLabel` 发生变化，后端自动对未挂章节的标注重新关联教材（ADR-0058 #95、ADR-0116）；
+作业关联了编号单元（`unitNo`）时，未精确命中的标注（AI 与手工）默认挂到该单元根章节。
 返回 Task 详情（含 `grade/subject/publisher/edition`）。错误：400、401、403、404。
 
 ### #81 `PUT /api/learn/tasks/{taskId}/note`
@@ -1329,13 +1330,16 @@ V20 初始化 `('ocr_retries','1')`；缺失/非法值读取时回退默认 1。
 
 ### #42 `DELETE /api/learn/tasks/{taskId}/images/{imageId}`
 
-权限 `learn:write`。任务回到 `PENDING`。错误：401、403、404。
+权限 `learn:write`。未总结前允许删除图片（ADR-0115）：已生成总结 `SUMMARIZED` 或识别中 `ANALYZING` 返回 409。
+删除该页图片、该页识别产生的标注（错题/全题）与结构化试卷内容（含配图资产）；剩余图片按顺序重排为 1..n。
+若任务此前为 `ANALYZED` 且仍有图片则保持 `ANALYZED`（进度 100），否则回到 `PENDING`。错误：401、403、404、409。
 
 ### #43 `POST /api/learn/tasks/{taskId}/analyze?modelId&purpose`
 
 权限 `learn:write`。`modelId` 可选；`purpose` 可选 `rich_layout_recognition`（默认）/ `text_recognition`（用于对比，ADR-0069 #123）。
 始终调用已配置视觉模型（未配置时保留纯 OCR 题块，不再有「识别调用大模型」开关；红迹兜底已移除，ADR-0069 #119）。
 异步触发识别，立即返回 `status=ANALYZING`；前端轮询 `#80` 的 `progress`（ADR-0107）。
+作业关联了编号单元时，AI 识别产生的标记未精确命中章节则默认关联该单元根章节（ADR-0116）。
 每张图识别后写入 V11 诊断快照并输出 `action=learn_pipeline_counts` 日志；某图无候选时保留旧模型标注，不再整任务清空。
 `analysisCount >= 1` 或已有图片置 `analyzed_at` 时返回 409（识别只能一次，ADR-0069 #122）；
 识别开始时该任务所有图片置 `analyzed_at`。
@@ -1359,6 +1363,7 @@ OCR 默认 `app.learn.ocr.purpose=rich_layout_recognition`（ADR-0055）：返�
 
 - 坐标必须归一化在 0..1 内且 `w,h > 0`。
 - `knowledgePointId` 存在时以其所属章节为准；与显式 `chapterId` 冲突则 400。
+- 作业关联了编号单元且未显式传 `chapterId` 时，未精确命中的标注默认关联该单元根章节（ADR-0116）。
 返回 `LearnAnnotationView`（`source=MANUAL`、`confidence=1`）。错误：400、401、403、404。
 
 ### #45 `PATCH /api/learn/tasks/{taskId}/annotations/{annotationId}`

@@ -1383,7 +1383,8 @@ paths:
     delete:
       tags: [learn]
       operationId: deleteLearnTaskImage
-      summary: 删除图片（#42，权限 learn:write）
+      summary: 删除图片（#42，权限 learn:write；ADR-0115）
+      description: 未总结前允许删除图片；同时删除该页的标注（错题/全题）与试卷内容并重排剩余页序；已总结或识别中返回 409。
       parameters:
         - { name: taskId, in: path, required: true, schema: { type: string, format: uuid } }
         - { name: imageId, in: path, required: true, schema: { type: string, format: uuid } }
@@ -1392,6 +1393,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 任务已生成总结或正在识别 }
 
   /api/learn/tasks/{taskId}/images/{imageId}/analyze:
     post:

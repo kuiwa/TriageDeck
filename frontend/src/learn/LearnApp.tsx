@@ -1778,7 +1778,7 @@ function TasksPanel(props: {
     return () => {
       active = false;
     };
-  }, [props.activeTask?.id, props.activeTask?.status, props.activeTask?.detailed]);
+  }, [props.activeTask?.id, props.activeTask?.status, props.activeTask?.detailed, props.activeTask?.updatedAt]);
 
   const imageOrdinal = (imageId: string) =>
     props.activeTask?.images.find(item => item.id === imageId)?.ordinal ?? 0;
@@ -2229,70 +2229,6 @@ function TasksPanel(props: {
               {props.activeTask.note && (
                 <p className="learn-task-note">{props.activeTask.note}</p>
               )}
-              {editingMeta && (
-                <div className="learn-meta-editor">
-                  <label>
-                    教材/学科
-                    <select value={metaGradeId} onChange={e => {
-                      setMetaGradeId(e.target.value);
-                      setMetaUnitChoice("unknown");
-                      setMetaCustomUnit("");
-                    }}>
-                      {(child?.grades ?? []).map(grade => (
-                        <option key={grade.id} value={grade.id}>
-                          {grade.grade} · {grade.subject} · {grade.publisher} {grade.edition}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label>
-                    单元
-                    <select value={metaUnitChoice} onChange={e => setMetaUnitChoice(e.target.value)}>
-                      <option value="unknown">未知</option>
-                      {metaUnits.map(unit => (
-                        <option key={unit.unitNo} value={String(unit.unitNo)}>
-                          {unit.label}
-                        </option>
-                      ))}
-                      <option value="midterm">期中</option>
-                      <option value="final">期末</option>
-                      <option value="custom">自定义</option>
-                    </select>
-                  </label>
-                  {metaUnitChoice === "custom" && (
-                    <label>
-                      自定义单元
-                      <input
-                        value={metaCustomUnit}
-                        maxLength={32}
-                        onChange={e => setMetaCustomUnit(e.target.value)}
-                      />
-                    </label>
-                  )}
-                  <label>
-                    做题日期
-                    <input
-                      type="date"
-                      value={metaExamDate}
-                      onChange={e => setMetaExamDate(e.target.value)}
-                    />
-                  </label>
-                  <div className="learn-meta-actions">
-                    <button
-                      className="learn-primary"
-                      disabled={!metaGradeId
-                        || !metaUnitChoice
-                        || (metaUnitChoice === "custom" && !metaCustomUnit.trim())}
-                      onClick={() => void saveMeta()}
-                    >
-                      保存信息
-                    </button>
-                    <button className="learn-secondary" onClick={() => setEditingMeta(false)}>
-                      取消
-                    </button>
-                  </div>
-                </div>
-              )}
               {props.activeTask.status === "ANALYZING" && (
                 <div className="learn-analysis-progress">
                   <span>识别中 {props.activeTask.progress}%</span>
@@ -2381,6 +2317,82 @@ function TasksPanel(props: {
             </>
             </aside>
         </div>
+      )}
+
+      {editingMeta && (
+        <Modal
+          title="编辑信息"
+          ariaLabel="编辑信息"
+          closeLabel="关闭"
+          onClose={() => setEditingMeta(false)}
+          overlayClassName="learn-dialog-overlay"
+          dialogClassName="learn-dialog"
+          headerClassName="learn-dialog-header"
+        >
+          <div className="learn-form vertical learn-dialog-body">
+            <label>
+              教材/学科
+              <select value={metaGradeId} onChange={e => {
+                setMetaGradeId(e.target.value);
+                setMetaUnitChoice("unknown");
+                setMetaCustomUnit("");
+              }}>
+                {(child?.grades ?? []).map(grade => (
+                  <option key={grade.id} value={grade.id}>
+                    {grade.grade} · {grade.subject} · {grade.publisher} {grade.edition}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              单元
+              <select value={metaUnitChoice} onChange={e => setMetaUnitChoice(e.target.value)}>
+                <option value="unknown">未知</option>
+                {metaUnits.map(unit => (
+                  <option key={unit.unitNo} value={String(unit.unitNo)}>
+                    {unit.label}
+                  </option>
+                ))}
+                <option value="midterm">期中</option>
+                <option value="final">期末</option>
+                <option value="custom">自定义</option>
+              </select>
+            </label>
+            {metaUnitChoice === "custom" && (
+              <label>
+                自定义单元
+                <input
+                  value={metaCustomUnit}
+                  maxLength={32}
+                  onChange={e => setMetaCustomUnit(e.target.value)}
+                />
+              </label>
+            )}
+            <label>
+              做题日期
+              <input
+                type="date"
+                value={metaExamDate}
+                onChange={e => setMetaExamDate(e.target.value)}
+              />
+            </label>
+            <div className="learn-dialog-actions">
+              <button
+                type="button"
+                className="learn-primary"
+                disabled={!metaGradeId
+                  || !metaUnitChoice
+                  || (metaUnitChoice === "custom" && !metaCustomUnit.trim())}
+                onClick={() => void saveMeta()}
+              >
+                保存信息
+              </button>
+              <button type="button" className="learn-secondary" onClick={() => setEditingMeta(false)}>
+                取消
+              </button>
+            </div>
+          </div>
+        </Modal>
       )}
 
       {noteOpen && (

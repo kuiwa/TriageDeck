@@ -677,6 +677,10 @@ export const learnApi = {
     learnFetch(`/api/learn/tasks/${taskId}/images/order`, jsonInit("PATCH", { imageIds })).then(r =>
       json<Task>(r, "IMAGE_ORDER_FAILED"),
     ),
+  deleteImage: (taskId: string, imageId: string) =>
+    learnFetch(`/api/learn/tasks/${taskId}/images/${imageId}`, { method: "DELETE" }).then(r =>
+      r.ok ? undefined : json<never>(r, "IMAGE_DELETE_FAILED"),
+    ),
   analyzeImage: (
     taskId: string,
     imageId: string,

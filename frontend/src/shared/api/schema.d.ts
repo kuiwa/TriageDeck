@@ -1004,7 +1004,10 @@ export interface paths {
         get: operations["getLearnTaskImage"];
         put?: never;
         post?: never;
-        /** 删除图片（#42，权限 learn:write） */
+        /**
+         * 删除图片（#42，权限 learn:write；ADR-0115）
+         * @description 未总结前允许删除图片；同时删除该页的标注（错题/全题）与试卷内容并重排剩余页序；已总结或识别中返回 409。
+         */
         delete: operations["deleteLearnTaskImage"];
         options?: never;
         head?: never;
@@ -4267,6 +4270,13 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            /** @description 任务已生成总结或正在识别 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     analyzeLearnTaskImage: {

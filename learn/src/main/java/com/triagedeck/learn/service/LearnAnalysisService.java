@@ -102,15 +102,20 @@ public class LearnAnalysisService {
     }
 
     public void analyze(UUID taskId, String subject, String grade) {
-        analyze(taskId, subject, grade, "", PURPOSE_RICH, null, null);
+        analyze(taskId, subject, grade, "", PURPOSE_RICH, null, null, null);
     }
 
     public void analyze(UUID taskId, String subject, String grade, String modelId) {
-        analyze(taskId, subject, grade, modelId, PURPOSE_RICH, null, null);
+        analyze(taskId, subject, grade, modelId, PURPOSE_RICH, null, null, null);
     }
 
     public void analyze(UUID taskId, String subject, String grade, String modelId,
                         String purpose, UUID textbookId, String unitPrefix) {
+        analyze(taskId, subject, grade, modelId, purpose, textbookId, unitPrefix, null);
+    }
+
+    public void analyze(UUID taskId, String subject, String grade, String modelId,
+                        String purpose, UUID textbookId, String unitPrefix, UUID unitChapterId) {
         try {
             List<LearnTaskRepository.ImageRow> images = taskRepository.findImages(taskId);
             if (images.isEmpty()) {
@@ -155,7 +160,8 @@ public class LearnAnalysisService {
                 }
                 pendingByImage.put(image.id(), list);
             }
-            replaceModelAnnotations(taskId, pendingByImage, null, subject, grade, textbookId, unitPrefix);
+            replaceModelAnnotations(taskId, pendingByImage, null, subject, grade, textbookId, unitPrefix,
+                    unitChapterId);
             taskRepository.updateState(taskId, LearnTaskStatus.ANALYZED.name(), 100, modelNote, now);
         } catch (Exception e) {
             log.warn("action=learn_analysis_failed taskId={} reason={} detail={}", taskId,
@@ -167,7 +173,8 @@ public class LearnAnalysisService {
 
     /** 单张图片识别（每页只能识别一次，ADR-0069 #122）：只替换该图的模型标注，不影响其他图片。 */
     public void analyzeSingleImage(UUID taskId, UUID imageId, String subject, String grade,
-                                   String modelId, String purpose, UUID textbookId, String unitPrefix) {
+                                   String modelId, String purpose, UUID textbookId, String unitPrefix,
+                                   UUID unitChapterId) {
         try {
             LearnTaskRepository.ImageRow image = taskRepository.findImage(taskId, imageId)
                     .orElseThrow(() -> new IllegalStateException("image vanished"));
@@ -184,7 +191,8 @@ public class LearnAnalysisService {
                 }
                 pendingByImage.put(image.id(), list);
             }
-            replaceModelAnnotations(taskId, pendingByImage, image.id(), subject, grade, textbookId, unitPrefix);
+            replaceModelAnnotations(taskId, pendingByImage, image.id(), subject, grade, textbookId, unitPrefix,
+                    unitChapterId);
             Instant now = Instant.now();
             taskRepository.markImageAnalyzed(imageId, now);
             taskRepository.updateState(taskId, LearnTaskStatus.ANALYZED.name(), 100,
@@ -600,7 +608,7 @@ public class LearnAnalysisService {
      */
     private void replaceModelAnnotations(UUID taskId, Map<UUID, List<PendingAnnotation>> pendingByImage,
                                          UUID singleImageId, String subject, String grade,
-                                         UUID textbookId, String unitPrefix) {
+                                         UUID textbookId, String unitPrefix, UUID unitChapterId) {
         Instant now = Instant.now();
         transactionTemplate.executeWithoutResult(status -> {
             int removed = 0;
@@ -627,13 +635,17 @@ public class LearnAnalysisService {
                             ? retrievalService.locate(item.label(), item.stem(), subject, grade,
                                     textbookId, unitPrefix)
                             : Optional.empty();
+                    // 作业关联了单元时，未精确命中的标记默认挂到该单元根章节（ADR-0116）
+                    UUID chapterId = candidate.map(LearnRetrievalCandidate::chapterId)
+                            .orElse(unitChapterId);
+                    UUID knowledgePointId = chapterId != null && candidate.isPresent()
+                            ? candidate.get().knowledgePointId() : null;
                     taskRepository.insertAnnotation(UUID.randomUUID(), taskId, annotation.imageId(),
                             item.x(), item.y(), item.w(), item.h(), truncate(item.label(), 200),
                             item.errorType(), item.questionType(), item.status(),
                             truncate(item.stem(), 500),
                             truncate(item.questionText(), 20000),
-                            candidate.map(LearnRetrievalCandidate::chapterId).orElse(null),
-                            candidate.map(LearnRetrievalCandidate::knowledgePointId).orElse(null),
+                            chapterId, knowledgePointId,
                             item.confidence(), AnnotationSource.MODEL.name(), item.status(),
                             now.plusMillis(added++));
                 }

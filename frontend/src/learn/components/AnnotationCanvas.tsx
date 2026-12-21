@@ -155,6 +155,12 @@ export function AnnotationCanvas(props: {
   });
 
   const image = task.images[imageIndex] ?? null;
+
+  useEffect(() => {
+    if (task.images.length > 0 && imageIndex >= task.images.length) {
+      setImageIndex(task.images.length - 1);
+    }
+  }, [task.images.length, imageIndex]);
   const selected = useMemo(
     () => task.annotations.find(annotation => annotation.id === selectedId) ?? null,
     [task.annotations, selectedId],
@@ -753,6 +759,24 @@ export function AnnotationCanvas(props: {
   const zoomIn = () => setZoom(prev => Math.min(MAX_ZOOM, Number((prev + ZOOM_STEP).toFixed(2))));
   const zoomOut = () => setZoom(prev => Math.max(MIN_ZOOM, Number((prev - ZOOM_STEP).toFixed(2))));
 
+  const deleteCurrentImage = async () => {
+    if (!image || props.locked || task.status === "ANALYZING") return;
+    const message = `删除第 ${image.ordinal} 页图片？该页的错题、全题与试卷内容会一并删除，且无法恢复。`;
+    if (!window.confirm(message)) return;
+    try {
+      await learnApi.deleteImage(task.id, image.id);
+      setSelectedId(null);
+      setDraft(null);
+      setPendingById({});
+      pendingRef.current = {};
+      interaction.current = null;
+      dragStart.current = null;
+      await props.onChanged();
+    } catch (e) {
+      props.onError(e instanceof Error ? e.message : String(e));
+    }
+  };
+
   const analyzeCurrentImage = async () => {
     if (!image || singleBusy) return;
     setSingleBusy(true);
@@ -1034,6 +1058,20 @@ export function AnnotationCanvas(props: {
           </button>
           <button
             className="learn-secondary"
+            disabled={props.locked || task.status === "ANALYZING" || !image}
+            title={
+              props.locked
+                ? "已生成总结，标注与图片已锁定；如需删除请先撤销总结"
+                : task.status === "ANALYZING"
+                  ? "识别中不能删除图片"
+                  : "删除当前页图片，以及该页识别出的错题、全题与试卷内容"
+            }
+            onClick={() => void deleteCurrentImage()}
+          >
+            删除当前图片
+          </button>
+          <button
+            className="learn-secondary"
             onClick={() => setHideMarkers(prev => !prev)}
           >
             {hideMarkers ? "显示标记" : "隐藏标记"}
@@ -1094,8 +1132,11 @@ export function AnnotationCanvas(props: {
               const selectedBox = annotation.id === selectedId;
               const lowConfidence = annotation.source === "MODEL" && annotation.confidence < LOW_CONFIDENCE;
               const sourceClass = annotation.source === "MODEL" ? "model" : "manual";
+              const confidenceText = typeof annotation.confidence === "number"
+                ? annotation.confidence.toFixed(2)
+                : "";
               const badge = annotation.source === "MODEL"
-                ? (lowConfidence ? "AI 低置信" : "AI 高置信")
+                ? `${lowConfidence ? "AI 低置信" : "AI 高置信"} ${confidenceText}`.trim()
                 : "手工";
               return (
                 <div
