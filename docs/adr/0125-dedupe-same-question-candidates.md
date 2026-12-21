@@ -39,5 +39,5 @@
 
 ## 提交记录
 
-- commit-id：（待回填）
+- commit-id：a4c1abe
 - 提交信息：`fix(learn): 同一题号的相邻重复候选去重 [ai-generated]`

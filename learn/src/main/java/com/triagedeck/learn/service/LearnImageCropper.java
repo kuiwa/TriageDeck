@@ -41,10 +41,14 @@ public class LearnImageCropper {
         if (source == null || source.getWidth() <= 0 || source.getHeight() <= 0) {
             return Optional.empty();
         }
-        double left = Math.max(0, x - PADDING);
-        double top = Math.max(0, y - PADDING);
-        double right = Math.min(1, x + w + PADDING);
-        double bottom = Math.min(1, y + h + PADDING);
+        // 细行（h≈0.016）固定 0.015 的上下留白会把相邻题行一起裁进来，视觉模型会把红笔痕迹判到上一题（ADR-0126），
+        // 这里让留白按块尺寸收缩，保证单行题块的裁图不会覆盖上下相邻题行。
+        double padX = Math.min(PADDING, w * 0.05);
+        double padY = Math.min(PADDING, h * 0.1);
+        double left = Math.max(0, x - padX);
+        double top = Math.max(0, y - padY);
+        double right = Math.min(1, x + w + padX);
+        double bottom = Math.min(1, y + h + padY);
         if (right <= left || bottom <= top) {
             return Optional.empty();
         }

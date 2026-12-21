@@ -31,6 +31,16 @@ class LearnImageCropperTest {
     }
 
     @Test
+    void should_not_include_adjacent_lines_for_thin_blocks() throws IOException {
+        byte[] source = png(1600, 1000);
+        // 单行题块 y=0.40, h=0.02，上下紧邻题行（0.38-0.40 / 0.42-0.44）；裁图高度应远小于固定 0.015 留白的 50px
+        byte[] cropped = cropper.crop(source, 0.1, 0.40, 0.8, 0.02).orElseThrow();
+        BufferedImage image = ImageIO.read(new ByteArrayInputStream(cropped));
+        assertThat(image).isNotNull();
+        assertThat(image.getHeight()).isLessThanOrEqualTo(30);
+    }
+
+    @Test
     void should_return_empty_for_invalid_input() {
         assertThat(cropper.crop(new byte[0], 0.1, 0.1, 0.2, 0.2)).isEmpty();
         assertThat(cropper.crop(new byte[] {1, 2, 3}, 0.1, 0.1, 0.2, 0.2)).isEmpty();
