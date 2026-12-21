@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode, Fragment } from "react";
+import { startTransition, useEffect, useMemo, useRef, useState, type ReactNode, Fragment } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { Modal } from "../shared/components/Modal";
 import {
@@ -1273,6 +1273,8 @@ function TasksPanel(props: {
   const [uploadPercent, setUploadPercent] = useState<number | null>(null);
   const [examDocument, setExamDocument] = useState<ExamDocument | null>(null);
   const [examTab, setExamTab] = useState<"images" | "wrong" | "kept" | "full">("images");
+  // 试卷视图首次打开后保持挂载（隐藏），切换标签不再重新加载配图与重新解析（ADR-0110）
+  const [examDocTaskId, setExamDocTaskId] = useState<string | null>(null);
   const [summary, setSummary] = useState<{ taskId: string; content: string } | null>(null);
   const [editingMeta, setEditingMeta] = useState(false);
   const [metaGradeId, setMetaGradeId] = useState("");
@@ -1543,20 +1545,37 @@ function TasksPanel(props: {
     };
   }, [props.activeTask?.id, props.activeTask?.hasSummary]);
 
+  // 只要列表里还有识别中的作业就轮询（不依赖作业详情是否打开，ADR-0112）：
+  // 退出详情后作业卡片上的进度条仍会刷新，完成后卡片状态与错题数随之更新。
   useAdaptivePolling(
-    props.activeTask?.status === "ANALYZING",
+    props.tasks.some(task => task.status === "ANALYZING"),
     async () => {
-      const task = props.activeTask;
-      if (!task) return false;
-      const snapshot = await learnApi.taskStatus(task.id);
-      props.onTaskStatus(task.id, {
-        status: snapshot.status,
-        progress: snapshot.progress,
-        errorMessage: snapshot.errorMessage,
-      });
-      if (snapshot.status === "ANALYZING") return true;
-      await props.onReload(props.activeChildId, task.id);
-      return false;
+      const pending = props.tasks.filter(task => task.status === "ANALYZING");
+      if (pending.length === 0) return false;
+      let stillAnalyzing = false;
+      let firstError: unknown = null;
+      const completed: string[] = [];
+      await Promise.all(
+        pending.map(async task => {
+          try {
+            const snapshot = await learnApi.taskStatus(task.id);
+            props.onTaskStatus(task.id, {
+              status: snapshot.status,
+              progress: snapshot.progress,
+              errorMessage: snapshot.errorMessage,
+            });
+            if (snapshot.status === "ANALYZING") stillAnalyzing = true;
+            else completed.push(task.id);
+          } catch (e) {
+            firstError = e;
+          }
+        }),
+      );
+      for (const taskId of completed) {
+        await props.onReload(props.activeChildId, taskId).catch(() => undefined);
+      }
+      if (completed.length === 0 && !stillAnalyzing && firstError) throw firstError;
+      return stillAnalyzing;
     },
     2000,
   );
@@ -1716,6 +1735,13 @@ function TasksPanel(props: {
       props.onError(e instanceof Error ? e.message : String(e));
     }
   };
+  // 切换作业时若当前仍在试卷标签（非图片），直接允许挂载该作业的试卷视图
+  useEffect(() => {
+    if (props.activeTask && examTab !== "images") {
+      setExamDocTaskId(props.activeTask.id);
+    }
+  }, [props.activeTask?.id]);
+
   useEffect(() => {
     if (!props.activeTask || props.activeTask.detailed === false) {
       setExamDocument(null);
@@ -2265,7 +2291,15 @@ function TasksPanel(props: {
                     type="button"
                     className={`learn-subject-tile exam-tab-tile${examTab === tab.key ? " active" : ""}`}
                     aria-pressed={examTab === tab.key}
-                    onClick={() => setExamTab(tab.key)}
+                    onClick={() => {
+                      // 多页多题时切换标签涉及整棵试卷树，放入 transition 让点击反馈不被长渲染阻塞（ADR-0111）
+                      startTransition(() => {
+                        setExamTab(tab.key);
+                        if (tab.key !== "images" && props.activeTask) {
+                          setExamDocTaskId(props.activeTask.id);
+                        }
+                      });
+                    }}
                   >
                     <strong>{tab.label}</strong>
                     <small>{examTab === tab.key ? "当前显示" : "点击切换"}</small>
@@ -2283,28 +2317,31 @@ function TasksPanel(props: {
                   <MarkdownView text={summary.content} />
                 </div>
               )}
-              {examTab === "images" ? (
-                <AnnotationCanvas
-                  task={props.activeTask}
-                  modelId={props.modelId}
-                  purpose={props.ocrPurpose}
-                  moreActionsHost={moreActionsHost}
-                  locked={props.activeTask.status === "SUMMARIZED"}
-                  onChanged={() => props.onReload(props.activeChildId)}
-                  onError={props.onError}
-                />
-              ) : examDocument ? (
+              {/* 图片页与试卷页都常驻挂载、用 CSS 切换显示：切换标签不重新加载图片（ADR-0110） */}
+              <AnnotationCanvas
+                task={props.activeTask}
+                modelId={props.modelId}
+                purpose={props.ocrPurpose}
+                moreActionsHost={moreActionsHost}
+                locked={props.activeTask.status === "SUMMARIZED"}
+                active={examTab === "images"}
+                onChanged={() => props.onReload(props.activeChildId)}
+                onError={props.onError}
+              />
+              {examDocument && examDocTaskId === props.activeTask.id && (
                 <ExamDocumentView
-                  key={`${props.activeTask.id}-${examTab}`}
+                  key={props.activeTask.id}
                   taskId={props.activeTask.id}
                   document={examDocument}
-                  initialMode={examTab}
+                  initialMode={examTab === "images" ? undefined : examTab}
                   showModeSwitch={false}
                   moreActionsHost={moreActionsHost}
+                  active={examTab !== "images"}
                   onDocumentChange={setExamDocument}
                   onError={props.onError}
                 />
-              ) : (
+              )}
+              {examTab !== "images" && !examDocument && (
                 <p className="empty">
                   {examTab === "full" ? "正在加载试卷内容…" : "还没有可复原的试卷内容，请先识别图片。"}
                 </p>

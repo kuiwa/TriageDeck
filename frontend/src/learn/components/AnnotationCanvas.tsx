@@ -22,6 +22,36 @@ interface Draft {
   h: number;
 }
 
+/**
+ * 章节列表按「任务 + 教材绑定」缓存：切换题集标签会卸载/重建本组件，
+ * 没有缓存时每次切回图片页都会重复请求 /tasks/{id}/chapters（ADR-0109）。
+ * 修改任务教材/年级后绑定字段变化，缓存键随之变化，会重新请求。
+ */
+const chaptersCache = new Map<string, Chapter[]>();
+const chaptersInFlight = new Map<string, Promise<Chapter[]>>();
+
+function chaptersCacheKey(task: Task): string {
+  return `${task.id}:${task.gradeId ?? ""}:${task.grade}:${task.subject}:${task.publisher}:${task.edition}`;
+}
+
+function loadTaskChapters(task: Task): Promise<Chapter[]> {
+  const key = chaptersCacheKey(task);
+  const cached = chaptersCache.get(key);
+  if (cached) return Promise.resolve(cached);
+  let pending = chaptersInFlight.get(key);
+  if (!pending) {
+    pending = learnApi
+      .taskChapters(task.id)
+      .then(list => {
+        chaptersCache.set(key, list);
+        return list;
+      })
+      .finally(() => chaptersInFlight.delete(key));
+    chaptersInFlight.set(key, pending);
+  }
+  return pending;
+}
+
 const MIN_BOX = 0.01;
 const LOW_CONFIDENCE = 0.85;
 const MIN_ZOOM = 1;
@@ -44,6 +74,8 @@ export function AnnotationCanvas(props: {
   moreActionsHost: HTMLElement | null;
   /** 已生成总结的作业：标注与图片编辑被锁定，需先撤销总结（ADR-0100）。 */
   locked?: boolean;
+  /** 当前题集标签是否显示图片视图：隐藏时保持挂载，避免切回时重新加载图片（ADR-0110）。 */
+  active?: boolean;
   onChanged: () => Promise<void>;
   onError: (message: string) => void;
 }) {
@@ -189,11 +221,11 @@ export function AnnotationCanvas(props: {
     };
   }, [task.id, image?.id, task.images, imageIndex]);
 
-  // 只列出当前任务绑定教材的章节（ADR-0052 #68b）
+  // 只列出当前任务绑定教材的章节（ADR-0052 #68b）；按任务+教材绑定缓存，切回图片页不重复请求（ADR-0109）
+  const chaptersKey = chaptersCacheKey(task);
   useEffect(() => {
     let active = true;
-    void learnApi
-      .taskChapters(task.id)
+    void loadTaskChapters(task)
       .then(list => {
         if (active) setChapters(list);
       })
@@ -203,7 +235,8 @@ export function AnnotationCanvas(props: {
     return () => {
       active = false;
     };
-  }, [task.id]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- task 对象每次渲染都会变，只按绑定键重查
+  }, [chaptersKey]);
 
   const ratio = (clientX: number, clientY: number) => {
     const rect = surfaceRef.current?.getBoundingClientRect();
@@ -867,8 +900,10 @@ export function AnnotationCanvas(props: {
     }
   };
 
+  const active = props.active !== false;
+
   return (
-    <div className="annotator">
+    <div className="annotator" style={active ? undefined : { display: "none" }}>
       <div
         ref={tabsRef}
         className={`annotator-tabs${canReorderImages ? " annotator-tabs-reorderable" : ""}`}
@@ -958,7 +993,7 @@ export function AnnotationCanvas(props: {
         <p className="learn-warn">已生成总结，标注与图片已锁定；如需修改请先撤销总结。</p>
       )}
 
-      {props.moreActionsHost && createPortal(
+      {active && props.moreActionsHost && createPortal(
         <div className="annotator-more-actions-body">
           <button
             className="learn-secondary"
@@ -1093,7 +1128,7 @@ export function AnnotationCanvas(props: {
       )}
 
 
-      {formOpen && createPortal(
+      {active && formOpen && createPortal(
         <div
           ref={formRef}
           className={`annotator-form-popover${formDragging ? " dragging" : ""}`}

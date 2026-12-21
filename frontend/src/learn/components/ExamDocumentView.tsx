@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal, flushSync } from "react-dom";
 import {
   examAssetObjectUrl,
@@ -25,10 +25,18 @@ export function ExamDocumentView(props: {
   showModeSwitch?: boolean;
   /** 顶部「更多操作」卡片挂载点：显示手写答案 / 编辑内容按钮移入该卡片。 */
   moreActionsHost?: HTMLElement | null;
+  /** 当前题集标签是否显示试卷视图：隐藏时保持挂载，避免切回时重新加载配图（ADR-0110）。 */
+  active?: boolean;
   onDocumentChange?: (document: ExamDocument) => void;
   onError?: (message: string) => void;
 }) {
   const [mode, setMode] = useState<ViewMode>(props.initialMode ?? "full");
+  const active = props.active !== false;
+
+  // 题集标签（错题集/全题集/完整试卷）切换时不再重建组件，只同步视图模式（ADR-0110）
+  useEffect(() => {
+    if (props.initialMode) setMode(props.initialMode);
+  }, [props.initialMode]);
   const [printing, setPrinting] = useState(false);
   const [printSeq, setPrintSeq] = useState(0);
   const [printMode, setPrintMode] = useState<ViewMode>("full");
@@ -75,8 +83,8 @@ export function ExamDocumentView(props: {
     return () => window.removeEventListener("triagedeck:print-start", onOtherPrint);
   }, []);
 
-  const pages = props.document.pages ?? [];
-  const removedIds = new Set(props.document.removedIds ?? []);
+  const pages = useMemo(() => props.document.pages ?? [], [props.document]);
+  const removedIds = useMemo(() => new Set(props.document.removedIds ?? []), [props.document]);
   const isRemoved = (id: string | null | undefined) => !!id && removedIds.has(id);
 
   const questionInScope = (question: ExamQuestion, scope: ViewMode) => {
@@ -92,44 +100,46 @@ export function ExamDocumentView(props: {
     if (scope === "wrong") return questions.length > 0;
     return questions.length > 0 || (section.questions.length === 0 && section.shared.length > 0);
   };
-  const keptCount = pages.reduce(
-    (total, page) =>
-      total +
-      page.sections.reduce((sectionTotal, section) => {
-        if (section.kind === "part" || isRemoved(section.id)) return sectionTotal;
-        const keptQuestions = section.questions.filter(question => !isRemoved(question.id)).length;
-        if (keptQuestions > 0) return sectionTotal + keptQuestions;
-        return section.questions.length === 0 && section.shared.length > 0
-          ? sectionTotal + 1
-          : sectionTotal;
-      }, 0),
-    0,
-  );
-  const wrongCount = pages.reduce(
-    (total, page) =>
-      total +
-      page.sections.reduce((sectionTotal, section) => {
-        if (section.kind === "part" || isRemoved(section.id)) return sectionTotal;
-        return sectionTotal + section.questions.filter(
-          question => !isRemoved(question.id) && question.status === "WRONG",
+  const { keptCount, wrongCount } = useMemo(() => {
+    let kept = 0;
+    let wrong = 0;
+    for (const page of pages) {
+      for (const section of page.sections) {
+        if (section.kind === "part" || removedIds.has(section.id ?? "")) continue;
+        const keptQuestions = section.questions.filter(question => !removedIds.has(question.id)).length;
+        if (keptQuestions > 0) kept += keptQuestions;
+        else if (section.questions.length === 0 && section.shared.length > 0) kept += 1;
+        wrong += section.questions.filter(
+          question => !removedIds.has(question.id) && question.status === "WRONG",
         ).length;
-      }, 0),
-    0,
-  );
+      }
+    }
+    return { keptCount: kept, wrongCount: wrong };
+  }, [pages, removedIds]);
 
-  const selectableQuestions = pages.flatMap(page =>
-    page.sections.flatMap(section =>
-      section.kind === "part" || isRemoved(section.id)
-        ? []
-        : section.questions.filter(question =>
-            mode === "wrong"
-              ? !isRemoved(question.id) && question.status === "WRONG"
-              : !isRemoved(question.id),
-          ),
-    ),
+  const selectableQuestions = useMemo(
+    () =>
+      pages.flatMap(page =>
+        page.sections.flatMap(section =>
+          section.kind === "part" || (section.id && removedIds.has(section.id))
+            ? []
+            : section.questions.filter(question =>
+                mode === "wrong"
+                  ? !removedIds.has(question.id) && question.status === "WRONG"
+                  : !removedIds.has(question.id),
+              ),
+        ),
+      ),
+    [pages, mode, removedIds],
   );
-  const selectableIds = new Set(selectableQuestions.map(question => question.id));
-  const selectedSet = new Set(selectedIds.filter(id => selectableIds.has(id)));
+  const selectableIds = useMemo(
+    () => new Set(selectableQuestions.map(question => question.id)),
+    [selectableQuestions],
+  );
+  const selectedSet = useMemo(
+    () => new Set(selectedIds.filter(id => selectableIds.has(id))),
+    [selectedIds, selectableIds],
+  );
   const allSelected = selectableQuestions.length > 0
     && selectableQuestions.every(question => selectedSet.has(question.id));
 
@@ -669,6 +679,35 @@ export function ExamDocumentView(props: {
   const printContent = () =>
     renderDocument(printMode, true, printSelection ? new Set(printSelection) : null);
 
+  // 视图主体按数据/编辑状态缓存：切换题集标签（active）或不相关状态变化时复用同一元素，
+  // React 直接跳过整棵试卷树的协调，避免多页多题时卡顿（ADR-0111）。
+  const documentBody = useMemo(
+    () =>
+      pages.length === 0
+        ? <p className="empty">还没有可复原的试卷内容，请先识别图片。</p>
+        : mode === "wrong" && wrongCount === 0
+          ? <p className="empty">还没有标记为错题的题目。</p>
+          : renderDocument(mode, false),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- renderDocument 闭包依赖下方显式列出的状态与 props
+    [
+      pages,
+      mode,
+      wrongCount,
+      editMode,
+      cleaned,
+      selectedIds,
+      busyId,
+      editingBlockId,
+      editBlockText,
+      addingAfter,
+      addingText,
+      props.document,
+      props.taskId,
+      props.onDocumentChange,
+      props.onError,
+    ],
+  );
+
   const title = props.showModeSwitch === false
     ? (mode === "wrong" ? `错题集（${wrongCount} 题）` : `全题集（${keptCount} 题）`)
     : `完整试卷（${pages.length} 页）`;
@@ -676,7 +715,7 @@ export function ExamDocumentView(props: {
   const visibleCount = mode === "wrong" ? wrongCount : keptCount;
 
   return (
-    <section className="learn-exam-document">
+    <section className="learn-exam-document" style={active ? undefined : { display: "none" }}>
       <div className="wrong-book-toolbar no-print">
         <div className="exam-view-controls">
           <h3>{title}</h3>
@@ -735,12 +774,8 @@ export function ExamDocumentView(props: {
           </button>
         </div>
       </div>
-      {pages.length === 0
-        ? <p className="empty">还没有可复原的试卷内容，请先识别图片。</p>
-        : mode === "wrong" && wrongCount === 0
-          ? <p className="empty">还没有标记为错题的题目。</p>
-          : renderDocument(mode, false)}
-      {props.moreActionsHost && createPortal(
+      {documentBody}
+      {active && props.moreActionsHost && createPortal(
         <div className="annotator-more-actions-body exam-more-actions">
           {selectableMode && (
             <button
@@ -772,7 +807,7 @@ export function ExamDocumentView(props: {
   );
 }
 
-function ExamImage(props: { taskId: string; assetId: string }) {
+const ExamImage = memo(function ExamImage(props: { taskId: string; assetId: string }) {
   const [url, setUrl] = useState<string | null>(null);
   useEffect(() => {
     let active = true;
@@ -790,5 +825,5 @@ function ExamImage(props: { taskId: string; assetId: string }) {
   if (!url) {
     return <span className="exam-image-placeholder">图片加载中…</span>;
   }
-  return <img src={url} alt="题目配图" className="exam-image" />;
-}
+  return <img src={url} alt="题目配图" className="exam-image" loading="lazy" decoding="async" />;
+});

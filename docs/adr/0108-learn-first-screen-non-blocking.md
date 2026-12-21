@@ -47,5 +47,5 @@
 
 ## 提交记录
 
-- commit-id：（待回填）
+- commit-id：9a339c6
 - 提交信息：`perf(learn): 首屏非必需请求延迟加载与运行期配置不阻塞解析 [ai-generated]`

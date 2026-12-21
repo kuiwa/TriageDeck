@@ -2039,6 +2039,9 @@ body,
 .exam-page {
   padding: 8px 0;
   border-top: 1px dashed #e6e8f0;
+  /* 多页试卷只布局/绘制视口附近的页，切换标签或滚动时跳过屏外页（ADR-0111） */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 600px;
 }
 
 .exam-decorations {
@@ -2790,6 +2793,12 @@ body,
 @media print {
   body > *:not(.learn-print-root) {
     display: none !important;
+  }
+
+  /* 打印时所有页都必须参与布局，关闭屏外页跳过（ADR-0111） */
+  .exam-page {
+    content-visibility: visible;
+    contain-intrinsic-size: none;
   }
 
   .learn-print-root {

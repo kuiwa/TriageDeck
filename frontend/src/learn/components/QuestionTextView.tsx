@@ -1,33 +1,37 @@
-import { Fragment, type ReactNode } from "react";
+import { Fragment, memo, useMemo, type ReactNode } from "react";
 
 /**
  * 题目文本渲染（ADR-0082 / 任务 159）：普通文本保持换行；OCR 返回的 <table> HTML
  * 用 DOMParser 提取结构后以 React 元素渲染为真实表格，不使用 dangerouslySetInnerHTML。
+ *
+ * 题目列表很长时每个渲染周期都要重跑正则与 DOMParser，成本很高；
+ * 这里按 text 缓存解析结果，并用 memo 在 props 不变时跳过重渲染（ADR-0111）。
  */
-export function QuestionTextView(props: { text: string; className?: string }) {
+export const QuestionTextView = memo(function QuestionTextView(props: { text: string; className?: string }) {
   const text = props.text ?? "";
+  const content = useMemo(() => renderText(text), [text]);
+  return <div className={`question-text ${props.className ?? ""}`}>{content}</div>;
+});
+
+function renderText(text: string): ReactNode {
   if (!/<table[\s>]/i.test(text)) {
-    return <div className={`question-text ${props.className ?? ""}`}>{text}</div>;
+    return text;
   }
   const segments = text.split(/(<table[\s\S]*?<\/table>)/gi);
-  return (
-    <div className={`question-text ${props.className ?? ""}`}>
-      {segments.map((segment, index) => {
-        if (/^<table[\s>]/i.test(segment) && /<\/table>$/i.test(segment)) {
-          const table = renderTable(segment);
-          if (table) {
-            return (
-              <div key={index} className="question-table-wrap">
-                {table}
-              </div>
-            );
-          }
-        }
-        if (!segment) return null;
-        return <Fragment key={index}>{segment}</Fragment>;
-      })}
-    </div>
-  );
+  return segments.map((segment, index) => {
+    if (/^<table[\s>]/i.test(segment) && /<\/table>$/i.test(segment)) {
+      const table = renderTable(segment);
+      if (table) {
+        return (
+          <div key={index} className="question-table-wrap">
+            {table}
+          </div>
+        );
+      }
+    }
+    if (!segment) return null;
+    return <Fragment key={index}>{segment}</Fragment>;
+  });
 }
 
 function renderTable(html: string): ReactNode | null {
