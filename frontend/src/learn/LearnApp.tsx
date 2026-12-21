@@ -2988,6 +2988,25 @@ function SettingsPanel(props: { onError: (message: string) => void }) {
     }
   };
 
+  // 「设为生效」立即持久化生效项，避免只改本地状态、忘记点保存导致识别仍用旧提示词（ADR-0118 修订）
+  const activatePreset = async (presetId: string) => {
+    setSavingPrompt(true);
+    setSaved("");
+    try {
+      const value = await learnApi.updateSettings({
+        ocrRetries: retries,
+        recognizePromptPresets: presets,
+        recognizePromptActiveId: presetId,
+      });
+      applySettings(value);
+      setSaved("prompt");
+    } catch (e) {
+      props.onError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSavingPrompt(false);
+    }
+  };
+
   const selected = presets.find(item => item.id === selectedId) ?? null;
 
   const updateSelected = (patch: Partial<PromptPreset>) => {
@@ -3066,8 +3085,8 @@ function SettingsPanel(props: { onError: (message: string) => void }) {
       <section className="learn-card learn-settings">
         <h2>识别补充提示词</h2>
         <p className="learn-settings-hint">
-          可保存多条提示词预设，并选择其中一条生效（标记「生效中」）；作业未设置专用提示词时使用该条。
-          仅追加到视觉模型的错题判定提示词（不修改 OCR 原文与试卷结构），保存后下次识别/重新识别生效。
+          可保存多条提示词预设，并选择其中一条生效（标记「生效中」）；点击「设为生效」立即保存并对后续识别生效，
+          编辑名称/内容后需点「保存」。仅追加到视觉模型的错题判定提示词（不修改 OCR 原文与试卷结构）。
           每条最多 1000 字，只写识别判断规则，不要写输出格式。
         </p>
         <div className="learn-prompt-presets" role="tablist" aria-label="提示词预设">
@@ -3113,14 +3132,11 @@ function SettingsPanel(props: { onError: (message: string) => void }) {
                 <button
                   type="button"
                   className="learn-secondary"
-                  disabled={selected.id === activeId}
-                  title="选中的提示词作为当前生效项"
-                  onClick={() => {
-                    setActiveId(selected.id);
-                    setSaved("");
-                  }}
+                  disabled={selected.id === activeId || savingPrompt}
+                  title="选中的提示词作为当前生效项，立即保存生效"
+                  onClick={() => void activatePreset(selected.id)}
                 >
-                  {selected.id === activeId ? "已生效" : "设为生效"}
+                  {selected.id === activeId ? "已生效" : savingPrompt ? "保存中…" : "设为生效"}
                 </button>
                 <button
                   type="button"

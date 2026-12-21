@@ -39,5 +39,5 @@
 
 ## 提交记录
 
-- commit-id：ae2cbb8
+- commit-id：61ec8a6
 - 提交信息：`fix(learn): 登录回调失败与会话失效时自动重新登录 [ai-generated]`

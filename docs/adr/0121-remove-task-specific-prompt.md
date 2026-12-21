@@ -43,5 +43,5 @@
 
 ## 提交记录
 
-- commit-id：（待回填）
+- commit-id：61ec8a6
 - 提交信息：`refactor(learn): 移除作业专用提示词，统一使用全局提示词 [ai-generated]`

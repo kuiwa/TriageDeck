@@ -40,6 +40,12 @@
 - 正面：可保存多套识别规则快速切换；兼容旧单条数据与旧请求字段。
 - 负面：`learn_setting` 多两个键；生效项内容会复制写一份到 `recognize_prompt_extra`（冗余但便于兼容）。
 
+## 修订（2026-12-21）：切换提示词未生效
+
+- 现象/排查：线上 `learn_setting.recognize_prompt_active_id` 仍为 `legacy`，日志仅两次 `learn_prompt_presets_updated` 且 `activeId=legacy`；
+  根因是前端「设为生效」只修改本地 state，必须再点「保存」才提交，容易漏点导致识别继续使用旧提示词。
+- 修复：`SettingsPanel` 新增 `activatePreset`，「设为生效」点击即提交 `recognizePromptActiveId` 并持久化（保存中禁用按钮）；同步更新提示文案。
+
 ## 提交记录
 
 - commit-id：ae2cbb8
