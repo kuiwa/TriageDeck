@@ -150,7 +150,7 @@ public class LearnAnalysisService {
             List<List<Candidate>> mergedPages = CrossPageQuestionMerger.merge(pageCandidates);
             Map<UUID, List<PendingAnnotation>> pendingByImage = new LinkedHashMap<>();
             for (int i = 0; i < images.size() && i < mergedPages.size(); i++) {
-                List<Candidate> items = mergedPages.get(i);
+                List<Candidate> items = QuestionCandidateDeduper.dedupe(mergedPages.get(i));
                 if (items.isEmpty()) {
                     continue;
                 }
@@ -186,9 +186,10 @@ public class LearnAnalysisService {
             ImageResult result = analyzeImage(taskId, image, subject, grade, modelId,
                     modelUsable, purpose, textbookId, unitPrefix, promptExtra);
             Map<UUID, List<PendingAnnotation>> pendingByImage = new LinkedHashMap<>();
-            if (!result.items().isEmpty()) {
-                List<PendingAnnotation> list = new ArrayList<>(result.items().size());
-                for (Candidate item : result.items()) {
+            List<Candidate> items = QuestionCandidateDeduper.dedupe(result.items());
+            if (!items.isEmpty()) {
+                List<PendingAnnotation> list = new ArrayList<>(items.size());
+                for (Candidate item : items) {
                     list.add(new PendingAnnotation(image.id(), item));
                 }
                 pendingByImage.put(image.id(), list);
