@@ -1397,14 +1397,15 @@ OCR 默认 `app.learn.ocr.purpose=rich_layout_recognition`（ADR-0055）：返�
 ### #71 `POST /api/learn/tasks/{taskId}/annotations/{annotationId}/recognize-box?purpose`
 
 权限 `learn:write`。可选请求体 `{ "x":0.1,"y":0.2,"w":0.3,"h":0.1 }` 传当前未保存的框；不传则用已保存框。
-只调用 OCR（沿用 `purpose`，默认富版面），把裁剪出的框识别文字写入 `editedQuestionText` 并置 `activeVersion=EDITED`、`boxEdited=false`；原始 `questionText` 保留。
-OCR 未配置/为空/失败返回 400，消息提示用户手动修改，不覆盖原文本。返回 `LearnAnnotationView`。错误：400、401、403、404。
+不重新调用 OCR 或视觉模型（ADR-0123）：按框坐标匹配该页已保存的 OCR 题块，未命中再匹配结构化试卷内容块，
+把匹配文字写入 `editedQuestionText` 并置 `activeVersion=EDITED`、`boxEdited=false`；原始 `questionText` 保留。
+未匹配到任何文字返回 400「未找到该框对应的题目文字，请手动修改题目」，不覆盖原文本。返回 `LearnAnnotationView`。错误：400、401、403、404。
 
 ### #72 `POST /api/learn/tasks/{taskId}/annotations/recognize-boxes?purpose`
 
 权限 `learn:write`。请求体 `{ "annotationIds": ["uuid", "…"], "boxes": [{ "annotationId":"uuid","x":0.1,"y":0.2,"w":0.3,"h":0.1 }] }`（单次 1..8 个，`boxes` 可选）。
-多个框裁剪后统一宽度纵向拼接成一张带分隔带的图一次 OCR，再按坐标归属回各框；单框也走同一逻辑。
-成功项写入 `editedQuestionText`/`activeVersion=EDITED`/`boxEdited=false`；失败项保持原文本并在 `items[].message` 提示手动修改。
+与 #71 相同的本地匹配（ADR-0123）：逐个框按坐标匹配已保存的 OCR 题块，未命中再匹配结构化试卷内容块，不调用 OCR/模型。
+成功项写入 `editedQuestionText`/`activeVersion=EDITED`/`boxEdited=false`；失败项保持原文本并在 `items[].message` 提示「未找到该框对应的题目文字，请手动修改题目」。
 返回 `LearnBoxRecognizeView { items: [{ annotationId, success, questionText, message }] }`。错误：400、401、403、404。
 
 ### #70 `PATCH /api/learn/tasks/{taskId}/annotations/order`

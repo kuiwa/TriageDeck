@@ -11,8 +11,10 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.triagedeck.learn.api.ExamDocument;
 import com.triagedeck.learn.api.LearnImageDiagnosticsView;
 import com.triagedeck.learn.api.LearnRetrievalCandidate;
 import com.triagedeck.learn.domain.AnnotationSource;
@@ -51,8 +53,6 @@ public class LearnAnalysisService {
             confidence 是你对这个框确实是错题的把握（0..1）。
             没有发现错题时输出 {"items":[]}。
             """;
-
-    private static final int MAX_RECOGNIZE_BATCH = 8;
 
     private static final String CROP_SYSTEM = """
             你是中小学试卷错题判定助手。用户会给一道题的截图（可能含老师批改痕迹）。
@@ -304,194 +304,169 @@ public class LearnAnalysisService {
     public record BoxRecognition(UUID annotationId, boolean success, String text, String message) {
     }
 
-    private record PreparedBox(UUID annotationId, byte[] crop) {
-    }
-
     /**
-     * 按当前框重新识别题目文字（ADR-0078 #149）：只用 OCR，不调用视觉模型。
-     * 多个框会纵向拼成一张带分隔带的图一次 OCR，再按坐标归属回各框；OCR 失败/为空保持原文本并提示用户手动修改。
+     * 按当前框取回题目文字（ADR-0123）：不重新调用 OCR，也不调用视觉模型，
+     * 依次用框坐标匹配该页已保存的 OCR 题块、结构化试卷内容块。
      */
     public List<BoxRecognition> recognizeBoxes(UUID taskId, List<BoxTarget> targets, String purpose) {
         if (targets == null || targets.isEmpty()) {
             return List.of();
         }
-        String effectivePurpose = PURPOSE_TEXT.equals(purpose) ? PURPOSE_TEXT : PURPOSE_RICH;
-        Map<UUID, LearnTaskRepository.ImageRow> images = new HashMap<>();
-        for (LearnTaskRepository.ImageRow row : taskRepository.findImages(taskId)) {
-            images.put(row.id(), row);
-        }
-        Map<UUID, byte[]> preparedByImage = new HashMap<>();
-        Map<UUID, BoxRecognition> results = new LinkedHashMap<>();
-        List<PreparedBox> prepared = new ArrayList<>();
-        for (BoxTarget target : targets) {
-            try {
-                LearnTaskRepository.ImageRow image = images.get(target.imageId());
-                if (image == null) {
-                    results.put(target.annotationId(), failed(target.annotationId(), "图片不存在"));
-                    continue;
-                }
-                byte[] preparedPage = preparedByImage.get(image.id());
-                if (!preparedByImage.containsKey(image.id())) {
-                    preparedPage = loadPreparedImage(image);
-                    preparedByImage.put(image.id(), preparedPage);
-                }
-                if (preparedPage == null) {
-                    results.put(target.annotationId(), failed(target.annotationId(), "无法读取图片"));
-                    continue;
-                }
-                Optional<byte[]> crop = imageCropper.crop(preparedPage, target.x(), target.y(),
-                        target.w(), target.h());
-                if (crop.isEmpty()) {
-                    results.put(target.annotationId(), failed(target.annotationId(), "框选区域无效"));
-                    continue;
-                }
-                prepared.add(new PreparedBox(target.annotationId(), crop.get()));
-            } catch (RuntimeException e) {
-                log.warn("action=learn_recognize_box_prepare_failed annotationId={} reason={}",
-                        target.annotationId(), e.getClass().getSimpleName());
-                results.put(target.annotationId(), failed(target.annotationId(), "无法读取图片"));
-            }
-        }
-        for (int i = 0; i < prepared.size(); i += MAX_RECOGNIZE_BATCH) {
-            List<PreparedBox> chunk = prepared.subList(i, Math.min(prepared.size(), i + MAX_RECOGNIZE_BATCH));
-            try {
-                recognizeChunk(chunk, effectivePurpose, results);
-            } catch (RuntimeException e) {
-                log.warn("action=learn_recognize_chunk_failed size={} reason={}",
-                        chunk.size(), e.getClass().getSimpleName());
-                for (PreparedBox box : chunk) {
-                    results.putIfAbsent(box.annotationId(),
-                            failed(box.annotationId(), "OCR 识别失败，请手动修改题目"));
-                }
-            }
-        }
+        Map<UUID, Boolean> knownImages = new HashMap<>();
+        Map<UUID, List<QuestionBlockGrouper.Block>> ocrBlocksByImage = new HashMap<>();
+        Map<UUID, List<QuestionBlockGrouper.Block>> documentBlocksByImage = new HashMap<>();
         List<BoxRecognition> ordered = new ArrayList<>(targets.size());
         for (BoxTarget target : targets) {
-            ordered.add(results.getOrDefault(target.annotationId(),
-                    failed(target.annotationId(), "未处理")));
+            boolean exists = knownImages.computeIfAbsent(target.imageId(),
+                    imageId -> taskRepository.findImage(taskId, imageId).isPresent());
+            if (!exists) {
+                ordered.add(failed(target.annotationId(), "图片不存在"));
+                continue;
+            }
+            List<QuestionBlockGrouper.Block> ocrBlocks = ocrBlocksByImage.computeIfAbsent(
+                    target.imageId(), imageId -> storedOcrBlocks(taskId, imageId));
+            String text = matchingText(ocrBlocks, target.x(), target.y(), target.w(), target.h());
+            if (text.isBlank()) {
+                List<QuestionBlockGrouper.Block> documentBlocks = documentBlocksByImage.computeIfAbsent(
+                        target.imageId(), imageId -> storedDocumentBlocks(taskId, imageId));
+                text = matchingText(documentBlocks, target.x(), target.y(), target.w(), target.h());
+            }
+            if (text.isBlank()) {
+                ordered.add(failed(target.annotationId(),
+                        "未找到该框对应的题目文字，请手动修改题目"));
+            } else {
+                ordered.add(new BoxRecognition(target.annotationId(), true,
+                        truncate(text, 20000), ""));
+            }
         }
         return ordered;
     }
 
-    private void recognizeChunk(List<PreparedBox> chunk, String purpose,
-                                Map<UUID, BoxRecognition> results) {
-        if (chunk.isEmpty()) {
-            return;
+    /** 读取该页识别时保存的 OCR 文本块（含坐标），按题目聚合。 */
+    private List<QuestionBlockGrouper.Block> storedOcrBlocks(UUID taskId, UUID imageId) {
+        return taskRepository.findImageDiagnostics(taskId, imageId)
+                .map(row -> {
+                    String json = row.ocrBlocksJson();
+                    if (json == null || json.isBlank()) {
+                        return List.<QuestionBlockGrouper.Block>of();
+                    }
+                    try {
+                        List<LearnImageDiagnosticsView.DiagnosticsBox> boxes = objectMapper.readValue(
+                                json, new TypeReference<List<LearnImageDiagnosticsView.DiagnosticsBox>>() { });
+                        List<OcrMarkupParser.Block> raw = new ArrayList<>(boxes.size());
+                        for (LearnImageDiagnosticsView.DiagnosticsBox box : boxes) {
+                            raw.add(new OcrMarkupParser.Block(box.text() == null ? "" : box.text(),
+                                    box.x(), box.y(), box.w(), box.h(),
+                                    box.type() == null || box.type().isBlank() ? "text" : box.type()));
+                        }
+                        return QuestionBlockGrouper.group(raw);
+                    } catch (Exception e) {
+                        log.warn("action=learn_recognize_box_ocr_parse_failed imageId={} reason={}",
+                                imageId, e.getClass().getSimpleName());
+                        return List.<QuestionBlockGrouper.Block>of();
+                    }
+                })
+                .orElse(List.of());
+    }
+
+    /** 读取该页结构化试卷文档中的文字块（视觉模型整页识别没有 OCR 块时使用）。 */
+    private List<QuestionBlockGrouper.Block> storedDocumentBlocks(UUID taskId, UUID imageId) {
+        ExamDocument document;
+        try {
+            document = examService.loadDocument(taskId);
+        } catch (RuntimeException e) {
+            return List.of();
         }
-        if (chunk.size() == 1) {
-            recognizeSingle(chunk.get(0), purpose, results);
-            return;
+        if (document == null || document.pages() == null) {
+            return List.of();
         }
-        List<LearnImageCropper.Piece> pieces = new ArrayList<>(chunk.size());
-        for (PreparedBox box : chunk) {
-            pieces.add(new LearnImageCropper.Piece(box.annotationId(), box.crop()));
-        }
-        Optional<LearnImageCropper.CompositeImage> composite = imageCropper.compose(pieces);
-        if (composite.isEmpty()) {
-            for (PreparedBox box : chunk) {
-                recognizeSingle(box, purpose, results);
+        for (ExamDocument.ExamPage page : document.pages()) {
+            if (!imageId.equals(page.imageId())) {
+                continue;
             }
-            return;
-        }
-        LearnImageCropper.CompositeImage image = composite.get();
-        Optional<DeepSeekOcrClient.Result> ocr = ocrClient.recognize(
-                image.jpeg(), "image/jpeg", "boxes.jpg", purpose, settingService.ocrRetries());
-        if (ocr.isEmpty()) {
-            for (PreparedBox box : chunk) {
-                results.put(box.annotationId(), failed(box.annotationId(),
-                        "OCR 未配置或识别失败，请手动修改题目"));
-            }
-            return;
-        }
-        DeepSeekOcrClient.Result result = ocr.get();
-        if (result.blocks().isEmpty()) {
-            if (result.hasText()) {
-                for (PreparedBox box : chunk) {
-                    recognizeSingle(box, purpose, results);
-                }
-            } else {
-                for (PreparedBox box : chunk) {
-                    results.put(box.annotationId(), failed(box.annotationId(),
-                            "未能识别该框文字，请手动修改题目"));
-                }
-            }
-            return;
-        }
-        Map<UUID, List<OcrMarkupParser.Block>> byAnnotation = new LinkedHashMap<>();
-        for (LearnImageCropper.Region region : image.regions()) {
-            byAnnotation.put(region.annotationId(), new ArrayList<>());
-        }
-        for (OcrMarkupParser.Block block : result.blocks()) {
-            double centerY = (block.y() + block.h() / 2.0) * image.height();
-            LearnImageCropper.Region best = null;
-            double bestDistance = Double.MAX_VALUE;
-            for (LearnImageCropper.Region region : image.regions()) {
-                if (centerY >= region.top() && centerY <= region.bottom()) {
-                    best = region;
-                    bestDistance = 0;
-                    break;
-                }
-                double distance = centerY < region.top() ? region.top() - centerY : centerY - region.bottom();
-                if (distance < bestDistance) {
-                    bestDistance = distance;
-                    best = region;
+            List<QuestionBlockGrouper.Block> blocks = new ArrayList<>();
+            addDocumentBlocks(blocks, page.decorations());
+            addDocumentBlocks(blocks, page.intro());
+            if (page.sections() != null) {
+                for (ExamDocument.ExamSection section : page.sections()) {
+                    addDocumentBlocks(blocks, section.shared());
+                    if (section.questions() != null) {
+                        for (ExamDocument.ExamQuestion question : section.questions()) {
+                            addDocumentBlocks(blocks, question.blocks());
+                        }
+                    }
                 }
             }
-            if (best != null) {
-                byAnnotation.computeIfAbsent(best.annotationId(), key -> new ArrayList<>()).add(block);
-            }
+            return blocks;
         }
-        for (PreparedBox box : chunk) {
-            String text = joinBlocks(byAnnotation.getOrDefault(box.annotationId(), List.of()));
-            if (text.isBlank()) {
-                results.put(box.annotationId(), failed(box.annotationId(),
-                        "未能识别该框文字，请手动修改题目"));
-            } else {
-                results.put(box.annotationId(), new BoxRecognition(box.annotationId(), true,
-                        truncate(text, 20000), ""));
+        return List.of();
+    }
+
+    private static void addDocumentBlocks(List<QuestionBlockGrouper.Block> target,
+                                          List<ExamDocument.ExamBlock> source) {
+        if (source == null) {
+            return;
+        }
+        for (ExamDocument.ExamBlock block : source) {
+            if (block == null || block.text() == null || block.text().isBlank()
+                    || block.w() <= 0 || block.h() <= 0) {
+                continue;
             }
+            target.add(new QuestionBlockGrouper.Block(block.x(), block.y(), block.w(), block.h(),
+                    block.text().strip()));
         }
     }
 
-    private void recognizeSingle(PreparedBox box, String purpose, Map<UUID, BoxRecognition> results) {
-        Optional<DeepSeekOcrClient.Result> ocr = ocrClient.recognize(
-                box.crop(), "image/jpeg", "box.jpg", purpose, settingService.ocrRetries());
-        if (ocr.isEmpty()) {
-            results.put(box.annotationId(), failed(box.annotationId(),
-                    "OCR 未配置或识别失败，请手动修改题目"));
-            return;
-        }
-        DeepSeekOcrClient.Result result = ocr.get();
-        String text = result.plainText() == null ? "" : result.plainText().strip();
-        if (text.isBlank()) {
-            text = joinBlocks(result.blocks());
-        }
-        if (text.isBlank()) {
-            results.put(box.annotationId(), failed(box.annotationId(),
-                    "未能识别该框文字，请手动修改题目"));
-            return;
-        }
-        results.put(box.annotationId(), new BoxRecognition(box.annotationId(), true,
-                truncate(text, 20000), ""));
-    }
-
-    private static String joinBlocks(List<OcrMarkupParser.Block> blocks) {
-        if (blocks == null || blocks.isEmpty()) {
+    /**
+     * 在已保存块里按坐标找与框重叠的内容；单个块被框覆盖或被框包含都算命中，
+     * 多个块同时命中时按原有阅读顺序拼接。完全无重叠时退回重叠面积最大的块。
+     */
+    static String matchingText(List<QuestionBlockGrouper.Block> blocks,
+                               double x, double y, double w, double h) {
+        if (blocks == null || blocks.isEmpty() || w <= 0 || h <= 0) {
             return "";
         }
-        return OcrReadingOrder.joinText(blocks);
-    }
-
-    private byte[] loadPreparedImage(LearnTaskRepository.ImageRow image) {
-        try {
-            Path path = uploadStore.resolve(image.storagePath());
-            byte[] bytes = java.nio.file.Files.readAllBytes(path);
-            return imagePreprocessor.prepare(bytes, image.contentType());
-        } catch (java.io.IOException | RuntimeException e) {
-            log.warn("action=learn_recognize_image_read_failed imageId={} reason={}",
-                    image.id(), e.getClass().getSimpleName());
-            return null;
+        double boxArea = w * h;
+        List<QuestionBlockGrouper.Block> hits = new ArrayList<>();
+        QuestionBlockGrouper.Block best = null;
+        double bestOverlap = 0;
+        for (QuestionBlockGrouper.Block block : blocks) {
+            if (block.text() == null || block.text().isBlank() || block.w() <= 0 || block.h() <= 0) {
+                continue;
+            }
+            double left = Math.max(x, block.x());
+            double top = Math.max(y, block.y());
+            double right = Math.min(x + w, block.x() + block.w());
+            double bottom = Math.min(y + h, block.y() + block.h());
+            double overlap = Math.max(0, right - left) * Math.max(0, bottom - top);
+            if (overlap <= 0) {
+                continue;
+            }
+            if (overlap > bestOverlap) {
+                bestOverlap = overlap;
+                best = block;
+            }
+            double blockArea = block.w() * block.h();
+            if (overlap / blockArea >= 0.25 || overlap / boxArea >= 0.25) {
+                hits.add(block);
+            }
         }
+        if (hits.isEmpty()) {
+            return best == null ? "" : best.text().strip();
+        }
+        StringBuilder text = new StringBuilder();
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (QuestionBlockGrouper.Block hit : hits) {
+            String value = hit.text() == null ? "" : hit.text().strip();
+            if (value.isEmpty() || !seen.add(value)) {
+                continue;
+            }
+            if (text.length() > 0) {
+                text.append('\n');
+            }
+            text.append(value);
+        }
+        return text.toString();
     }
 
     private static BoxRecognition failed(UUID annotationId, String message) {
