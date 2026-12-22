@@ -202,6 +202,13 @@ services:
         fi
         $$kcadm update "clients/$$client_id" -r "$$KEYCLOAK_INIT_REALM" -f "$$patch"
         echo "triagedeck-spa client synced"
+        # 零售领域角色（ADR-0140）：已存在的 realm 也要幂等补齐；权限由 policy.csv 决定。
+        for role in retail-operator retail-warehouse retail-dealer; do
+          if ! $$kcadm get roles -r "$$KEYCLOAK_INIT_REALM" --fields name --format csv --noquotes | grep -qx "$$role"; then
+            $$kcadm create roles -r "$$KEYCLOAK_INIT_REALM" -s name="$$role" -s composite=false >/dev/null
+            echo "realm role $$role created"
+          fi
+        done
         # 游客只读入口：公开客户端 + 密码模式，已存在的 realm 也要补齐。
         guest_patch=/opt/keycloak/data/import/triagedeck-guest-client.patch.json
         guest_id=$$($$kcadm get clients -r "$$KEYCLOAK_INIT_REALM" -q clientId=triagedeck-guest \

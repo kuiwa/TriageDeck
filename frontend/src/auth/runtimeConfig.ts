@@ -10,6 +10,8 @@ interface RuntimeConfig {
   homeUrl?: string;
   /** 错题整理地址（`APP_LEARN_URL`）；为空时官网不显示入口（ADR-0037）。 */
   learnUrl?: string;
+  /** 零售平台地址（`APP_RETAIL_URL`）；个人学习模块。 */
+  retailUrl?: string;
   guest?: GuestCredentials;
 }
 
@@ -58,6 +60,16 @@ export function learnEntryHref(): string {
   const base = learnBaseUrl();
   if (base) return `${base}/`;
   return import.meta.env.DEV ? "/learn/index.html" : "";
+}
+
+/**
+ * 零售平台入口地址（个人学习模块）。
+ * 生产由 `APP_RETAIL_URL` 下发；本地 dev 回落到 Vite 的 retail 入口页。
+ */
+export function retailEntryHref(): string {
+  const runtime = window.__TD_CONFIG__?.retailUrl;
+  if (runtime) return `${runtime.replace(/\/+$/, "")}/`;
+  return import.meta.env.DEV ? "/retail/index.html" : "";
 }
 
 /**

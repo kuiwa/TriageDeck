@@ -7,6 +7,7 @@
     "dev": "vite",
     "dev:server": "VITE_DEV_BACKEND=https://app.kevivian.com vite",
     "dev:learn": "VITE_DEV_BACKEND=https://app.kevivian.com VITE_DEV_LEARN_ROOT=true vite --port 5174 --strictPort",
+    "dev:retail": "VITE_DEV_BACKEND=https://app.kevivian.com VITE_DEV_RETAIL_ROOT=true vite --port 5175 --strictPort",
     "build": "tsc -b && vite build",
     "typecheck": "tsc -b"
   },

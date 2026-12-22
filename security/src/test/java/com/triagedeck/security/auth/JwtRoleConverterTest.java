@@ -21,6 +21,15 @@ class JwtRoleConverterTest {
     }
 
     @Test
+    void should_keep_retail_roles() {
+        Jwt jwt = jwt(Map.of("realm_access", Map.of(
+                "roles", List.of("retail-operator", "retail-warehouse", "retail-dealer"))));
+
+        assertThat(JwtRoleConverter.managedRoles(jwt))
+                .containsExactly("retail-operator", "retail-warehouse", "retail-dealer");
+    }
+
+    @Test
     void should_return_empty_when_no_managed_role() {
         Jwt jwt = jwt(Map.of("realm_access", Map.of(
                 "roles", List.of("offline_access"))));

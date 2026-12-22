@@ -36,6 +36,7 @@ public class RuntimeConfigController {
     private final String guestPassword;
     private final String homeUrl;
     private final String learnUrl;
+    private final String retailUrl;
 
     public RuntimeConfigController(
             @Value("${spring.security.oauth2.resourceserver.jwt.issuer-uri}") String keycloakIssuerUri,
@@ -44,7 +45,8 @@ public class RuntimeConfigController {
             @Value("${app.guest.username:guest}") String guestUsername,
             @Value("${app.guest.password:}") String guestPassword,
             @Value("${app.home-url:}") String homeUrl,
-            @Value("${app.learn.site-url:}") String learnUrl) {
+            @Value("${app.learn.site-url:}") String learnUrl,
+            @Value("${app.retail.site-url:}") String retailUrl) {
         this.keycloakIssuerUri = stripTrailingSlash(keycloakIssuerUri);
         this.guestEnabled = guestEnabled;
         this.guestClientId = guestClientId;
@@ -52,6 +54,7 @@ public class RuntimeConfigController {
         this.guestPassword = guestPassword == null ? "" : guestPassword;
         this.homeUrl = homeUrl == null ? "" : stripTrailingSlash(homeUrl.strip());
         this.learnUrl = learnUrl == null ? "" : stripTrailingSlash(learnUrl.strip());
+        this.retailUrl = retailUrl == null ? "" : stripTrailingSlash(retailUrl.strip());
     }
 
     @GetMapping(value = "/runtime-config.js", produces = "application/javascript;charset=UTF-8")
@@ -63,6 +66,9 @@ public class RuntimeConfigController {
         }
         if (!learnUrl.isEmpty()) {
             body.append(",\"learnUrl\":").append(quote(learnUrl));
+        }
+        if (!retailUrl.isEmpty()) {
+            body.append(",\"retailUrl\":").append(quote(retailUrl));
         }
         if (guestAvailable()) {
             body.append(",\"guest\":{")

@@ -20,9 +20,21 @@ class RuntimeConfigControllerTest {
     }
 
     private static String body(boolean enabled, String password, String homeUrl, String learnUrl) {
+        return body(enabled, password, homeUrl, learnUrl, "");
+    }
+
+    private static String body(
+            boolean enabled, String password, String homeUrl, String learnUrl, String retailUrl) {
         return new RuntimeConfigController(ISSUER, enabled,
-                "triagedeck-guest", "guest", password, homeUrl, learnUrl)
+                "triagedeck-guest", "guest", password, homeUrl, learnUrl, retailUrl)
                 .runtimeConfig().getBody();
+    }
+
+    @Test
+    void should_expose_retail_url_only_when_configured() {
+        assertThat(body(true, "p", "", "", "https://retail.kevivian.com/"))
+                .contains("\"retailUrl\":\"https://retail.kevivian.com\"");
+        assertThat(body(true, "p")).doesNotContain("retailUrl");
     }
 
     @Test

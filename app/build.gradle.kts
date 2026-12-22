@@ -31,6 +31,7 @@ dependencies {
     implementation(project(":notify"))
     implementation(project(":site"))
     implementation(project(":learn"))
+    implementation(project(":retail"))
     testImplementation(libs.spring.boot.test)
     testImplementation(libs.archunit)
 }
