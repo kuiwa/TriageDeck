@@ -48,6 +48,13 @@
 - 正面：移动端浏览与打印体验明显改善。
 - 负面：图片区域单指平移改由 JS 驱动（无原生惯性滚动）；打印内容不再等待额外延迟，图片可能尚未完全加载（可接受）。
 
+## 修订 2026-12-22（手机端仍多行）
+
+移动端反馈仍为多行（部分手机视口宽度大于 640px 或媒体规则未命中）。改为无条件生效：
+- 基础规则 `.learn-subject-tiles.exam-tab-tiles` 直接设 `grid-template-columns: repeat(4, minmax(0, 1fr))` 与 `gap: 6px`；
+- `.exam-tab-tile` 设 `min-width: 0`，`strong` 设 `white-space: nowrap`；
+- 移动端仅保留紧凑样式（高度/内边距/隐藏副标题）。
+
 ## 提交记录
 
 - commit-id：be81f0c

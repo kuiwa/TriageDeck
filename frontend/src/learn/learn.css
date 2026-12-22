@@ -223,13 +223,21 @@ body,
   background: #fcfcfe;
 }
 
-.exam-tab-tiles {
+/* 图片 / 错题集 / 全题集 / 完整试卷 四个标签始终同一行（ADR-0135） */
+.learn-subject-tiles.exam-tab-tiles {
   margin-top: 12px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
 }
 
 .exam-tab-tile {
   min-height: 44px;
   border-left-color: #3b5bdb;
+  min-width: 0;
+}
+
+.learn-subject-tiles.exam-tab-tiles .exam-tab-tile strong {
+  white-space: nowrap;
 }
 
 .learn-grade-section {
@@ -3157,17 +3165,15 @@ body,
     grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr));
   }
 
-  /* 图片 / 错题集 / 全题集 / 完整试卷 四个标签同一行（ADR-0135） */
   .learn-subject-tiles.exam-tab-tiles {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 6px;
+    gap: 4px;
   }
 
   .learn-subject-tiles.exam-tab-tiles .exam-tab-tile {
     align-items: center;
     justify-content: center;
     min-height: 38px;
-    padding: 6px 2px;
+    padding: 6px 1px;
     text-align: center;
     border-left-width: 2px;
     border-radius: 8px;
