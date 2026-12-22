@@ -84,7 +84,7 @@ export function LandingApp() {
           </button>
           {learnAvailable && (
             <a className="landing-button landing-button-secondary" href={learnHref}>
-              学习中心
+              错题整理
             </a>
           )}
           <a className="landing-button landing-button-primary" href={loginUrl}>
@@ -115,7 +115,7 @@ export function LandingApp() {
           <p className="landing-hint">{t("landing.hero.ctaHint")}</p>
           {learnAvailable && (
             <p className="landing-hint">
-              面向家长、老师与学生的「学习中心」已上线：拍照上传已批改的试卷，自动标注错题并按教材章节给出建议。
+              面向家长与教师的错题整理辅助工具已上线：上传题目图片（含手写批注），整理题目并按教材章节归档。
               <a className="landing-inline-link" href={learnHref}>去看看 →</a>
             </p>
           )}
@@ -193,6 +193,14 @@ export function LandingApp() {
             {t("landing.contact.button")}
           </button>
           <span>{t("landing.footer.rights", { year: new Date().getFullYear() })}</span>
+          <a
+            className="landing-footer-icp"
+            href="https://beian.miit.gov.cn/"
+            target="_blank"
+            rel="noreferrer"
+          >
+            {t("landing.footer.icp")}
+          </a>
         </div>
       </footer>
     </div>

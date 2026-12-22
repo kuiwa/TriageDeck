@@ -69,7 +69,7 @@ function baseGrade(value: string): string {
     : value;
 }
 
-/** 教材年级与学生所选年级的兼容匹配：七年级上/下 ↔ 七年级（ADR-0067）。 */
+/** 教材年级与成员所选年级的兼容匹配：七年级上/下 ↔ 七年级（ADR-0067）。 */
 function matchesGrade(bookGrade: string, selected: string): boolean {
   if (bookGrade === selected) return true;
   const bookBase = baseGrade(bookGrade);
@@ -443,7 +443,7 @@ export function LearnApp() {
     return (
       <div className="learn-auth">
         <h1>登录失败</h1>
-        <p>登录状态已失效或登录回调校验未通过，请重新登录；若仍失败，请返回官网重新进入学习中心。</p>
+        <p>登录状态已失效或登录回调校验未通过，请重新登录；若仍失败，请返回官网重新进入错题整理。</p>
         <button className="learn-primary" onClick={() => void signinWithLocaleLearn("login")}>
           重新登录
         </button>
@@ -454,9 +454,9 @@ export function LearnApp() {
     return (
       <div className="learn-gate">
         <div className="learn-gate-card">
-          <span className="learn-brand-mark">学</span>
-          <h1>学习中心</h1>
-          <p>拍照上传已批改的试卷，自动识别错题并定位到教材章节，按周汇总薄弱点。</p>
+          <span className="learn-brand-mark">整</span>
+          <h1>错题整理</h1>
+          <p>上传题目图片（含手写批注），整理题目并按教材章节归档。</p>
           <div className="learn-gate-actions">
             <button className="learn-primary" onClick={() => void signinWithLocaleLearn("login")}>
               登录
@@ -467,6 +467,9 @@ export function LearnApp() {
           </div>
           <a className="learn-home" href={window.__TD_CONFIG__?.homeUrl || "/landing/index.html"}>
             返回首页
+          </a>
+          <a className="learn-icp" href="https://beian.miit.gov.cn/" target="_blank" rel="noreferrer">
+            蜀ICP备2026078742号-1
           </a>
         </div>
       </div>
@@ -482,16 +485,16 @@ export function LearnApp() {
     <div className="learn">
       <header className="learn-header">
         <div className="learn-brand">
-          <span className="learn-brand-mark">学</span>
-          <span>学习中心</span>
+          <span className="learn-brand-mark">整</span>
+          <span>错题整理</span>
         </div>
         <nav className="learn-nav">
           <button className={view === "tasks" ? "active" : ""} onClick={() => setView("tasks")}>
-            学生档案
+            成员档案
           </button>
           {canCurate && (
             <button className={view === "textbooks" ? "active" : ""} onClick={() => setView("textbooks")}>
-              教材知识库
+              教材目录库
             </button>
           )}
           {canConfigure && (
@@ -587,6 +590,11 @@ export function LearnApp() {
           onError={setError}
         />
       )}
+      <footer className="learn-footer">
+        <a className="learn-icp" href="https://beian.miit.gov.cn/" target="_blank" rel="noreferrer">
+          蜀ICP备2026078742号-1
+        </a>
+      </footer>
     </div>
   );
 }
@@ -630,7 +638,7 @@ function ProfileSection(props: {
     checked: boolean;
   } | null>(null);
 
-  // 教材基础选项只在打开「添加/编辑年级/教材」弹窗时按需加载，首屏学生档案不请求（ADR-0108）
+  // 教材基础选项只在打开「添加/编辑年级/教材」弹窗时按需加载，首屏成员档案不请求（ADR-0108）
   const ensureTextbookOptions = () => {
     if (textbooksRequested.current) return;
     textbooksRequested.current = true;
@@ -711,7 +719,7 @@ function ProfileSection(props: {
     const { child, taskCount, reportCount } = deleteTarget;
     if (
       !window.confirm(
-        `再次确认：删除档案「${child.name}」将同时删除其下 ${taskCount} 个作业和 ${reportCount} 条阶段汇总，且无法恢复。确定删除？`,
+        `再次确认：删除档案「${child.name}」将同时删除其下 ${taskCount} 个任务和 ${reportCount} 条阶段汇总，且无法恢复。确定删除？`,
       )
     ) {
       return;
@@ -748,7 +756,7 @@ function ProfileSection(props: {
     const { child, grade, taskCount, reportCount } = deleteGradeTarget;
     if (
       !window.confirm(
-        `再次确认：删除「${grade.subject} · ${grade.grade}」将同时删除其下 ${taskCount} 个作业和 ${reportCount} 条阶段汇总，且无法恢复。确定删除？`,
+        `再次确认：删除「${grade.subject} · ${grade.grade}」将同时删除其下 ${taskCount} 个任务和 ${reportCount} 条阶段汇总，且无法恢复。确定删除？`,
       )
     ) {
       return;
@@ -792,10 +800,10 @@ function ProfileSection(props: {
     <>
       <section className="learn-card">
         <div className="learn-card-head">
-          <h2>学生</h2>
+          <h2>成员</h2>
           <div className="learn-head-actions">
             <button type="button" className="learn-primary" onClick={() => setAddOpen(true)}>
-              添加学生
+              添加成员
             </button>
             <button
               type="button"
@@ -807,7 +815,7 @@ function ProfileSection(props: {
             </button>
           </div>
         </div>
-        <div className="learn-subject-tiles" role="group" aria-label="选择学生">
+        <div className="learn-subject-tiles" role="group" aria-label="选择成员">
           {props.children.map(child => {
             const expanded = expandedChildId === child.id;
             return (
@@ -837,7 +845,7 @@ function ProfileSection(props: {
             );
           })}
         </div>
-        {props.children.length === 0 && <p className="empty">还没有学生档案。</p>}
+        {props.children.length === 0 && <p className="empty">还没有成员档案。</p>}
       </section>
       {props.children.some(child => child.id === expandedChildId) && (
       <section className="learn-card">
@@ -883,7 +891,7 @@ function ProfileSection(props: {
           return (
             <div key={child.id} className="learn-grade-section">
               {effectiveList.length === 0 && (
-                <p className="learn-warn">该学生还没有添加年级 / 教材。</p>
+                <p className="learn-warn">该成员还没有添加年级 / 教材。</p>
               )}
               <ul className="learn-grade-tags">
                   {child.grades.map(grade => (
@@ -893,7 +901,7 @@ function ProfileSection(props: {
                       style={{ borderLeftColor: subjectColor(grade.subject) }}
                       role="button"
                       tabIndex={0}
-                      title="点击查看该教材关联的作业和汇总"
+                      title="点击查看该教材关联的任务和汇总"
                       aria-pressed={props.selectedGrade?.gradeId === grade.id}
                       onClick={() => {
                         const same = props.selectedGrade?.gradeId === grade.id;
@@ -930,8 +938,8 @@ function ProfileSection(props: {
       )}
       {addOpen && (
         <Modal
-          title="添加学生"
-          ariaLabel="添加学生"
+          title="添加成员"
+          ariaLabel="添加成员"
           closeLabel="关闭"
           onClose={() => setAddOpen(false)}
           overlayClassName="learn-dialog-overlay"
@@ -940,7 +948,7 @@ function ProfileSection(props: {
         >
           <div className="learn-form learn-dialog-body">
             <label>
-              学生姓名
+              成员姓名
               <input
                 autoFocus
                 value={childName}
@@ -961,7 +969,7 @@ function ProfileSection(props: {
                   });
                 }}
               >
-                添加学生
+                添加成员
               </button>
             </div>
           </div>
@@ -979,7 +987,7 @@ function ProfileSection(props: {
         >
           <div className="learn-dialog-body">
             <p className="learn-warn">
-              删除档案「{deleteTarget.child.name}」将同时删除其下 {deleteTarget.taskCount} 个作业和{" "}
+              删除档案「{deleteTarget.child.name}」将同时删除其下 {deleteTarget.taskCount} 个任务和{" "}
               {deleteTarget.reportCount} 条阶段汇总，以及所有图片、标注与总结，且无法恢复。
             </p>
             <label className="learn-stats-toggle">
@@ -988,7 +996,7 @@ function ProfileSection(props: {
                 checked={deleteTarget.checked}
                 onChange={e => setDeleteTarget({ ...deleteTarget, checked: e.target.checked })}
               />
-              <span>我已了解将删除 {deleteTarget.taskCount} 个作业和 {deleteTarget.reportCount} 条阶段汇总，且无法恢复</span>
+              <span>我已了解将删除 {deleteTarget.taskCount} 个任务和 {deleteTarget.reportCount} 条阶段汇总，且无法恢复</span>
             </label>
             <div className="learn-dialog-actions">
               <button type="button" className="learn-secondary" onClick={() => setDeleteTarget(null)}>
@@ -1019,7 +1027,7 @@ function ProfileSection(props: {
           <div className="learn-dialog-body">
             <p className="learn-warn">
               删除「{deleteGradeTarget.grade.subject} · {deleteGradeTarget.grade.grade}」将同时删除其下{" "}
-              {deleteGradeTarget.taskCount} 个作业和 {deleteGradeTarget.reportCount} 条阶段汇总，以及所有图片、标注与总结，且无法恢复。
+              {deleteGradeTarget.taskCount} 个任务和 {deleteGradeTarget.reportCount} 条阶段汇总，以及所有图片、标注与总结，且无法恢复。
             </p>
             <label className="learn-stats-toggle">
               <input
@@ -1028,7 +1036,7 @@ function ProfileSection(props: {
                 onChange={e => setDeleteGradeTarget({ ...deleteGradeTarget, checked: e.target.checked })}
               />
               <span>
-                我已了解将删除 {deleteGradeTarget.taskCount} 个作业和 {deleteGradeTarget.reportCount} 条阶段汇总，且无法恢复
+                我已了解将删除 {deleteGradeTarget.taskCount} 个任务和 {deleteGradeTarget.reportCount} 条阶段汇总，且无法恢复
               </span>
             </label>
             <div className="learn-dialog-actions">
@@ -1166,11 +1174,11 @@ function ProfileSection(props: {
                 </select>
               </label>
               {effectiveList.length === 0 && (
-                <p className="learn-warn">该学生还没有添加年级 / 教材。</p>
+                <p className="learn-warn">该成员还没有添加年级 / 教材。</p>
               )}
               {textbooksLoading && <p className="learn-hint">正在加载教材选项…</p>}
               {!textbooksLoading && textbooks.length === 0 && (
-                <p className="learn-warn">知识库还没有教材，请先让管理员在「教材知识库」导入后再添加年级。</p>
+                <p className="learn-warn">知识库还没有教材，请先让管理员在「教材目录库」导入后再添加年级。</p>
               )}
               <div className="learn-dialog-actions">
                 {editingThisChild && (
@@ -1252,7 +1260,7 @@ function TasksPanel(props: {
   onOcrPurposeChange: (value: string) => void;
   tasks: Task[];
   activeTask: Task | null;
-  /** 是否可管理设置（learn:configure）：控制作业专用识别提示词入口显隐（ADR-0117）。 */
+  /** 是否可管理设置（learn:configure）：控制任务专用识别提示词入口显隐（ADR-0117）。 */
   canConfigure: boolean;
   onSelectTask: (id: string | null) => void;
   onTaskStatus: (taskId: string, patch: Partial<Pick<Task, "status" | "progress" | "errorMessage">>) => void;
@@ -1283,7 +1291,7 @@ function TasksPanel(props: {
   const [uploadPercent, setUploadPercent] = useState<number | null>(null);
   const [examDocument, setExamDocument] = useState<ExamDocument | null>(null);
   const [examTab, setExamTab] = useState<"images" | "wrong" | "kept" | "full">("images");
-  // 试卷视图首次打开后保持挂载（隐藏），切换标签不再重新加载配图与重新解析（ADR-0110）
+  // 题目视图首次打开后保持挂载（隐藏），切换标签不再重新加载配图与重新解析（ADR-0110）
   const [examDocTaskId, setExamDocTaskId] = useState<string | null>(null);
   const [summary, setSummary] = useState<{ taskId: string; content: string } | null>(null);
   const [editingMeta, setEditingMeta] = useState(false);
@@ -1555,8 +1563,8 @@ function TasksPanel(props: {
     };
   }, [props.activeTask?.id, props.activeTask?.hasSummary]);
 
-  // 只要列表里还有识别中的作业就轮询（不依赖作业详情是否打开，ADR-0112）：
-  // 退出详情后作业卡片上的进度条仍会刷新，完成后卡片状态与错题数随之更新。
+  // 只要列表里还有识别中的任务就轮询（不依赖任务详情是否打开，ADR-0112）：
+  // 退出详情后任务卡片上的进度条仍会刷新，完成后卡片状态与错题数随之更新。
   useAdaptivePolling(
     props.tasks.some(task => task.status === "ANALYZING"),
     async () => {
@@ -1598,12 +1606,12 @@ function TasksPanel(props: {
     const existing = Math.max(props.activeTask.imageCount ?? 0, props.activeTask.images.length);
     const remaining = Math.max(0, MAX_IMAGES_PER_TASK - existing);
     if (remaining === 0) {
-      props.onError(`每个作业最多上传 ${MAX_IMAGES_PER_TASK} 张图片，当前已有 ${existing} 张`);
+      props.onError(`每个任务最多上传 ${MAX_IMAGES_PER_TASK} 张图片，当前已有 ${existing} 张`);
       return;
     }
     if (selected.length > remaining) {
       props.onError(
-        `每个作业最多上传 ${MAX_IMAGES_PER_TASK} 张图片，当前已有 ${existing} 张，本次仅上传前 ${remaining} 张`,
+        `每个任务最多上传 ${MAX_IMAGES_PER_TASK} 张图片，当前已有 ${existing} 张，本次仅上传前 ${remaining} 张`,
       );
     }
     const token = await currentToken();
@@ -1647,7 +1655,7 @@ function TasksPanel(props: {
     : [];
   const undoSummary = async () => {
     if (!props.activeTask) return;
-    if (!window.confirm("撤销总结后该作业的标注与图片将恢复可编辑，确定撤销？")) return;
+    if (!window.confirm("撤销总结后该任务的标注与图片将恢复可编辑，确定撤销？")) return;
     try {
       await learnApi.deleteSummary(props.activeTask.id);
       setSummary(null);
@@ -1710,7 +1718,7 @@ function TasksPanel(props: {
       );
       const docs = results.filter((item): item is { taskId: string; title: string; document: ExamDocument } => item !== null);
       if (docs.length === 0) {
-        props.onError("没有可打印的错题集内容");
+        props.onError("没有可打印的整理结果内容");
         return;
       }
       beginStagePrint();
@@ -1737,7 +1745,7 @@ function TasksPanel(props: {
       props.onError(learnErrorMessage(e));
     }
   };
-  // 切换作业时若当前仍在试卷标签（非图片），直接允许挂载该作业的试卷视图
+  // 切换任务时若当前仍在题目图片标签（非图片），直接允许挂载该任务的题目视图
   useEffect(() => {
     if (props.activeTask && examTab !== "images") {
       setExamDocTaskId(props.activeTask.id);
@@ -1792,7 +1800,7 @@ function TasksPanel(props: {
       {selectedGrade && (
       <section className="learn-card learn-history-panel">
         <div className="learn-card-head">
-          <h2>作业</h2>
+          <h2>任务</h2>
           <div className="learn-head-actions">
             <button
               className="learn-primary"
@@ -1802,12 +1810,12 @@ function TasksPanel(props: {
                 setNewTaskOpen(true);
               }}
             >
-              添加作业
+              添加任务
             </button>
           </div>
         </div>
-        {props.children.length === 0 && <span className="empty">先在「学生档案」里添加学生。</span>}
-        {child && !effectiveGrade && <p className="learn-warn">该学生还没有生效年级，请先在「学生档案」里设置。</p>}
+        {props.children.length === 0 && <span className="empty">先在「成员档案」里添加成员。</span>}
+        {child && !effectiveGrade && <p className="learn-warn">该成员还没有生效年级，请先在「成员档案」里设置。</p>}
 
       {props.historyVisible && selectedGrade && (
       <>
@@ -1840,7 +1848,7 @@ function TasksPanel(props: {
             </li>
           ))}
           {gradeReports.length === 0 && visibleTasks.length === 0 && (
-            <li className="empty">该年级 / 教材下还没有作业和阶段汇总。</li>
+            <li className="empty">该年级 / 教材下还没有任务和阶段汇总。</li>
           )}
         </ul>
       </>
@@ -1853,7 +1861,7 @@ function TasksPanel(props: {
             className={`learn-subject-tile learn-all-tile${subjectFilter === "all" ? " active" : ""}`}
             style={{ borderLeftColor: "#64748b" }}
             aria-pressed={subjectFilter === "all"}
-            title={subjectFilter === "all" ? "再次点击取消筛选" : "显示全部学科作业"}
+            title={subjectFilter === "all" ? "再次点击取消筛选" : "显示全部学科任务"}
             onClick={() => {
               setSubjectFilter(prev => (prev === "all" ? "" : "all"));
               props.onStageSubjectFilterChange("all");
@@ -1861,7 +1869,7 @@ function TasksPanel(props: {
           >
             <strong>全部</strong>
             <small>
-              {props.tasks.length} 次作业
+              {props.tasks.length} 个任务
               {subjectFilter === "all" ? " · 已筛选" : ""}
             </small>
           </button>
@@ -1872,7 +1880,7 @@ function TasksPanel(props: {
                 className={`learn-subject-tile${subjectFilter === subject ? " active" : ""}`}
                 style={{ borderLeftColor: subjectColor(subject) }}
                 aria-pressed={subjectFilter === subject}
-                title={subjectFilter === subject ? "再次点击取消学科筛选" : `只看${subject}作业`}
+                title={subjectFilter === subject ? "再次点击取消学科筛选" : `只看${subject}任务`}
                 onClick={() => {
                   setSubjectFilter(prev => (prev === subject ? "" : subject));
                   props.onStageSubjectFilterChange("all");
@@ -1880,7 +1888,7 @@ function TasksPanel(props: {
               >
                 <strong>{subject}</strong>
                 <small>
-                  {props.tasks.filter(task => (task.subject || "") === subject).length} 次作业
+                  {props.tasks.filter(task => (task.subject || "") === subject).length} 个任务
                   {subjectFilter === subject ? " · 已筛选" : ""}
                 </small>
               </button>
@@ -1924,7 +1932,7 @@ function TasksPanel(props: {
                 >
                   <div className="learn-task-line">
                     <strong>{report.from} ~ {report.to}</strong>
-                    <span className="learn-status">{report.taskCount} 次作业</span>
+                    <span className="learn-status">{report.taskCount} 个任务</span>
                   </div>
                   <small>
                     {report.tasks?.length
@@ -1971,8 +1979,8 @@ function TasksPanel(props: {
               )}
             </li>
           ))}
-          {props.tasks.length === 0 && <li className="empty">还没有作业记录。</li>}
-          {props.tasks.length > 0 && visibleTasks.length === 0 && <li className="empty">没有匹配的作业。</li>}
+          {props.tasks.length === 0 && <li className="empty">还没有任务记录。</li>}
+          {props.tasks.length > 0 && visibleTasks.length === 0 && <li className="empty">没有匹配的任务。</li>}
         </ul>
         )}
       </>
@@ -2003,7 +2011,7 @@ function TasksPanel(props: {
               >
                 <div className="learn-task-line">
                   <strong>{report.from} ~ {report.to}</strong>
-                  <span className="learn-status">{report.taskCount} 次作业</span>
+                  <span className="learn-status">{report.taskCount} 个任务</span>
                 </div>
                 <small>
                   {report.tasks?.length
@@ -2024,7 +2032,7 @@ function TasksPanel(props: {
         <div className="learn-drawer-backdrop" onClick={() => props.onSelectTask(null)}>
           <aside className="learn-drawer" onClick={event => event.stopPropagation()}>
             <div className="learn-drawer-topbar">
-              <span>作业详情</span>
+              <span>任务详情</span>
               <button className="learn-secondary" onClick={() => props.onSelectTask(null)}>
                 关闭
               </button>
@@ -2074,7 +2082,7 @@ function TasksPanel(props: {
                       )
                     }
                   >
-                    {props.activeTask.canReanalyze ? "识别错题" : "已识别"}
+                    {props.activeTask.canReanalyze ? "识别题目" : "已识别"}
                   </button>
                   <button
                     className="learn-primary"
@@ -2227,9 +2235,9 @@ function TasksPanel(props: {
               <div className="learn-subject-tiles exam-tab-tiles" role="group" aria-label="题集视图">
                 {([
                   { key: "images" as const, label: "图片" },
-                  { key: "wrong" as const, label: "错题集" },
-                  { key: "kept" as const, label: "全题集" },
-                  { key: "full" as const, label: "完整试卷" },
+                  { key: "wrong" as const, label: "整理结果" },
+                  { key: "kept" as const, label: "全部题目" },
+                  { key: "full" as const, label: "原始页面" },
                 ]).map(tab => (
                   <button
                     key={tab.key}
@@ -2237,7 +2245,7 @@ function TasksPanel(props: {
                     className={`learn-subject-tile exam-tab-tile${examTab === tab.key ? " active" : ""}`}
                     aria-pressed={examTab === tab.key}
                     onClick={() => {
-                      // 多页多题时切换标签涉及整棵试卷树，放入 transition 让点击反馈不被长渲染阻塞（ADR-0111）
+                      // 多页多题时切换标签涉及整棵题目树，放入 transition 让点击反馈不被长渲染阻塞（ADR-0111）
                       startTransition(() => {
                         setExamTab(tab.key);
                         if (tab.key !== "images" && props.activeTask) {
@@ -2262,7 +2270,7 @@ function TasksPanel(props: {
                   <MarkdownView text={summary.content} />
                 </div>
               )}
-              {/* 图片页与试卷页都常驻挂载、用 CSS 切换显示：切换标签不重新加载图片（ADR-0110） */}
+              {/* 图片页与题目图片页都常驻挂载、用 CSS 切换显示：切换标签不重新加载图片（ADR-0110） */}
               <AnnotationCanvas
                 task={props.activeTask}
                 modelId={props.modelId}
@@ -2288,7 +2296,7 @@ function TasksPanel(props: {
               )}
               {examTab !== "images" && !examDocument && (
                 <p className="empty">
-                  {examTab === "full" ? "正在加载试卷内容…" : "还没有可复原的试卷内容，请先识别图片。"}
+                  {examTab === "full" ? "正在加载题目内容…" : "还没有可复原的题目内容，请先识别图片。"}
                 </p>
               )}
             </>
@@ -2346,7 +2354,7 @@ function TasksPanel(props: {
               </label>
             )}
             <label>
-              做题日期
+              记录日期
               <input
                 type="date"
                 value={metaExamDate}
@@ -2387,7 +2395,7 @@ function TasksPanel(props: {
               <IdLine label="汇总 ID" value={activeReport.id} />
               <span>时间窗口：{activeReport.from} ~ {activeReport.to}</span>
               <span>
-                包含作业（{activeReport.taskCount}）：
+                包含任务（{activeReport.taskCount}）：
                 {activeReport.tasks?.length
                   ? activeReport.tasks
                       .map(t => `${t.title}${t.examDate ? `（${t.examDate}）` : ""}`)
@@ -2411,7 +2419,7 @@ function TasksPanel(props: {
                 disabled={wrongBookLoading}
                 onClick={() => void printReportWrongBook(activeReport)}
               >
-                {wrongBookLoading ? "加载错题集…" : "打印错题集"}
+                {wrongBookLoading ? "加载整理结果…" : "打印整理结果"}
               </button>
             </div>
           </div>
@@ -2426,7 +2434,7 @@ function TasksPanel(props: {
               <div className="stage-report-meta">
                 <span>时间窗口：{reportPrint.report.from} ~ {reportPrint.report.to}</span>
                 <span>
-                  包含作业（{reportPrint.report.taskCount}）：
+                  包含任务（{reportPrint.report.taskCount}）：
                   {reportPrint.report.tasks?.length
                     ? reportPrint.report.tasks
                         .map(t => `${t.title}${t.examDate ? `（${t.examDate}）` : ""}`)
@@ -2439,7 +2447,7 @@ function TasksPanel(props: {
             </div>
           ) : (
             <div className="wrong-book">
-              <h2>{`错题集（${reportPrint.report.from} ~ ${reportPrint.report.to}）`}</h2>
+              <h2>{`整理结果（${reportPrint.report.from} ~ ${reportPrint.report.to}）`}</h2>
               {reportPrint.docs.map(doc => (
                 <div key={doc.taskId} className="stage-wrong-task">
                   <h3>{doc.title}</h3>
@@ -2475,8 +2483,8 @@ function TasksPanel(props: {
 
       {newTaskOpen && (
         <Modal
-          title="添加作业"
-          ariaLabel="添加作业"
+          title="添加任务"
+          ariaLabel="添加任务"
           closeLabel="关闭"
           onClose={() => setNewTaskOpen(false)}
           overlayClassName="learn-dialog-overlay"
@@ -2488,7 +2496,7 @@ function TasksPanel(props: {
           <p className="learn-hint">
             {chosenGrade
               ? `当前学科：${chosenGrade.grade} · ${chosenGrade.subject} · ${chosenGrade.publisher || "未标注出版社"}${chosenGrade.edition ? ` · ${chosenGrade.edition}` : ""}`
-              : "当前学生还没有可用的学科年级，请先在「学生」中「添加档案」。"}
+              : "当前成员还没有可用的学科年级，请先在「成员」中「添加档案」。"}
           </p>
           <label>
             单元
@@ -2502,7 +2510,7 @@ function TasksPanel(props: {
               <option value="midterm">期中</option>
               <option value="final">期末</option>
               <option value="custom">自定义</option>
-              <option value="unknown">未知（试卷没写）</option>
+              <option value="unknown">未知（未标注）</option>
             </select>
           </label>
           {unitChoice === "custom" && (
@@ -2512,17 +2520,17 @@ function TasksPanel(props: {
                 value={customUnit}
                 maxLength={32}
                 onChange={e => setCustomUnit(e.target.value)}
-                placeholder="例如：期中复习 或 专题三"
+                placeholder="例如：期中整理 或 专题三"
               />
             </label>
           )}
           <label>
-            做题日期
+            记录日期
             <input type="date" value={examDate} max={todayText} onChange={e => setExamDate(e.target.value)} />
           </label>
           <label>
             任务名称
-            <input value={title} onChange={e => setTitle(e.target.value)} placeholder="例如：第三单元测验" />
+            <input value={title} onChange={e => setTitle(e.target.value)} placeholder="例如：第三单元" />
           </label>
           <button
             className="learn-primary"
@@ -2552,14 +2560,14 @@ function TasksPanel(props: {
               })
             }
           >
-            创建作业
+            创建任务
           </button>
         </div>
         {units.length === 0 && chosenGrade && (
           <p className="learn-hint">该教材没有解析出单元，可先选「未知」。</p>
         )}
         {child && !effectiveGrade && (
-          <p className="learn-warn">该学生还没有生效年级，请先在「学生档案」里设置。</p>
+          <p className="learn-warn">该成员还没有生效年级，请先在「成员档案」里设置。</p>
         )}
           </div>
         </Modal>
@@ -2592,7 +2600,7 @@ function saveStageWindow(from: string, to: string) {
   }
 }
 
-/** 生成汇总弹窗：学生档案页触发，生成后回到阶段汇总页查看。 */
+/** 生成汇总弹窗：成员档案页触发，生成后回到阶段汇总页查看。 */
 function StageReportDialog(props: {
   childId: string;
   tasks: Task[];
@@ -2742,10 +2750,10 @@ function StageReportDialog(props: {
         {shownTasks.length === 0 && (
           <p className="empty">
             {hasWindow
-              ? "该时间窗口内没有做题时间匹配的作业。"
+              ? "该时间窗口内没有记录时间匹配的任务。"
               : props.subjectFilter === "all"
-                ? "该档案 / 教材下还没有作业。"
-                : `「${props.subjectFilter}」下还没有作业。`}
+                ? "该档案 / 教材下还没有任务。"
+                : `「${props.subjectFilter}」下还没有任务。`}
           </p>
         )}
         <div className="learn-dialog-actions">
@@ -2864,7 +2872,7 @@ function formatBytes(bytes: number): string {
 const PROMPT_EXTRA_EXAMPLES: { title: string; text: string }[] = [
   {
     title: "排除红笔手写/批注干扰",
-    text: "红色笔迹、红色批注、红色下划线、红圈内手写的汉字或数字不要当作题目内容，也不要作为错题描述的一部分。只根据老师批改痕迹（红叉、半勾、扣分、圈出、批注）判定错题，不要把学生自己的红笔演算/草稿算作批改。",
+    text: "红色笔迹、红色批注、红色下划线、红圈内手写的汉字或数字不要当作题目内容，也不要作为错题描述的一部分。只根据批注痕迹（红叉、半勾、扣分、圈出、批注）判定错题，不要把作答者自己的红笔演算/草稿算作批注。",
   },
   {
     title: "区分印刷内容与手写内容",
@@ -2876,11 +2884,11 @@ const PROMPT_EXTRA_EXAMPLES: { title: string; text: string }[] = [
   },
   {
     title: "忽略无关区域",
-    text: "忽略页眉、页脚、页码、装订线、封面标题、学校/姓名/考号等区域，不在这里生成错题框；忽略图片、二维码、logo、印章、签名。",
+    text: "忽略页眉、页脚、页码、装订线、封面标题、单位/姓名/考号等区域，不在这里生成错题框；忽略图片、二维码、logo、印章、签名。",
   },
   {
     title: "严格错题判定",
-    text: "只有明确红叉、扣分或老师批注为错才标为错题；仅打勾、全对、无批改痕迹的题不要标为错题，空题未作答不算错题，除非有老师批改标记。",
+    text: "只有明确红叉、扣分或批注为错才标为错题；仅打勾、全对、无批注痕迹的题不要标为错题，空题未作答不算错题，除非有批注标记。",
   },
   {
     title: "错因判断优先级",
@@ -2892,11 +2900,11 @@ const PROMPT_EXTRA_EXAMPLES: { title: string; text: string }[] = [
   },
   {
     title: "题干只抄印刷文字",
-    text: "stem 只抄写题干与选项印刷文字，不抄老师批注和学生手写答案；看不清时留空。",
+    text: "stem 只抄写题干与选项印刷文字，不抄批注和手写答案；看不清时留空。",
   },
   {
-    title: "模糊批改降置信度",
-    text: "批改痕迹模糊、只有半勾或只能看到部分区域时，confidence 不超过 0.5。",
+    title: "模糊批注降置信度",
+    text: "批注痕迹模糊、只有半勾或只能看到部分区域时，confidence 不超过 0.5。",
   },
 ];
 
@@ -3078,7 +3086,7 @@ function SettingsPanel(props: { onError: (message: string) => void }) {
         <h2>识别补充提示词</h2>
         <p className="learn-settings-hint">
           可保存多条提示词预设，并选择其中一条生效（标记「生效中」）；点击「设为生效」立即保存并对后续识别生效，
-          编辑名称/内容后需点「保存」。仅追加到视觉模型的错题判定提示词（不修改 OCR 原文与试卷结构）。
+          编辑名称/内容后需点「保存」。仅追加到视觉模型的错题判定提示词（不修改 OCR 原文与题目结构）。
           每条最多 1000 字，只写识别判断规则，不要写输出格式。
         </p>
         <div className="learn-prompt-presets" role="tablist" aria-label="提示词预设">
@@ -3404,7 +3412,7 @@ function TextbookPanel(props: {
           new Set(linked.map(item => `${item.childName}（${item.subject} · ${item.grade}）`)),
         ).join("、");
         const ok = window.confirm(
-          `有 ${linked.length} 个学生档案正在使用《${detail.title}》\n${names}\n\n删除后这些档案的对应教材将失效，需要重新选择教材或删除对应年级。确定删除？`,
+          `有 ${linked.length} 个成员档案正在使用《${detail.title}》\n${names}\n\n删除后这些档案的对应教材将失效，需要重新选择教材或删除对应年级。确定删除？`,
         );
         if (!ok) return;
         force = true;
@@ -3424,7 +3432,7 @@ function TextbookPanel(props: {
   return (
     <main className="learn-main">
       <section className="learn-card">
-        <div className="learn-subject-tiles" role="group" aria-label="教材知识库">
+        <div className="learn-subject-tiles" role="group" aria-label="教材目录库">
           {props.canCurate && (
             <button
               type="button"
@@ -3469,7 +3477,7 @@ function TextbookPanel(props: {
             主文件用 MinerU 导出的 JSON（或 .docx / .pdf，≤{MAX_DOCUMENT_MB}MB）：会先建解析任务，
             进度可在下方查看，解析完成后再确认导入。JSON / docx / pdf 都是确定性规则解析，不调用大模型，
             所以几秒内完成；只有扫描版 PDF（没有文字层）会用视觉模型逐页 OCR，约数秒一页。
-            学科与年级必须与学生在「档案信息」里的年级写法完全一致，否则错题定位匹配不到。
+            学科与年级必须与成员在「档案信息」里的年级写法完全一致，否则错题归档匹配不到。
           </p>
           <div className="learn-form">
             <label>

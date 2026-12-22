@@ -58,7 +58,7 @@ const MIN_ZOOM = 1;
 const MAX_ZOOM = 3;
 const ZOOM_STEP = 0.25;
 
-/** 错题按整份作业的阅读顺序排序：页码 → y → x（ADR-0128）。 */
+/** 错题按整份任务的阅读顺序排序：页码 → y → x（ADR-0128）。 */
 function orderErrors(annotations: Annotation[], images: TaskImage[]): Annotation[] {
   const pageOrder = new Map(images.map((item, index) => [item.id, index]));
   return annotations
@@ -86,7 +86,7 @@ export function AnnotationCanvas(props: {
   purpose?: string;
   /** 顶部「更多操作」卡片里的挂载点：图片缩放/隐藏等按钮合并到该卡片（ADR-0076）。 */
   moreActionsHost: HTMLElement | null;
-  /** 已生成总结的作业：标注与图片编辑被锁定，需先撤销总结（ADR-0100）。 */
+  /** 已生成总结的任务：标注与图片编辑被锁定，需先撤销总结（ADR-0100）。 */
   locked?: boolean;
   /** 当前题集标签是否显示图片视图：隐藏时保持挂载，避免切回时重新加载图片（ADR-0110）。 */
   active?: boolean;
@@ -1042,7 +1042,7 @@ export function AnnotationCanvas(props: {
     hidePage, hideImage, hideMarkers, zoom, image?.id]);
 
   if (task.images.length === 0) {
-    return <p className="empty">还没有图片，先上传已批改的试卷或作业照片。</p>;
+    return <p className="empty">还没有图片，先上传含手写批注的题目图片。</p>;
   }
 
   const activeImageAnnotations = task.annotations.filter(
@@ -1066,7 +1066,7 @@ export function AnnotationCanvas(props: {
 
   const deleteCurrentImage = async () => {
     if (!image || props.locked || task.status === "ANALYZING") return;
-    const message = `删除第 ${image.ordinal} 页图片？该页的错题、全题与试卷内容会一并删除，且无法恢复。`;
+    const message = `删除第 ${image.ordinal} 页图片？该页识别出的题目与整理内容会一并删除，且无法恢复。`;
     if (!window.confirm(message)) return;
     try {
       await learnApi.deleteImage(task.id, image.id);
@@ -1435,7 +1435,7 @@ export function AnnotationCanvas(props: {
                 ? "已生成总结，标注与图片已锁定；如需删除请先撤销总结"
                 : task.status === "ANALYZING"
                   ? "识别中不能删除图片"
-                  : "删除当前页图片，以及该页识别出的错题、全题与试卷内容"
+                  : "删除当前页图片，以及该页识别出的题目与整理内容"
             }
             onClick={() => void deleteCurrentImage()}
           >
@@ -1493,7 +1493,7 @@ export function AnnotationCanvas(props: {
             {imageUrl && (
               <img
                 src={imageUrl}
-                alt={`试卷第 ${image?.ordinal} 页`}
+                alt={`题目图片第 ${image?.ordinal} 页`}
                 draggable={false}
                 onLoad={() => setImageLoadTick(tick => tick + 1)}
                 onContextMenu={event => event.preventDefault()}

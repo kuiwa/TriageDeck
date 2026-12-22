@@ -8,7 +8,7 @@ interface RuntimeConfig {
   keycloakUrl?: string;
   /** 官网首页地址（`APP_HOME_URL`）；为空时控制台回落到同源 `/landing/index.html`。 */
   homeUrl?: string;
-  /** 学习中心地址（`APP_LEARN_URL`）；为空时官网不显示入口（ADR-0037）。 */
+  /** 错题整理地址（`APP_LEARN_URL`）；为空时官网不显示入口（ADR-0037）。 */
   learnUrl?: string;
   guest?: GuestCredentials;
 }
@@ -38,10 +38,10 @@ export function keycloakBaseUrl(): string {
 }
 
 /**
- * 学习中心入口地址。
+ * 错题整理入口地址。
  *
  * 生产由 `APP_LEARN_URL` 下发（learn.<域名>，与控制台不同源）；本地栈没有该配置时
- * 回落到同源 `/learn/index.html`，这样 `npm run dev` 也能直接打开学习中心。
+ * 回落到同源 `/learn/index.html`，这样 `npm run dev` 也能直接打开错题整理。
  */
 export function learnBaseUrl(): string {
   const runtime = window.__TD_CONFIG__?.learnUrl;
@@ -50,7 +50,7 @@ export function learnBaseUrl(): string {
 }
 
 /**
- * 官网「学习中心」入口的 href。
+ * 官网「错题整理」入口的 href。
  * 生产是运行期下发的域名；本地 dev 回落到 Vite 的第二个入口页。
  * 返回空串表示当前环境没有入口，官网不显示按钮。
  */

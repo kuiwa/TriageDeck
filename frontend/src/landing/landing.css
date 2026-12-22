@@ -1462,6 +1462,16 @@ body {
   color: var(--color-brand);
 }
 
+.landing-footer-icp {
+  color: inherit;
+  text-decoration: none;
+}
+
+.landing-footer-icp:hover {
+  color: var(--color-brand);
+  text-decoration: underline;
+}
+
 .contact-dialog-overlay {
   position: fixed;
   inset: 0;

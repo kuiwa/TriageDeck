@@ -2,7 +2,7 @@ import { learnUserManager, recoverLearnSession } from "./userManager";
 import { ApiRequestError } from "../shared/api/apiError";
 
 /**
- * 学习中心的接口封装。
+ * 错题整理的接口封装。
  *
  * 认证复用控制台的 `triagedeck-spa` OIDC 客户端（同一 realm），但用 learn 自己的
  * UserManager 与回调地址（`/learn/callback`），见 `userManager.ts`。
@@ -10,7 +10,7 @@ import { ApiRequestError } from "../shared/api/apiError";
  */
 
 /**
- * 学习中心错误文案（ADR-0122）：优先展示后端返回的 serverMessage（具体原因），
+ * 错题整理错误文案（ADR-0122）：优先展示后端返回的 serverMessage（具体原因），
  * 没有时退回错误码/异常文本，避免界面只显示 VALIDATION_FAILED 这类代码。
  */
 export function learnErrorMessage(error: unknown): string {
@@ -339,7 +339,7 @@ export interface Task {
   canReanalyze: boolean;
   deprecated: boolean;
   errorMessage: string;
-  /** 作业备注（ADR-0113）。 */
+  /** 任务备注（ADR-0113）。 */
   note: string;
   /** 识别时实际使用的提示词快照（ADR-0119），未识别为空串。 */
   recognizePromptUsed: string;
@@ -568,7 +568,7 @@ export const learnApi = {
   textbooks: (subject = "", grade = "") =>
     learnFetch(`/api/learn/textbooks?subject=${encodeURIComponent(subject)}&grade=${encodeURIComponent(grade)}`)
       .then(r => json<Textbook[]>(r, "TEXTBOOK_FAILED")),
-  /** 学生档案选年级用的教材基础选项（普通用户可读；完整知识库仅 admin）。 */
+  /** 成员档案选年级用的教材基础选项（普通用户可读；完整知识库仅 admin）。 */
   textbookOptions: () =>
     learnFetch("/api/learn/textbook-options").then(r => json<TextbookOption[]>(r, "TEXTBOOK_FAILED")),
   textbook: (id: string) =>
@@ -578,7 +578,7 @@ export const learnApi = {
   capabilities: () =>
     learnFetch("/api/learn/capabilities").then(r => json<LearnCapabilities>(r, "CAPABILITIES_FAILED")),
 
-  /** 学习中心全局设置（ADR-0086，权限 learn:configure）。 */
+  /** 错题整理全局设置（ADR-0086，权限 learn:configure）。 */
   settings: () =>
     learnFetch("/api/learn/settings").then(r => json<LearnSettings>(r, "SETTINGS_FAILED")),
 
@@ -737,19 +737,19 @@ export const learnApi = {
       json<ImageDiagnostics>(r, "DIAGNOSTICS_FAILED"),
     ),
 
-  /** 结构化完整试卷（ADR-0082 / 任务 159）。 */
+  /** 结构化原始页面（ADR-0082 / 任务 159）。 */
   examDocument: (taskId: string) =>
     learnFetch(`/api/learn/tasks/${taskId}/document`).then(r =>
       json<ExamDocument>(r, "EXAM_DOCUMENT_FAILED"),
     ),
 
-  /** 全题集移除/恢复题目或块（ADR-0085），返回更新后的结构化试卷。 */
+  /** 全部题目移除/恢复题目或块（ADR-0085），返回更新后的结构化题目图片。 */
   setExamDocumentRemoved: (taskId: string, targetId: string, removed: boolean) =>
     learnFetch(
       `/api/learn/tasks/${taskId}/document/removed`,
       jsonInit("PUT", { targetId, removed }),
     ).then(r => json<ExamDocument>(r, "EXAM_DOCUMENT_FAILED")),
-  /** 编辑结构化试卷单个内容块（文字/图片并排/移动/还原，ADR-0089）。 */
+  /** 编辑结构化题目图片单个内容块（文字/图片并排/移动/还原，ADR-0089）。 */
   updateExamDocumentBlock: (
     taskId: string,
     blockId: string,

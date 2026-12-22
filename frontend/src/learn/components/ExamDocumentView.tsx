@@ -26,7 +26,7 @@ export function ExamDocumentView(props: {
   showModeSwitch?: boolean;
   /** 顶部「更多操作」卡片挂载点：显示手写答案 / 编辑内容按钮移入该卡片。 */
   moreActionsHost?: HTMLElement | null;
-  /** 当前题集标签是否显示试卷视图：隐藏时保持挂载，避免切回时重新加载配图（ADR-0110）。 */
+  /** 当前题集标签是否显示题目视图：隐藏时保持挂载，避免切回时重新加载配图（ADR-0110）。 */
   active?: boolean;
   onDocumentChange?: (document: ExamDocument) => void;
   onError?: (message: string) => void;
@@ -34,7 +34,7 @@ export function ExamDocumentView(props: {
   const [mode, setMode] = useState<ViewMode>(props.initialMode ?? "full");
   const active = props.active !== false;
 
-  // 题集标签（错题集/全题集/完整试卷）切换时不再重建组件，只同步视图模式（ADR-0110）
+  // 题集标签（整理结果/全部题目/原始页面）切换时不再重建组件，只同步视图模式（ADR-0110）
   useEffect(() => {
     if (props.initialMode) setMode(props.initialMode);
   }, [props.initialMode]);
@@ -552,7 +552,7 @@ export function ExamDocumentView(props: {
           </div>
         )}
         {removed ? (
-          <div className="exam-question-removed-note">已移除，不显示在全题集与打印中。</div>
+          <div className="exam-question-removed-note">已移除，不显示在全部题目与打印中。</div>
         ) : (
           renderBlocks(question.blocks, "question", question.id, editMode && !printable, removedIds, showCleaned)
         )}
@@ -614,7 +614,7 @@ export function ExamDocumentView(props: {
           </div>
         )}
         {sectionRemoved ? (
-          <div className="exam-question-removed-note">已移除，不显示在全题集与打印中。</div>
+          <div className="exam-question-removed-note">已移除，不显示在全部题目与打印中。</div>
         ) : (
           <>
             {section.shared.length > 0 && (
@@ -668,11 +668,11 @@ export function ExamDocumentView(props: {
     renderDocument(printMode, true, printSelection ? new Set(printSelection) : null);
 
   // 视图主体按数据/编辑状态缓存：切换题集标签（active）或不相关状态变化时复用同一元素，
-  // React 直接跳过整棵试卷树的协调，避免多页多题时卡顿（ADR-0111）。
+  // React 直接跳过整棵题目树的协调，避免多页多题时卡顿（ADR-0111）。
   const documentBody = useMemo(
     () =>
       pages.length === 0
-        ? <p className="empty">还没有可复原的试卷内容，请先识别图片。</p>
+        ? <p className="empty">还没有可复原的题目内容，请先识别图片。</p>
         : mode === "wrong" && wrongCount === 0
           ? <p className="empty">还没有标记为错题的题目。</p>
           : renderDocument(mode, false),
@@ -697,8 +697,8 @@ export function ExamDocumentView(props: {
   );
 
   const title = props.showModeSwitch === false
-    ? (mode === "wrong" ? `错题集（${wrongCount} 题）` : `全题集（${keptCount} 题）`)
-    : `完整试卷（${pages.length} 页）`;
+    ? (mode === "wrong" ? `整理结果（${wrongCount} 题）` : `全部题目（${keptCount} 题）`)
+    : `原始页面（${pages.length} 页）`;
   const selectableMode = mode === "kept" || mode === "wrong";
   const visibleCount = mode === "wrong" ? wrongCount : keptCount;
 
@@ -708,7 +708,7 @@ export function ExamDocumentView(props: {
         <div className="exam-view-controls">
           <h3>{title}</h3>
           {props.showModeSwitch !== false && (
-            <div className="exam-view-tabs" role="tablist" aria-label="试卷视图">
+            <div className="exam-view-tabs" role="tablist" aria-label="题目视图">
               <button
                 type="button"
                 role="tab"
@@ -716,7 +716,7 @@ export function ExamDocumentView(props: {
                 className={mode === "full" ? "learn-primary" : "learn-secondary"}
                 onClick={() => setMode("full")}
               >
-                完整试卷
+                原始页面
               </button>
               <button
                 type="button"
@@ -725,7 +725,7 @@ export function ExamDocumentView(props: {
                 className={mode === "kept" ? "learn-primary" : "learn-secondary"}
                 onClick={() => setMode("kept")}
               >
-                全题集（{keptCount} 题）
+                全部题目（{keptCount} 题）
               </button>
             </div>
           )}
@@ -757,8 +757,8 @@ export function ExamDocumentView(props: {
             disabled={pages.length === 0 || visibleCount === 0}
           >
             {mode === "kept"
-              ? `打印全题集（${keptCount} 题）`
-              : mode === "wrong" ? `打印错题集（${wrongCount} 题）` : "打印完整试卷"}
+              ? `打印全部题目（${keptCount} 题）`
+              : mode === "wrong" ? `打印整理结果（${wrongCount} 题）` : "打印原始页面"}
           </button>
         </div>
       </div>
@@ -770,7 +770,7 @@ export function ExamDocumentView(props: {
               type="button"
               className="learn-secondary"
               aria-pressed={!cleaned}
-              title={cleaned ? "显示试卷上的手写答案" : "隐藏试卷上的手写答案"}
+              title={cleaned ? "显示题目图片上的手写答案" : "隐藏题目图片上的手写答案"}
               onClick={() => setCleaned(prev => !prev)}
             >
               {cleaned ? "显示手写答案" : "隐藏手写答案"}
