@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import { imageObjectUrl, learnApi, learnErrorMessage, type Annotation, type Chapter, type Task, type TaskImage } from "../api";
 
 /**
@@ -133,6 +133,12 @@ export function AnnotationCanvas(props: {
     pointerId: number;
   }>({ timer: null, active: false, startX: 0, startY: 0, originX: 0, originY: 0, pointerId: -1 });
   const formDragCleanupRef = useRef<(() => void) | null>(null);
+  const zoomRef = useRef(1);
+  const pinchRef = useRef<{
+    startDistance: number;
+    startZoom: number;
+    lastMid: { x: number; y: number };
+  } | null>(null);
   const panRef = useRef<{
     active: boolean;
     moved: boolean;
@@ -156,6 +162,10 @@ export function AnnotationCanvas(props: {
   });
 
   const image = task.images[imageIndex] ?? null;
+
+  useEffect(() => {
+    zoomRef.current = zoom;
+  }, [zoom]);
 
   useEffect(() => {
     if (task.images.length > 0 && imageIndex >= task.images.length) {
@@ -331,6 +341,7 @@ export function AnnotationCanvas(props: {
 
   const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
     if (!image || props.locked) return;
+    if (event.pointerType === "touch" && !event.isPrimary) return;
     if (event.button !== undefined && event.button !== 0) return;
     if (selected || draft) {
       // 点击面板与标注框之外区域退出编辑
@@ -367,6 +378,7 @@ export function AnnotationCanvas(props: {
   };
 
   const onPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (pinchRef.current) return;
     const active = interaction.current;
     const point = ratio(event.clientX, event.clientY);
     if (active) {
@@ -408,6 +420,7 @@ export function AnnotationCanvas(props: {
   };
 
   const onPointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (pinchRef.current) return;
     const pan = panRef.current;
     panRef.current = { ...pan, active: false, moved: false, targetBoxId: null };
     const activeInteraction = interaction.current;
@@ -455,6 +468,7 @@ export function AnnotationCanvas(props: {
     const pan = panRef.current;
     panRef.current = { ...pan, active: false, moved: false, targetBoxId: null };
     interaction.current = null;
+    if (pinchRef.current) return;
     if (drawMode) {
       setIsDrawing(false);
       dragStart.current = null;
@@ -467,6 +481,7 @@ export function AnnotationCanvas(props: {
     annotation: Annotation,
   ) => {
     if (props.locked) return;
+    if (event.pointerType === "touch" && !event.isPrimary) return;
     if (event.pointerType === "mouse" && event.button !== 0) return;
     if (drawMode) return;
     event.stopPropagation();
@@ -822,6 +837,99 @@ export function AnnotationCanvas(props: {
   }, [stem, selectedId, draft]);
 
   useEffect(() => stopFormDragSession, []);
+
+  // 移动端两指缩放：只在图片区域、两指同时触摸时拦截默认手势（ADR-0131）
+  useEffect(() => {
+    const surface = surfaceRef.current;
+    if (!surface || !image || hidePage || hideImage) return;
+    pinchRef.current = null;
+
+    const midpoint = (a: Touch, b: Touch) => ({
+      x: (a.clientX + b.clientX) / 2,
+      y: (a.clientY + b.clientY) / 2,
+    });
+
+    const onTouchStart = (event: TouchEvent) => {
+      if (event.touches.length !== 2) return;
+      event.preventDefault();
+      const active = interaction.current;
+      if (active) {
+        interaction.current = null;
+        updatePending(active.id, null);
+      }
+      panRef.current = { ...panRef.current, active: false, moved: false, targetBoxId: null };
+      if (drawMode) {
+        setIsDrawing(false);
+        dragStart.current = null;
+        setDraft(null);
+      }
+      const a = event.touches.item(0);
+      const b = event.touches.item(1);
+      if (!a || !b) return;
+      pinchRef.current = {
+        startDistance: Math.max(Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), 1),
+        startZoom: zoomRef.current,
+        lastMid: midpoint(a, b),
+      };
+    };
+
+    const onTouchMove = (event: TouchEvent) => {
+      const pinch = pinchRef.current;
+      if (!pinch || event.touches.length !== 2) return;
+      event.preventDefault();
+      const a = event.touches.item(0);
+      const b = event.touches.item(1);
+      if (!a || !b) return;
+      const mid = midpoint(a, b);
+      const distance = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+      const nextZoom = Number(
+        clamp(pinch.startZoom * (distance / pinch.startDistance), MIN_ZOOM, MAX_ZOOM).toFixed(3),
+      );
+      const viewport = viewportRef.current;
+      if (viewport) {
+        const rect = viewport.getBoundingClientRect();
+        const currentZoom = zoomRef.current;
+        const scale = nextZoom / currentZoom;
+        const targetLeft = (viewport.scrollLeft + (pinch.lastMid.x - rect.left)) * scale
+          - (mid.x - rect.left);
+        const targetTop = (viewport.scrollTop + (pinch.lastMid.y - rect.top)) * scale
+          - (mid.y - rect.top);
+        if (Math.abs(nextZoom - currentZoom) > 0.0005) {
+          zoomRef.current = nextZoom;
+          flushSync(() => setZoom(nextZoom));
+        }
+        viewport.scrollLeft = Math.max(0, targetLeft);
+        viewport.scrollTop = Math.max(0, targetTop);
+      }
+      pinch.lastMid = mid;
+    };
+
+    const onTouchEnd = (event: TouchEvent) => {
+      if (event.touches.length < 2) {
+        pinchRef.current = null;
+      }
+    };
+
+    const preventNativeGesture = (event: Event) => {
+      event.preventDefault();
+    };
+
+    surface.addEventListener("touchstart", onTouchStart, { passive: false });
+    surface.addEventListener("touchmove", onTouchMove, { passive: false });
+    surface.addEventListener("touchend", onTouchEnd);
+    surface.addEventListener("touchcancel", onTouchEnd);
+    surface.addEventListener("gesturestart", preventNativeGesture);
+    surface.addEventListener("gesturechange", preventNativeGesture);
+    return () => {
+      pinchRef.current = null;
+      surface.removeEventListener("touchstart", onTouchStart);
+      surface.removeEventListener("touchmove", onTouchMove);
+      surface.removeEventListener("touchend", onTouchEnd);
+      surface.removeEventListener("touchcancel", onTouchEnd);
+      surface.removeEventListener("gesturestart", preventNativeGesture);
+      surface.removeEventListener("gesturechange", preventNativeGesture);
+    };
+  }, [image?.id, hidePage, hideImage, drawMode]);
 
   if (task.images.length === 0) {
     return <p className="empty">还没有图片，先上传已批改的试卷或作业照片。</p>;
