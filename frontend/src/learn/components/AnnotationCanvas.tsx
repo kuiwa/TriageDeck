@@ -1139,7 +1139,6 @@ export function AnnotationCanvas(props: {
       if (!form || !surface) return;
       const rect = surface.getBoundingClientRect();
       const fw = form.offsetWidth;
-      const fh = form.offsetHeight;
       const ax = rect.left + formAnchor.x * rect.width;
       const ay = rect.top + formAnchor.y * rect.height;
       const margin = 8;
@@ -1147,9 +1146,26 @@ export function AnnotationCanvas(props: {
       const stickyBottom = drawer
         ? drawer.querySelector<HTMLElement>(".learn-drawer-topbar")?.getBoundingClientRect().bottom ?? 0
         : document.querySelector<HTMLElement>(".learn-header")?.getBoundingClientRect().bottom ?? 0;
-      const safeTop = Math.max(margin, stickyBottom + margin);
-      const safeBottom = window.innerHeight - margin;
-      const left = Math.min(Math.max(ax, margin), Math.max(margin, window.innerWidth - fw - margin));
+      // 移动端软键盘会缩小 visualViewport（window.innerHeight 在 iOS 上不变），
+      // 编辑浮层必须限制在可见视口内，否则输入时会被键盘推出屏幕（ADR-0136）
+      const vv = window.visualViewport;
+      const viewTop = vv?.offsetTop ?? 0;
+      const viewLeft = vv?.offsetLeft ?? 0;
+      const viewWidth = vv?.width ?? window.innerWidth;
+      const viewHeight = vv?.height ?? window.innerHeight;
+      const viewBottom = viewTop + viewHeight;
+      const viewRight = viewLeft + viewWidth;
+      const safeTop = Math.max(viewTop + margin, Math.min(stickyBottom + margin, viewBottom - 80));
+      const safeBottom = viewBottom - margin;
+      const availableHeight = Math.max(80, safeBottom - safeTop);
+      if (form.offsetHeight > availableHeight) {
+        form.style.maxHeight = `${availableHeight}px`;
+      } else if (form.style.maxHeight) {
+        form.style.maxHeight = "";
+      }
+      const fh = form.offsetHeight;
+      const safeLeft = viewLeft + margin;
+      const left = Math.min(Math.max(ax, safeLeft), Math.max(safeLeft, viewRight - fw - margin));
       let top = ay - fh - 8;
       if (top < safeTop) {
         const below = ay + formAnchor.h * rect.height + 8;
@@ -1158,11 +1174,27 @@ export function AnnotationCanvas(props: {
       if (top + fh > safeBottom) {
         top = Math.max(safeTop, safeBottom - fh);
       }
+      if (top < safeTop) top = safeTop;
       setPopoverPos(prev =>
         prev && Math.abs(prev.left - left) < 0.5 && Math.abs(prev.top - top) < 0.5
           ? prev
           : { left, top },
       );
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && form.contains(active)) {
+        const formRect = form.getBoundingClientRect();
+        const activeRect = active.getBoundingClientRect();
+        if (activeRect.bottom > formRect.bottom - 4) {
+          form.scrollTop += activeRect.bottom - formRect.bottom + 8;
+        } else if (activeRect.top < formRect.top + 4) {
+          form.scrollTop -= formRect.top - activeRect.top + 8;
+        }
+      }
+    };
+    const recomputeSoon = () => {
+      compute();
+      window.setTimeout(compute, 120);
+      window.setTimeout(compute, 320);
     };
     compute();
     const raf = requestAnimationFrame(compute);
@@ -1173,17 +1205,35 @@ export function AnnotationCanvas(props: {
       ? new ResizeObserver(compute)
       : null;
     if (observer && formRef.current) observer.observe(formRef.current);
+    const formEl = formRef.current;
+    const onFocusIn = () => {
+      setFormOffset({ x: 0, y: 0 });
+      recomputeSoon();
+    };
+    const onFocusOut = () => {
+      window.setTimeout(compute, 120);
+      window.setTimeout(compute, 320);
+    };
+    formEl?.addEventListener("focusin", onFocusIn);
+    formEl?.addEventListener("focusout", onFocusOut);
     window.addEventListener("resize", compute);
     window.addEventListener("scroll", compute, { passive: true });
+    window.visualViewport?.addEventListener("resize", compute);
+    window.visualViewport?.addEventListener("scroll", compute);
     drawer?.addEventListener("scroll", compute, { passive: true });
     viewport?.addEventListener("scroll", compute, { passive: true });
     return () => {
       cancelAnimationFrame(raf);
       observer?.disconnect();
+      formEl?.removeEventListener("focusin", onFocusIn);
+      formEl?.removeEventListener("focusout", onFocusOut);
       window.removeEventListener("resize", compute);
       window.removeEventListener("scroll", compute);
+      window.visualViewport?.removeEventListener("resize", compute);
+      window.visualViewport?.removeEventListener("scroll", compute);
       drawer?.removeEventListener("scroll", compute);
       viewport?.removeEventListener("scroll", compute);
+      if (formEl) formEl.style.maxHeight = "";
     };
     // formOpen 必须参与依赖：拖动结束时 isDrawing 才变为 false，此前 formRef 不存在、位置没有计算（ADR-0113）
     // eslint-disable-next-line react-hooks/exhaustive-deps

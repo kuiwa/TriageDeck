@@ -50,5 +50,5 @@
 
 ## 提交记录
 
-- commit-id：（待回填）
+- commit-id：be81f0c
 - 提交信息：`fix(learn): 移动端题集标签同行、页面切换跳动、双指缩放与打印修复 [ai-generated]`
