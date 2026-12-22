@@ -252,10 +252,54 @@ services:
         # realm-export.json 只在新库导入时生效，已存在的 realm 必须显式补齐。
         $$kcadm update realms/"$$KEYCLOAK_INIT_REALM" \
           -s registrationAllowed=true \
-          -s registrationEmailAsUsername=false \
+          -s registrationEmailAsUsername=true \
           -s loginWithEmailAllowed=true \
           -s resetPasswordAllowed=true \
           -s verifyEmail=false
+        # 注册减负（ADR-0139）：邮箱即用户名；User Profile 去掉名/姓，注册页只保留邮箱与密码。
+        profile_patch=/tmp/triagedeck-user-profile.patch.json
+        cat > "$$profile_patch" <<'JSON'
+        {
+          "attributes": [
+            {
+              "name": "username",
+              "displayName": "$${username}",
+              "validations": {
+                "length": { "max": 255 },
+                "username-prohibited-characters": {},
+                "up-username-not-idn-homograph": {}
+              },
+              "permissions": {
+                "view": ["admin", "user"],
+                "edit": ["admin", "user"]
+              },
+              "multivalued": false
+            },
+            {
+              "name": "email",
+              "displayName": "$${email}",
+              "validations": { "email": {} },
+              "required": { "roles": ["user"], "scopes": [] },
+              "permissions": {
+                "view": ["admin", "user"],
+                "edit": ["admin", "user"]
+              },
+              "multivalued": false
+            }
+          ],
+          "groups": [
+            {
+              "name": "user-metadata",
+              "displayHeader": "User metadata",
+              "displayDescription": "Attributes, which user can configure",
+              "annotations": {},
+              "attributes": []
+            }
+          ]
+        }
+        JSON
+        $$kcadm update users/profile -r "$$KEYCLOAK_INIT_REALM" -f "$$profile_patch" \
+          && echo "user profile synced: email + password only"
         learner=$( $$kcadm get roles -r "$$KEYCLOAK_INIT_REALM" --fields name --format csv --noquotes \
           | grep -x learner || true )
         if [ -z "$$learner" ]; then

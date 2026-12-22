@@ -54,6 +54,19 @@ function distinctValues(values: string[]): string[] {
   return Array.from(new Set(values));
 }
 
+/** 注册只填邮箱与密码（ADR-0139）：没有名/姓时用邮箱前缀作为默认昵称。 */
+function profileDisplayName(profile: Record<string, unknown>): string {
+  const read = (key: string) =>
+    typeof profile[key] === "string" ? (profile[key] as string).trim() : "";
+  const given = read("given_name");
+  const full = read("name");
+  const preferred = read("preferred_username");
+  const email = read("email");
+  const withoutDomain = (value: string) =>
+    value.includes("@") ? value.slice(0, value.indexOf("@")) : value;
+  return given || full || withoutDomain(preferred) || withoutDomain(email) || preferred || email;
+}
+
 const SUBJECT_ORDER = ["语文", "数学", "英语", "物理", "化学", "生物", "历史", "地理", "道德与法治", "科学"];
 
 function sortSubjects(values: string[]): string[] {
@@ -342,8 +355,9 @@ export function LearnApp() {
         return;
       }
       if (!active) return;
-      setActorName(user.profile.preferred_username || user.profile.name || user.profile.email || "");
-      const given = (user.profile as Record<string, unknown>).given_name;
+      const profile = user.profile as Record<string, unknown>;
+      setActorName(profileDisplayName(profile));
+      const given = profile.given_name;
       setFirstName(typeof given === "string" && given.trim() ? given.trim() : "");
       setReady(true);
     })().catch(() => {
@@ -460,6 +474,7 @@ export function LearnApp() {
           <span className="learn-brand-mark">整</span>
           <h1>错题整理</h1>
           <p>上传题目图片（含手写批注），整理题目并按教材章节归档。</p>
+          <p className="learn-gate-hint">注册仅需邮箱和密码。</p>
           <div className="learn-gate-actions">
             <button className="learn-primary" onClick={() => void signinWithLocaleLearn("login")}>
               登录
