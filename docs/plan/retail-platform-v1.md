@@ -496,13 +496,37 @@ stateDiagram-v2
 sudo ./scripts/install-reverse-proxy.sh --email <邮箱> --retail-domain retail.kevivian.com
 ```
 
-4. 验收：
+4. 证书申请（二选一）：
+
+**方式 A（推荐，脚本自动）**：上面的 `install-reverse-proxy.sh --email <邮箱>` 在发现 `/etc/letsencrypt/live/retail.kevivian.com/fullchain.pem` 不存在时，会自动：
+- 临时写一个 80 端口 ACME 站点到 `/etc/nginx/sites-available/triagedeck-bootstrap`；
+- 执行 `certbot certonly --webroot -w /var/www/certbot -d retail.kevivian.com --email <邮箱> --agree-tos --non-interactive`；
+- 成功后删除临时站点，再安装 `triagedeck-retail` 正式站点并 reload nginx。
+
+**方式 B（手工）**：
+
+```bash
+# 1) 先确保 DNS 已解析到服务器公网 IP，安全组/防火墙放行 80、443
+dig +short retail.kevivian.com          # 应返回 1.15.146.245
+# 2) 申请证书（nginx 插件方式；若 nginx 站点还没装，先看方式 A）
+sudo certbot certonly --nginx -d retail.kevivian.com --email <邮箱> --agree-tos
+# 3) 再执行脚本安装站点（此时证书已存在，脚本跳过申请）
+sudo ./scripts/install-reverse-proxy.sh --retail-domain retail.kevivian.com
+```
+
+- 证书路径必须与 `deploy/nginx/triagedeck-retail.conf` 一致：
+  `/etc/letsencrypt/live/retail.kevivian.com/{fullchain,privkey,chain}.pem`。
+- 续期：certbot 的 systemd timer 会自动续期；确认执行 `sudo certbot renew --dry-run` 通过，`sudo systemctl reload nginx`。
+- 腾讯云环境注意：80 是否可达受备案/SNI 拦截影响；若公网 80/443 被拦截，Let's Encrypt HTTP-01 会失败，需要先解决备案或改用 DNS-01（`--manual --preferred-challenges dns`）申请证书。
+
+5. 验收：
 
 ```bash
 curl -sI https://retail.kevivian.com/                         # 200，零售 SPA
 curl -s  https://retail.kevivian.com/runtime-config.js        # 含 keycloakUrl / retailUrl
 curl -sI https://retail.kevivian.com/api/alerts/active        # 404
 curl -sI https://retail.kevivian.com/api/retail/me            # 401（未带 token）
+openssl s_client -connect retail.kevivian.com:443 -servername retail.kevivian.com </dev/null | openssl x509 -noout -subject -issuer -dates
 ```
 
 浏览器：访问 `https://retail.kevivian.com/` → 登录 → 回调到 `/retail/callback` → 进入零售页面。

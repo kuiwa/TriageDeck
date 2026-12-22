@@ -29,7 +29,8 @@ public class RetailScopeService {
     @Transactional(readOnly = true)
     public RetailScope resolve(String userId, List<String> roles) {
         List<Map<String, Object>> rows = jdbc.queryForList(
-                "select scope_type, dealer_id, node_id from retail_user_scope where user_id = ?",
+                "select scope_type, dealer_id, node_id from retail_user_scope where user_id = ? "
+                        + "order by case scope_type when 'ALL' then 0 when 'DEALER' then 1 else 2 end",
                 userId);
         if (rows.isEmpty()) {
             if (roles != null && roles.contains("admin")) {

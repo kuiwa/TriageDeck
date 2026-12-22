@@ -60,4 +60,48 @@ class RetailScopeServiceTest {
         assertThat(scope.dealerId()).isEqualTo(dealerId);
         assertThat(scope.nodeId()).isNull();
     }
+
+    @Test
+    void should_return_node_scope_from_row() {
+        UUID nodeId = UUID.randomUUID();
+        Map<String, Object> row = new HashMap<>();
+        row.put("scope_type", "NODE");
+        row.put("dealer_id", null);
+        row.put("node_id", nodeId);
+        when(jdbc.queryForList(anyString(), any(Object[].class)))
+                .thenReturn(List.of(row));
+
+        RetailScope scope = service.resolve("warehouse-sub", List.of("retail-warehouse"));
+
+        assertThat(scope.scopeType()).isEqualTo(RetailScopeType.NODE);
+        assertThat(scope.dealerId()).isNull();
+        assertThat(scope.nodeId()).isEqualTo(nodeId);
+    }
+
+    @Test
+    void should_return_all_scope_from_row() {
+        Map<String, Object> row = new HashMap<>();
+        row.put("scope_type", "ALL");
+        row.put("dealer_id", null);
+        row.put("node_id", null);
+        when(jdbc.queryForList(anyString(), any(Object[].class)))
+                .thenReturn(List.of(row));
+
+        RetailScope scope = service.resolve("ops-sub", List.of("retail-operator"));
+
+        assertThat(scope.scopeType()).isEqualTo(RetailScopeType.ALL);
+    }
+
+    @Test
+    void should_fail_when_scope_type_is_unknown() {
+        Map<String, Object> row = new HashMap<>();
+        row.put("scope_type", "UNKNOWN");
+        row.put("dealer_id", null);
+        row.put("node_id", null);
+        when(jdbc.queryForList(anyString(), any(Object[].class)))
+                .thenReturn(List.of(row));
+
+        assertThatThrownBy(() -> service.resolve("user-1", List.of("retail-dealer")))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
 }
