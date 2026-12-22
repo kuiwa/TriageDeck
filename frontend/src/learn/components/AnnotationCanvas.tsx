@@ -361,6 +361,11 @@ export function AnnotationCanvas(props: {
       scrollLeft: viewportRef.current?.scrollLeft ?? 0,
       scrollTop: viewportRef.current?.scrollTop ?? 0,
     };
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    } catch {
+      // 不支持 pointer capture 时仍按普通拖动处理
+    }
   };
 
   const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
@@ -380,9 +385,6 @@ export function AnnotationCanvas(props: {
       return;
     }
     beginPan(event, null);
-    if (event.pointerType === "mouse") {
-      event.currentTarget.setPointerCapture(event.pointerId);
-    }
   };
 
   const resizeBox = (active: BoxInteraction, point: { x: number; y: number }): Draft => {
@@ -426,7 +428,7 @@ export function AnnotationCanvas(props: {
       const dy = event.clientY - pan.startY;
       if (!pan.moved && Math.hypot(dx, dy) < 6) return;
       pan.moved = true;
-      if (pan.pointerType === "mouse" && viewportRef.current) {
+      if (viewportRef.current) {
         viewportRef.current.scrollLeft = pan.scrollLeft - dx;
         viewportRef.current.scrollTop = pan.scrollTop - dy;
       }
@@ -1438,7 +1440,7 @@ export function AnnotationCanvas(props: {
             onPointerCancel={onPointerCancel}
             onContextMenu={event => event.preventDefault()}
           >
-            {imageUrl && imageUrlId === image?.id && (
+            {imageUrl && (
               <img
                 src={imageUrl}
                 alt={`试卷第 ${image?.ordinal} 页`}

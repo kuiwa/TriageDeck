@@ -1277,7 +1277,6 @@ function TasksPanel(props: {
       }
     | null
   >(null);
-  const [reportPrintSeq, setReportPrintSeq] = useState(0);
   const [wrongBookLoading, setWrongBookLoading] = useState(false);
   const [subjectFilter, setSubjectFilter] = useState("");
   const [selectedGrade, setSelectedGrade] = useState<{ childId: string; gradeId: string } | null>(null);
@@ -1659,47 +1658,39 @@ function TasksPanel(props: {
   };
 
   useEffect(() => {
-    if (reportPrintSeq === 0) return;
-    let timer = 0;
-    let raf2 = 0;
-    const raf1 = window.requestAnimationFrame(() => {
-      raf2 = window.requestAnimationFrame(() => {
-        timer = window.setTimeout(() => {
-          try {
-            window.print();
-          } catch {
-            // 某些移动端 WebView 不支持打印时忽略
-          }
-        }, 150);
-      });
-    });
-    return () => {
-      window.cancelAnimationFrame(raf1);
-      window.cancelAnimationFrame(raf2);
-      window.clearTimeout(timer);
-    };
-  }, [reportPrintSeq]);
-
-  useEffect(() => {
     const onOtherPrint = (event: Event) => {
       if ((event as CustomEvent<string>).detail !== "stage-report-print") {
         setReportPrint(null);
       }
     };
+    const onAfterPrint = () => setReportPrint(null);
     window.addEventListener("triagedeck:print-start", onOtherPrint);
-    return () => window.removeEventListener("triagedeck:print-start", onOtherPrint);
+    window.addEventListener("afterprint", onAfterPrint);
+    return () => {
+      window.removeEventListener("triagedeck:print-start", onOtherPrint);
+      window.removeEventListener("afterprint", onAfterPrint);
+    };
   }, []);
 
   const beginStagePrint = () => {
     window.dispatchEvent(new CustomEvent("triagedeck:print-start", { detail: "stage-report-print" }));
   };
 
+  const triggerPrint = () => {
+    try {
+      window.print();
+    } catch {
+      // 某些移动端 WebView 不支持打印时忽略
+    }
+  };
+
   const printStageReport = (report: StageReport) => {
     beginStagePrint();
     flushSync(() => {
       setReportPrint({ kind: "stage", report });
-      setReportPrintSeq(prev => prev + 1);
     });
+    // 必须在点击手势调用栈内同步调用 window.print()，移动端才不会忽略（ADR-0135）
+    triggerPrint();
   };
 
   const printReportWrongBook = async (report: StageReport) => {
@@ -1725,8 +1716,8 @@ function TasksPanel(props: {
       beginStagePrint();
       flushSync(() => {
         setReportPrint({ kind: "wrong", report, docs });
-        setReportPrintSeq(prev => prev + 1);
       });
+      triggerPrint();
     } catch (e) {
       props.onError(learnErrorMessage(e));
     } finally {

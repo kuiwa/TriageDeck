@@ -812,12 +812,12 @@ body,
 }
 
 .annotator-surface.viewing {
-  touch-action: pan-x pan-y;
+  touch-action: none;
 }
 
 .annotator-surface.viewing .box {
   pointer-events: auto;
-  touch-action: pan-x pan-y;
+  touch-action: none;
 }
 
 /* 选中后的标注框需要拖动移动，不能交给浏览器滚动（否则触摸拖动很快被 pointercancel 截断） */
@@ -3155,6 +3155,31 @@ body,
   .learn-history-list,
   .annotator-list {
     grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr));
+  }
+
+  /* 图片 / 错题集 / 全题集 / 完整试卷 四个标签同一行（ADR-0135） */
+  .learn-subject-tiles.exam-tab-tiles {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .learn-subject-tiles.exam-tab-tiles .exam-tab-tile {
+    align-items: center;
+    justify-content: center;
+    min-height: 38px;
+    padding: 6px 2px;
+    text-align: center;
+    border-left-width: 2px;
+    border-radius: 8px;
+  }
+
+  .learn-subject-tiles.exam-tab-tiles .exam-tab-tile strong {
+    font-size: 12px;
+    white-space: nowrap;
+  }
+
+  .learn-subject-tiles.exam-tab-tiles .exam-tab-tile small {
+    display: none;
   }
 
   .learn-header {

@@ -39,7 +39,6 @@ export function ExamDocumentView(props: {
     if (props.initialMode) setMode(props.initialMode);
   }, [props.initialMode]);
   const [printing, setPrinting] = useState(false);
-  const [printSeq, setPrintSeq] = useState(0);
   const [printMode, setPrintMode] = useState<ViewMode>("full");
   const [printSelection, setPrintSelection] = useState<string[] | null>(null);
   const printOwnerId = useRef(`exam-print-${Math.random().toString(36).slice(2)}`);
@@ -53,35 +52,18 @@ export function ExamDocumentView(props: {
   const [addingText, setAddingText] = useState("");
 
   useEffect(() => {
-    if (printSeq === 0) return;
-    let timer = 0;
-    let raf2 = 0;
-    const raf1 = window.requestAnimationFrame(() => {
-      raf2 = window.requestAnimationFrame(() => {
-        timer = window.setTimeout(() => {
-          try {
-            window.print();
-          } catch {
-            // 某些移动端 WebView 不支持打印时忽略
-          }
-        }, 120);
-      });
-    });
-    return () => {
-      window.cancelAnimationFrame(raf1);
-      window.cancelAnimationFrame(raf2);
-      window.clearTimeout(timer);
-    };
-  }, [printSeq]);
-
-  useEffect(() => {
     const onOtherPrint = (event: Event) => {
       if ((event as CustomEvent<string>).detail !== printOwnerId.current) {
         setPrinting(false);
       }
     };
+    const onAfterPrint = () => setPrinting(false);
     window.addEventListener("triagedeck:print-start", onOtherPrint);
-    return () => window.removeEventListener("triagedeck:print-start", onOtherPrint);
+    window.addEventListener("afterprint", onAfterPrint);
+    return () => {
+      window.removeEventListener("triagedeck:print-start", onOtherPrint);
+      window.removeEventListener("afterprint", onAfterPrint);
+    };
   }, []);
 
   const pages = useMemo(() => props.document.pages ?? [], [props.document]);
@@ -477,8 +459,13 @@ export function ExamDocumentView(props: {
       setPrintMode(scope);
       setPrintSelection(selection);
       setPrinting(true);
-      setPrintSeq(prev => prev + 1);
     });
+    // 移动端浏览器只允许在用户手势调用栈内同步触发打印，延迟到 setTimeout 会丢失用户激活导致点击无反应（ADR-0135）
+    try {
+      window.print();
+    } catch {
+      // 某些移动端 WebView 不支持打印时忽略
+    }
   };
 
   const renderQuestion = (
