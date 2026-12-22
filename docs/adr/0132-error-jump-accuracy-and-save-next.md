@@ -51,5 +51,5 @@
 
 ## 提交记录
 
-- commit-id：（待回填）
+- commit-id：5ffed4b
 - 提交信息：`fix(learn): 修复错误标注跳转定位并支持标记正确后跳下一个 [ai-generated]`

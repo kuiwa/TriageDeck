@@ -135,6 +135,7 @@ export function AnnotationCanvas(props: {
   } | null>(null);
   const suppressTabClickRef = useRef(false);
   const pendingRevealRef = useRef<string | null>(null);
+  const pendingRevealOuterRef = useRef(true);
   const viewportRef = useRef<HTMLDivElement>(null);
   const formRef = useRef<HTMLDivElement>(null);
   const stemRef = useRef<HTMLTextAreaElement>(null);
@@ -604,13 +605,14 @@ export function AnnotationCanvas(props: {
     return true;
   };
 
-  const pick = (annotation: Annotation, scroll = true) => {
+  const pick = (annotation: Annotation, scroll = true, scrollOuter = true) => {
     if (annotation.status === "DELETED") return;
     setSelectedId(annotation.id);
     setDraft(null);
     setFormOffset({ x: 0, y: 0 });
     restoreFields(annotation);
     if (!scroll) return;
+    pendingRevealOuterRef.current = scrollOuter;
     pendingRevealRef.current = annotation.id;
     setRevealTick(tick => tick + 1);
   };
@@ -622,7 +624,7 @@ export function AnnotationCanvas(props: {
    *    当图片视图高度足够容纳错题框 + 编辑浮层时，把框贴近底部、上方留给编辑框。
    * 图片未加载完成时返回 false，由 img onLoad 后重新触发。
    */
-  const scrollAnnotationIntoView = (annotationId: string): boolean => {
+  const scrollAnnotationIntoView = (annotationId: string, scrollOuter: boolean): boolean => {
     const viewport = viewportRef.current;
     const surface = surfaceRef.current;
     const target = surface?.querySelector<HTMLElement>(`[data-annotation-id="${annotationId}"]`);
@@ -635,23 +637,25 @@ export function AnnotationCanvas(props: {
     const viewportW = viewport.clientWidth;
     if (viewportH <= 0 || viewportW <= 0) return false;
 
-    const drawer = viewport.closest<HTMLElement>(".learn-drawer");
-    if (drawer) {
-      const topbar = drawer.querySelector<HTMLElement>(".learn-drawer-topbar");
-      const sticky = (topbar?.getBoundingClientRect().height ?? 0) + 4;
-      const viewportTopInDrawer = viewport.getBoundingClientRect().top
-        - drawer.getBoundingClientRect().top + drawer.scrollTop;
-      const desired = Math.max(0, viewportTopInDrawer - sticky);
-      if (Math.abs(drawer.scrollTop - desired) > 1) {
-        drawer.scrollTo({ top: desired, behavior: "auto" });
-      }
-    } else {
-      const header = document.querySelector<HTMLElement>(".learn-header");
-      const sticky = (header?.getBoundingClientRect().height ?? 0) + 4;
-      const viewportTop = viewport.getBoundingClientRect().top + window.scrollY;
-      const desired = Math.max(0, viewportTop - sticky);
-      if (Math.abs(window.scrollY - desired) > 1) {
-        window.scrollTo({ top: desired, behavior: "auto" });
+    if (scrollOuter) {
+      const drawer = viewport.closest<HTMLElement>(".learn-drawer");
+      if (drawer) {
+        const topbar = drawer.querySelector<HTMLElement>(".learn-drawer-topbar");
+        const sticky = (topbar?.getBoundingClientRect().height ?? 0) + 4;
+        const viewportTopInDrawer = viewport.getBoundingClientRect().top
+          - drawer.getBoundingClientRect().top + drawer.scrollTop;
+        const desired = Math.max(0, viewportTopInDrawer - sticky);
+        if (Math.abs(drawer.scrollTop - desired) > 1) {
+          drawer.scrollTo({ top: desired, behavior: "auto" });
+        }
+      } else {
+        const header = document.querySelector<HTMLElement>(".learn-header");
+        const sticky = (header?.getBoundingClientRect().height ?? 0) + 4;
+        const viewportTop = viewport.getBoundingClientRect().top + window.scrollY;
+        const desired = Math.max(0, viewportTop - sticky);
+        if (Math.abs(window.scrollY - desired) > 1) {
+          window.scrollTo({ top: desired, behavior: "auto" });
+        }
       }
     }
 
@@ -1028,7 +1032,7 @@ export function AnnotationCanvas(props: {
     if (!img || !img.complete || img.naturalWidth === 0) return;
     const raf = requestAnimationFrame(() => {
       if (pendingRevealRef.current !== id) return;
-      if (scrollAnnotationIntoView(id)) pendingRevealRef.current = null;
+      if (scrollAnnotationIntoView(id, pendingRevealOuterRef.current)) pendingRevealRef.current = null;
     });
     return () => cancelAnimationFrame(raf);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1414,7 +1418,7 @@ export function AnnotationCanvas(props: {
               key={annotation.id}
               className={`${annotation.source === "MODEL" ? "source-model" : "source-manual"}${annotation.id === selectedId ? " active" : ""}`}
             >
-              <button onClick={() => pick(annotation)}>
+              <button onClick={() => pick(annotation, true, false)}>
                 <strong>{annotation.label}</strong>
               </button>
             </li>
