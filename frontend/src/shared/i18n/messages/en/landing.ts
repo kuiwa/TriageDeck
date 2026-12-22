@@ -124,6 +124,9 @@ export const landing: { [K in LandingKey]: string } = {
   "landing.stack.preview.generic": "Generic wiring",
   "landing.stack.preview.generic.caption":
     "Build, runtime and configuration wiring; see the snippet for concrete details.",
+  "landing.footer.privacy": "Privacy policy",
+  "landing.footer.terms": "Terms of use",
+  "landing.footer.minor": "Minor protection",
   "landing.footer.note": "TriageDeck is an internal system; access is limited to authorized accounts.",
   "landing.footer.visits": "Visits: {total} (today: {today})",
   "landing.footer.icp": "蜀ICP备2026078742号-1",

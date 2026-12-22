@@ -1,6 +1,8 @@
 import { startTransition, useEffect, useMemo, useRef, useState, type ReactNode, Fragment } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { Modal } from "../shared/components/Modal";
+import { LegalDialog } from "../shared/legal/LegalDialog";
+import type { LegalDocId } from "../shared/legal/legalDocs";
 import {
   learnUserManager,
   LEARN_CALLBACK_PATH,
@@ -322,6 +324,7 @@ export function LearnApp() {
   const [tasks, setTasks] = useState<Task[]>([]);
   const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
   const [error, setError] = useState("");
+  const [legalDoc, setLegalDoc] = useState<LegalDocId | null>(null);
   const modelId = "";
   const [ocrPurpose, setOcrPurpose] = useState<string>(
     () => window.localStorage.getItem("triagedeck.learn.ocrPurpose") || "rich_layout_recognition",
@@ -468,10 +471,22 @@ export function LearnApp() {
           <a className="learn-home" href={window.__TD_CONFIG__?.homeUrl || "/landing/index.html"}>
             返回首页
           </a>
+          <div className="learn-legal-links">
+            <button type="button" className="learn-legal-link" onClick={() => setLegalDoc("privacy")}>
+              隐私政策
+            </button>
+            <button type="button" className="learn-legal-link" onClick={() => setLegalDoc("terms")}>
+              用户协议
+            </button>
+            <button type="button" className="learn-legal-link" onClick={() => setLegalDoc("minor")}>
+              未成年人保护规则
+            </button>
+          </div>
           <a className="learn-icp" href="https://beian.miit.gov.cn/" target="_blank" rel="noreferrer">
             蜀ICP备2026078742号-1
           </a>
         </div>
+        {legalDoc && <LegalDialog initialDoc={legalDoc} onClose={() => setLegalDoc(null)} />}
       </div>
     );
   }
@@ -591,10 +606,22 @@ export function LearnApp() {
         />
       )}
       <footer className="learn-footer">
+        <div className="learn-legal-links">
+          <button type="button" className="learn-legal-link" onClick={() => setLegalDoc("privacy")}>
+            隐私政策
+          </button>
+          <button type="button" className="learn-legal-link" onClick={() => setLegalDoc("terms")}>
+            用户协议
+          </button>
+          <button type="button" className="learn-legal-link" onClick={() => setLegalDoc("minor")}>
+            未成年人保护规则
+          </button>
+        </div>
         <a className="learn-icp" href="https://beian.miit.gov.cn/" target="_blank" rel="noreferrer">
           蜀ICP备2026078742号-1
         </a>
       </footer>
+      {legalDoc && <LegalDialog initialDoc={legalDoc} onClose={() => setLegalDoc(null)} />}
     </div>
   );
 }

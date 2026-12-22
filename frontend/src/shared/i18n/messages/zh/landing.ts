@@ -120,6 +120,9 @@ export const landing = {
   "landing.stack.preview.generic": "通用接入",
   "landing.stack.preview.generic.caption":
     "构建、运行与配置三段式接入，具体细节以代码片段为准。",
+  "landing.footer.privacy": "隐私政策",
+  "landing.footer.terms": "用户协议",
+  "landing.footer.minor": "未成年人保护规则",
   "landing.footer.note": "TriageDeck 内部系统，仅授权账号可用。",
   "landing.footer.visits": "访问次数：{total}（今日 {today}）",
   "landing.footer.icp": "蜀ICP备2026078742号-1",

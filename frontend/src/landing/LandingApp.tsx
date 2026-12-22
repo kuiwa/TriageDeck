@@ -7,6 +7,8 @@ import { learnEntryHref } from "../auth/runtimeConfig";
 import { ContactDialog } from "./ContactDialog";
 import { StackDetailDialog } from "./StackDetailDialog";
 import { stackDetailOf } from "./stackDetails";
+import { LegalDialog } from "../shared/legal/LegalDialog";
+import type { LegalDocId } from "../shared/legal/legalDocs";
 
 // StrictMode 下 effect 会执行两次；一次页面加载只上报一次，刷新才算新访问。
 let visitRecorded = false;
@@ -42,6 +44,7 @@ export function LandingApp() {
   const learnAvailable = learnHref !== "";
   const [activeStack, setActiveStack] = useState<string | null>(null);
   const [contactOpen, setContactOpen] = useState(false);
+  const [legalDoc, setLegalDoc] = useState<LegalDocId | null>(null);
   const [visits, setVisits] = useState<SiteVisitView | null>(null);
 
   useEffect(() => {
@@ -177,6 +180,7 @@ export function LandingApp() {
       )}
 
       {contactOpen && <ContactDialog onClose={() => setContactOpen(false)} />}
+      {legalDoc && <LegalDialog initialDoc={legalDoc} onClose={() => setLegalDoc(null)} />}
 
       <footer className="landing-footer">
         <p>{t("landing.footer.note")}</p>
@@ -191,6 +195,30 @@ export function LandingApp() {
             aria-haspopup="dialog"
           >
             {t("landing.contact.button")}
+          </button>
+          <button
+            type="button"
+            className="landing-footer-link"
+            onClick={() => setLegalDoc("privacy")}
+            aria-haspopup="dialog"
+          >
+            {t("landing.footer.privacy")}
+          </button>
+          <button
+            type="button"
+            className="landing-footer-link"
+            onClick={() => setLegalDoc("terms")}
+            aria-haspopup="dialog"
+          >
+            {t("landing.footer.terms")}
+          </button>
+          <button
+            type="button"
+            className="landing-footer-link"
+            onClick={() => setLegalDoc("minor")}
+            aria-haspopup="dialog"
+          >
+            {t("landing.footer.minor")}
           </button>
           <span>{t("landing.footer.rights", { year: new Date().getFullYear() })}</span>
           <a
