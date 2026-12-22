@@ -16,7 +16,8 @@ function runtimeConfigPlugin(
   keycloakUrl: string,
   guest: GuestDevConfig | null,
   serveRuntimeConfig: boolean,
-  learnRoot: boolean
+  learnRoot: boolean,
+  retailRoot: boolean
 ): Plugin {
   const config: Record<string, unknown> = { keycloakUrl };
   if (guest) config.guest = guest;
@@ -48,6 +49,14 @@ function runtimeConfigPlugin(
           if (path.indexOf("/learn/callback") === 0 || (learnRoot && (path === "/" || path === "/callback"))) {
             mutable.url = "/learn/index.html" + query;
           }
+          // retailRoot：5175 根路径模拟 retail.kevivian.com，回调用 /callback；
+          // 生产子域回调用 /retail/callback。
+          if (
+            path.indexOf("/retail/callback") === 0
+            || (retailRoot && (path === "/" || path === "/callback"))
+          ) {
+            mutable.url = "/retail/index.html" + query;
+          }
         }
         next();
       });
@@ -60,6 +69,7 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, ".", "");
   const remoteBackend = (env.VITE_DEV_BACKEND || "").trim().replace(/\/+$/, "");
   const learnRoot = env.VITE_DEV_LEARN_ROOT === "true";
+  const retailRoot = env.VITE_DEV_RETAIL_ROOT === "true";
   const keycloakUrl = env.VITE_KEYCLOAK_URL || "http://localhost:8081";
   // dev 下也模拟游客入口：账号与密码跟 docker-compose 的 KC_DEMO_GUEST_PASSWORD 对齐。
   // 置 VITE_GUEST_ENABLED=false 可关闭；密码留空则不注入 guest 字段。
@@ -70,7 +80,7 @@ export default defineConfig(({ mode }) => {
   };
 
   return {
-    plugins: [react(), runtimeConfigPlugin(keycloakUrl, guest, remoteBackend === "", learnRoot)],
+    plugins: [react(), runtimeConfigPlugin(keycloakUrl, guest, remoteBackend === "", learnRoot, retailRoot)],
     server: {
       // Codespaces / 容器里必须监听 0.0.0.0，端口转发才能把请求接进来。
       host: true,
@@ -101,7 +111,8 @@ export default defineConfig(({ mode }) => {
         input: {
           main: "index.html",
           landing: "landing/index.html",
-          learn: "learn/index.html"
+          learn: "learn/index.html",
+          retail: "retail/index.html"
         }
       }
     }

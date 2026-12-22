@@ -35,7 +35,10 @@
         "http://127.0.0.1:5174/callback",
         "http://127.0.0.1:8080/callback",
         "http://127.0.0.1:8082/callback",
-        "https://app.kevivian.com/callback"
+        "https://app.kevivian.com/callback",
+        "https://retail.kevivian.com/retail/callback",
+        "http://localhost:5175/callback",
+        "http://127.0.0.1:5175/callback"
       ],
       "webOrigins": [
         "http://localhost:5173",
@@ -46,11 +49,14 @@
         "http://127.0.0.1:5174",
         "http://127.0.0.1:8080",
         "http://127.0.0.1:8082",
-        "https://app.kevivian.com"
+        "https://app.kevivian.com",
+        "https://retail.kevivian.com",
+        "http://localhost:5175",
+        "http://127.0.0.1:5175"
       ],
       "attributes": {
         "pkce.code.challenge.method": "S256",
-        "post.logout.redirect.uris": "http://localhost:5173/*##http://localhost:5174/*##http://localhost:8080/*##http://localhost:8082/*##http://127.0.0.1:5173/*##http://127.0.0.1:5174/*##http://127.0.0.1:8080/*##http://127.0.0.1:8082/*##https://app.kevivian.com/*"
+        "post.logout.redirect.uris": "http://localhost:5173/*##http://localhost:5174/*##http://localhost:8080/*##http://localhost:8082/*##http://127.0.0.1:5173/*##http://127.0.0.1:5174/*##http://127.0.0.1:8080/*##http://127.0.0.1:8082/*##https://app.kevivian.com/*##https://retail.kevivian.com/*##http://localhost:5175/*##http://127.0.0.1:5175/*"
       }
     },
     {
@@ -227,6 +233,21 @@
       {
         "name": "learner",
         "description": "学习中心注册用户（learn.read/write）",
+        "composite": false
+      },
+      {
+        "name": "retail-operator",
+        "description": "电商运营（retail read/write/ingest）",
+        "composite": false
+      },
+      {
+        "name": "retail-warehouse",
+        "description": "工厂仓人员（retail read/fulfill）",
+        "composite": false
+      },
+      {
+        "name": "retail-dealer",
+        "description": "经销商（retail read/store_operate）",
         "composite": false
       }
     ]

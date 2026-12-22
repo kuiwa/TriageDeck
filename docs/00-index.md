@@ -37,6 +37,10 @@
 | 23 | `docs/ops/learn-textbook-import.md` | 学习中心教材导入：管理员界面/curl 流程、限制表、学科年级对齐与解析质量 | 操作手册 | 运维/开发者 |
 | 24 | `docs/ops/git-hosting-failover.md` | 国内托管与双 CI/CD：Gitee 主仓、Gitee Go、腾讯云 TCR、GitHub 备用与代码同步、额度切换、服务器仲裁 | 仓库侧已实现（ADR-0072） | 运维/开发者 |
 | 25 | `docs/plan/learn-exam-restore.md` | 学习中心试卷复原与题集演进实施方案（OCR 全保留、图片裁剪、结构化切题、分阶段进度追踪） | 进行中（阶段 1 待实施） | 全体 |
+| 26 | `docs/plan/retail-platform-v1.md` | 零售平台一期实施计划（技术栈、复用地图、模拟方案、任务与进度） | 待实施（R0 文档已完成） | 全体 |
+| 27 | `docs/retail/requirements-v1.md` | 零售平台一期需求与 US-R 验收条目 | 已冻结 | 全体 |
+| 28 | `docs/retail/contract-v1.md` | 零售字段级契约：枚举、表、接口、错误码、权限 | v1.0 待确认（DDL 确认门） | 后端/前端 |
+| 29 | `docs/lld/06-retail.md` | 零售 LLD（9 节） | v1.0 待评审 | 后端/前端 |
 
 ## 2. 本套文档的修订原则
 

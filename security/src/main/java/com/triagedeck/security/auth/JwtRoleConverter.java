@@ -16,7 +16,8 @@ import org.springframework.security.oauth2.jwt.Jwt;
 public final class JwtRoleConverter implements Converter<Jwt, AbstractAuthenticationToken> {
 
     private static final Set<String> MANAGED_ROLES =
-            Set.of("admin", "operator", "viewer", "service", "learner");
+            Set.of("admin", "operator", "viewer", "service", "learner",
+                    "retail-operator", "retail-warehouse", "retail-dealer");
 
     @Override
     public AbstractAuthenticationToken convert(Jwt jwt) {

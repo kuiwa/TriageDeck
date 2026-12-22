@@ -35,6 +35,12 @@ class SpaWebConfigTest {
     }
 
     @Test
+    void should_forward_retail_callback_to_retail_entry() throws Exception {
+        mockMvc.perform(get("/retail/callback"))
+                .andExpect(status().isOk());
+    }
+
+    @Test
     void should_cache_hashed_assets_immutably() throws Exception {
         mockMvc.perform(get("/assets/test-abc123.js"))
                 .andExpect(status().isOk())

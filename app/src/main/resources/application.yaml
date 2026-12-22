@@ -161,6 +161,19 @@ app:
     stale-analysis-after: 15m
     # 官网「学习中心」按钮的目标；留空则官网不显示该入口
     site-url: ${APP_LEARN_URL:}
+  # 零售平台（个人学习模块，retail.<域名>）
+  retail:
+    site-url: ${APP_RETAIL_URL:https://retail.kevivian.com}
+    channel:
+      mode: simulation
+    erp:
+      mode: local
+    simulation:
+      enabled: true
+    outbox:
+      retry-batch: 50
+      max-retry: 5
+      poll-interval: 10s
   alert:
     ingress:
       mode: kafka

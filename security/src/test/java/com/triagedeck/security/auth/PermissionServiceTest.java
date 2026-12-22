@@ -94,6 +94,60 @@ class PermissionServiceTest {
     }
 
     @Test
+    void should_deny_other_domains_for_learner() {
+        assertThat(permissionService.isAllowed(Set.of("learner"), "learn", "read")).isTrue();
+        assertThat(permissionService.isAllowed(Set.of("learner"), "learn", "write")).isTrue();
+        assertThat(permissionService.isAllowed(Set.of("learner"), "learn", "curate")).isFalse();
+
+        assertThat(permissionService.isAllowed(Set.of("learner"), "alert", "read")).isFalse();
+        assertThat(permissionService.isAllowed(Set.of("learner"), "alert", "clear")).isFalse();
+        assertThat(permissionService.isAllowed(Set.of("learner"), "alert", "ingest")).isFalse();
+        assertThat(permissionService.isAllowed(Set.of("learner"), "audit", "read")).isFalse();
+        assertThat(permissionService.isAllowed(Set.of("learner"), "audit", "read_raw")).isFalse();
+        assertThat(permissionService.isAllowed(Set.of("learner"), "audit", "read_masked")).isFalse();
+        assertThat(permissionService.isAllowed(Set.of("learner"), "audit", "export")).isFalse();
+        assertThat(permissionService.isAllowed(Set.of("learner"), "ai", "briefing")).isFalse();
+        assertThat(permissionService.isAllowed(Set.of("learner"), "ai", "query")).isFalse();
+        assertThat(permissionService.isAllowed(Set.of("learner"), "ai", "digest")).isFalse();
+        assertThat(permissionService.isAllowed(Set.of("learner"), "guestbook", "read")).isFalse();
+        assertThat(permissionService.isAllowed(Set.of("learner"), "guestbook", "write")).isFalse();
+        assertThat(permissionService.isAllowed(Set.of("learner"), "weather", "configure")).isFalse();
+        assertThat(permissionService.isAllowed(Set.of("learner"), "casbin", "reload")).isFalse();
+        assertThat(permissionService.isAllowed(Set.of("learner"), "retail", "read")).isFalse();
+    }
+
+    @Test
+    void should_allow_retail_roles_only_their_actions() {
+        assertThat(permissionService.isAllowed(Set.of("retail-operator"), "retail", "read")).isTrue();
+        assertThat(permissionService.isAllowed(Set.of("retail-operator"), "retail", "write")).isTrue();
+        assertThat(permissionService.isAllowed(Set.of("retail-operator"), "retail", "ingest")).isTrue();
+        assertThat(permissionService.isAllowed(Set.of("retail-operator"), "retail", "configure")).isFalse();
+        assertThat(permissionService.isAllowed(Set.of("retail-warehouse"), "retail", "read")).isTrue();
+        assertThat(permissionService.isAllowed(Set.of("retail-warehouse"), "retail", "fulfill")).isTrue();
+        assertThat(permissionService.isAllowed(Set.of("retail-warehouse"), "retail", "write")).isFalse();
+        assertThat(permissionService.isAllowed(Set.of("retail-dealer"), "retail", "read")).isTrue();
+        assertThat(permissionService.isAllowed(Set.of("retail-dealer"), "retail", "store_operate")).isTrue();
+        assertThat(permissionService.isAllowed(Set.of("retail-dealer"), "retail", "fulfill")).isFalse();
+    }
+
+    @Test
+    void should_deny_other_domains_for_retail_roles() {
+        for (String role : Set.of("retail-operator", "retail-warehouse", "retail-dealer")) {
+            assertThat(permissionService.isAllowed(Set.of(role), "alert", "read")).isFalse();
+            assertThat(permissionService.isAllowed(Set.of(role), "audit", "read")).isFalse();
+            assertThat(permissionService.isAllowed(Set.of(role), "ai", "query")).isFalse();
+            assertThat(permissionService.isAllowed(Set.of(role), "learn", "read")).isFalse();
+            assertThat(permissionService.isAllowed(Set.of(role), "guestbook", "read")).isFalse();
+        }
+    }
+
+    @Test
+    void should_deny_retail_for_learner() {
+        assertThat(permissionService.isAllowed(Set.of("learner"), "retail", "read")).isFalse();
+        assertThat(permissionService.isAllowed(Set.of("learner"), "retail", "write")).isFalse();
+    }
+
+    @Test
     void should_reject_unknown_weather_action() {
         assertThat(permissionService.isAllowed(Set.of("admin"), "weather", "read")).isFalse();
         assertThat(permissionService.isValidObjectAndAction("weather", "configure")).isTrue();

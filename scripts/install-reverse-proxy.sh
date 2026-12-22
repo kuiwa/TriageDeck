@@ -5,7 +5,9 @@
 #   sudo ./scripts/install-reverse-proxy.sh --domain app.example.com --email ops@example.com
 #   sudo ./scripts/install-reverse-proxy.sh --landing-domain example.com
 #   sudo ./scripts/install-reverse-proxy.sh --learn-domain learn.example.com   # 学习中心子域
+#   sudo ./scripts/install-reverse-proxy.sh --retail-domain retail.example.com # 零售子域（个人学习）
 #   sudo ./scripts/install-reverse-proxy.sh --no-landing           # 只装控制台
+#   sudo ./scripts/install-reverse-proxy.sh --no-retail            # 不装零售子域
 #   sudo ./scripts/install-reverse-proxy.sh --prune-legacy         # 顺带删除历史遗留 site
 #   sudo ./scripts/install-reverse-proxy.sh --no-ip-entry           # 不装 IP 跳转站点
 #   sudo ./scripts/install-reverse-proxy.sh --admin-basic-auth      # /admin/ 走 Basic Auth
@@ -31,6 +33,7 @@ set -euo pipefail
 DOMAIN="app.kevivian.com"
 LANDING_DOMAIN="kevivian.com"
 LEARN_DOMAIN="learn.kevivian.com"
+RETAIL_DOMAIN="retail.kevivian.com"
 EMAIL=""
 PRUNE_LEGACY=0
 IP_ENTRY=1
@@ -51,6 +54,8 @@ while [[ $# -gt 0 ]]; do
     --no-landing)       LANDING_DOMAIN=""; shift ;;
     --learn-domain)     LEARN_DOMAIN="${2:?--learn-domain needs a value}"; shift 2 ;;
     --no-learn)         LEARN_DOMAIN=""; shift ;;
+    --retail-domain)    RETAIL_DOMAIN="${2:?--retail-domain needs a value}"; shift 2 ;;
+    --no-retail)        RETAIL_DOMAIN=""; shift ;;
     --email)            EMAIL="${2:?--email needs a value}"; shift 2 ;;
     --prune-legacy)     PRUNE_LEGACY=1; shift ;;
     --ip-entry)         IP_ENTRY=1; shift ;;
@@ -75,11 +80,13 @@ fi
 SRC_CONF="$REPO_ROOT/deploy/nginx/triagedeck.conf"
 SRC_LANDING_CONF="$REPO_ROOT/deploy/nginx/triagedeck-landing.conf"
 SRC_LEARN_CONF="$REPO_ROOT/deploy/nginx/triagedeck-learn.conf"
+SRC_RETAIL_CONF="$REPO_ROOT/deploy/nginx/triagedeck-retail.conf"
 SRC_SNIPPET="$REPO_ROOT/deploy/nginx/triagedeck-proxy.conf"
 SRC_IP_CONF="$REPO_ROOT/deploy/nginx/triagedeck-ip.conf"
 [[ -f $SRC_CONF && -f $SRC_SNIPPET ]] || { echo "找不到 deploy/nginx/ 下的模板文件" >&2; exit 1; }
 [[ -z $LANDING_DOMAIN || -f $SRC_LANDING_CONF ]] || { echo "找不到 deploy/nginx/triagedeck-landing.conf" >&2; exit 1; }
 [[ -z $LEARN_DOMAIN || -f $SRC_LEARN_CONF ]] || { echo "找不到 deploy/nginx/triagedeck-learn.conf" >&2; exit 1; }
+[[ -z $RETAIL_DOMAIN || -f $SRC_RETAIL_CONF ]] || { echo "找不到 deploy/nginx/triagedeck-retail.conf" >&2; exit 1; }
 if [[ $ADMIN_ACCESS == basic && ! -f $ADMIN_HTPASSWD ]]; then
   cat >&2 <<EOF
 [admin] 指定了 --admin-basic-auth，但凭据文件不存在：$ADMIN_HTPASSWD
@@ -155,6 +162,10 @@ render_learn_conf() {
   sed "s/learn\.kevivian\.com/${LEARN_DOMAIN//./\\.}/g" "$SRC_LEARN_CONF"
 }
 
+render_retail_conf() {
+  sed "s/retail\.kevivian\.com/${RETAIL_DOMAIN//./\\.}/g" "$SRC_RETAIL_CONF"
+}
+
 install_snippet() {
   $SUDO mkdir -p /etc/nginx/snippets
   $SUDO install -m 0644 "$SRC_SNIPPET" /etc/nginx/snippets/triagedeck-proxy.conf
@@ -199,6 +210,19 @@ remove_learn_site() {
   if [[ -e /etc/nginx/sites-enabled/triagedeck-learn ]]; then
     echo "[learn] 移除学习中心 site（--no-learn）"
     $SUDO rm -f /etc/nginx/sites-enabled/triagedeck-learn /etc/nginx/sites-available/triagedeck-learn
+  fi
+}
+
+install_retail_site() {
+  $SUDO mkdir -p /etc/nginx/sites-available /etc/nginx/sites-enabled
+  render_retail_conf | $SUDO tee /etc/nginx/sites-available/triagedeck-retail >/dev/null
+  $SUDO ln -sfn /etc/nginx/sites-available/triagedeck-retail /etc/nginx/sites-enabled/triagedeck-retail
+}
+
+remove_retail_site() {
+  if [[ -e /etc/nginx/sites-enabled/triagedeck-retail ]]; then
+    echo "[retail] 移除零售 site（--no-retail）"
+    $SUDO rm -f /etc/nginx/sites-enabled/triagedeck-retail /etc/nginx/sites-available/triagedeck-retail
   fi
 }
 
@@ -301,6 +325,13 @@ else
   echo "[3b/6] 学习中心已禁用（--no-learn），跳过证书"
 fi
 
+if [[ -n $RETAIL_DOMAIN ]]; then
+  echo "[3c/6] 零售证书"
+  ensure_certificate "$RETAIL_DOMAIN"
+else
+  echo "[3c/6] 零售已禁用（--no-retail），跳过证书"
+fi
+
 echo "[4/6] 安装 site 与 snippet"
 install_snippet
 install_site
@@ -313,6 +344,11 @@ if [[ -n $LEARN_DOMAIN ]]; then
   install_learn_site
 else
   remove_learn_site
+fi
+if [[ -n $RETAIL_DOMAIN ]]; then
+  install_retail_site
+else
+  remove_retail_site
 fi
 if [[ $IP_ENTRY -eq 1 ]]; then
   install_ip_site
@@ -341,6 +377,11 @@ fi
 if [[ -n $LEARN_DOMAIN ]]; then
   cat <<EOF
   学习中心：https://$LEARN_DOMAIN
+EOF
+fi
+if [[ -n $RETAIL_DOMAIN ]]; then
+  cat <<EOF
+  零售平台：https://$RETAIL_DOMAIN
 EOF
 fi
 
