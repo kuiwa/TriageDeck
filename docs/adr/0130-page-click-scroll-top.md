@@ -34,5 +34,5 @@
 
 ## 提交记录
 
-- commit-id：（待回填）
+- commit-id：671cc12
 - 提交信息：`feat(learn): 点击页码后自动将页签定位到顶部 [ai-generated]`

@@ -44,5 +44,5 @@
 
 ## 提交记录
 
-- commit-id：（待回填）
+- commit-id：2205c51
 - 提交信息：`feat(learn): 移动端图片区域支持两指缩放 [ai-generated]`

@@ -36,5 +36,5 @@
 
 ## 提交记录
 
-- commit-id：（待回填）
+- commit-id：671cc12
 - 提交信息：`feat(learn): 错误标注编辑框增加上一个下一个报错跳转 [ai-generated]`

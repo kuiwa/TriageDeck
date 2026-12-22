@@ -58,6 +58,20 @@ const MIN_ZOOM = 1;
 const MAX_ZOOM = 3;
 const ZOOM_STEP = 0.25;
 
+/** 错题按整份作业的阅读顺序排序：页码 → y → x（ADR-0128）。 */
+function orderErrors(annotations: Annotation[], images: TaskImage[]): Annotation[] {
+  const pageOrder = new Map(images.map((item, index) => [item.id, index]));
+  return annotations
+    .filter(annotation => annotation.status === "WRONG" && !annotation.mergedInto
+      && pageOrder.has(annotation.imageId))
+    .sort((a, b) => {
+      const pageDiff = (pageOrder.get(a.imageId) ?? 0) - (pageOrder.get(b.imageId) ?? 0);
+      if (pageDiff !== 0) return pageDiff;
+      if (a.y !== b.y) return a.y - b.y;
+      return a.x - b.x;
+    });
+}
+
 type BoxInteraction = {
   kind: "move" | "resize";
   id: string;
@@ -82,6 +96,9 @@ export function AnnotationCanvas(props: {
   const { task } = props;
   const [imageIndex, setImageIndex] = useState(0);
   const [imageUrl, setImageUrl] = useState<string | null>(null);
+  const [imageUrlId, setImageUrlId] = useState<string | null>(null);
+  const [imageLoadTick, setImageLoadTick] = useState(0);
+  const [revealTick, setRevealTick] = useState(0);
   const [zoom, setZoom] = useState(1);
   const [hideImage, setHideImage] = useState(false);
   const [hideMarkers, setHideMarkers] = useState(false);
@@ -117,6 +134,7 @@ export function AnnotationCanvas(props: {
     pointerId: number;
   } | null>(null);
   const suppressTabClickRef = useRef(false);
+  const pendingRevealRef = useRef<string | null>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
   const formRef = useRef<HTMLDivElement>(null);
   const stemRef = useRef<HTMLTextAreaElement>(null);
@@ -205,6 +223,7 @@ export function AnnotationCanvas(props: {
     setIsDrawing(false);
     setRecognizing(false);
     setBatchRecognizing(false);
+    pendingRevealRef.current = null;
     resetEditingState();
   }, [task.id]);
   useEffect(() => {
@@ -222,12 +241,16 @@ export function AnnotationCanvas(props: {
   useEffect(() => {
     if (!image) {
       setImageUrl(null);
+      setImageUrlId(null);
       return;
     }
     let active = true;
     void imageObjectUrl(task.id, image.id)
       .then(url => {
-        if (active) setImageUrl(url);
+        if (active) {
+          setImageUrl(url);
+          setImageUrlId(image.id);
+        }
       })
       .catch(e => props.onError(learnErrorMessage(e)));
     const next = task.images[imageIndex + 1];
@@ -529,7 +552,7 @@ export function AnnotationCanvas(props: {
     }
   };
 
-  const saveSelected = async (): Promise<boolean> => {
+  const saveSelected = async (jumpToNext = false): Promise<boolean> => {
     if (!selected || !label.trim()) {
       props.onError("请填写错题描述");
       return false;
@@ -553,9 +576,21 @@ export function AnnotationCanvas(props: {
         knowledgePointId: keepKnowledgePoint ? selected.knowledgePointId : null,
       });
       updatePending(selected.id, null);
-      setSelectedId(null);
       setFormOffset({ x: 0, y: 0 });
+      const becameCorrect = selected.status === "WRONG" && status === "CORRECT";
+      const nextError = becameCorrect
+        ? (() => {
+            const list = orderErrors(task.annotations, task.images);
+            const index = list.findIndex(annotation => annotation.id === selected.id);
+            return index >= 0 ? list[index + 1] ?? null : null;
+          })()
+        : null;
       await props.onChanged();
+      if (jumpToNext && becameCorrect && nextError) {
+        openErrorAnnotation(nextError);
+      } else {
+        setSelectedId(null);
+      }
       return true;
     } catch (e) {
       props.onError(learnErrorMessage(e));
@@ -563,9 +598,9 @@ export function AnnotationCanvas(props: {
     }
   };
 
-  const saveCurrent = async (): Promise<boolean> => {
+  const saveCurrent = async (jumpToNext = false): Promise<boolean> => {
     if (draft) return saveDraft();
-    if (selected) return saveSelected();
+    if (selected) return saveSelected(jumpToNext);
     return true;
   };
 
@@ -576,22 +611,71 @@ export function AnnotationCanvas(props: {
     setFormOffset({ x: 0, y: 0 });
     restoreFields(annotation);
     if (!scroll) return;
-    window.requestAnimationFrame(() => {
-      const viewport = viewportRef.current;
-      const target = surfaceRef.current?.querySelector(
-        `[data-annotation-id="${annotation.id}"]`,
-      );
-      if (viewport && target) {
-        const vp = viewport.getBoundingClientRect();
-        const boxRect = target.getBoundingClientRect();
-        const visible = boxRect.top >= vp.top && boxRect.bottom <= vp.bottom
-          && boxRect.left >= vp.left && boxRect.right <= vp.right;
-        if (!visible) {
-          viewport.scrollLeft += (boxRect.left + boxRect.width / 2) - (vp.left + vp.width / 2);
-          viewport.scrollTop += (boxRect.top + boxRect.height / 2) - (vp.top + vp.height / 2);
-        }
+    pendingRevealRef.current = annotation.id;
+    setRevealTick(tick => tick + 1);
+  };
+
+  /**
+   * 把目标标注滚动到图片视口内并完整可见（ADR-0132）：
+   * 1) 先滚动外层抽屉，让图片视图整体位于吸顶栏下方；
+   * 2) 再滚动内层视口，使错题框（含上方标签与手柄）完整显示；
+   *    当图片视图高度足够容纳错题框 + 编辑浮层时，把框贴近底部、上方留给编辑框。
+   * 图片未加载完成时返回 false，由 img onLoad 后重新触发。
+   */
+  const scrollAnnotationIntoView = (annotationId: string): boolean => {
+    const viewport = viewportRef.current;
+    const surface = surfaceRef.current;
+    const target = surface?.querySelector<HTMLElement>(`[data-annotation-id="${annotationId}"]`);
+    const img = surface?.querySelector("img");
+    if (!viewport || !surface || !target || !img
+      || !img.complete || img.naturalWidth === 0) {
+      return false;
+    }
+    const viewportH = viewport.clientHeight;
+    const viewportW = viewport.clientWidth;
+    if (viewportH <= 0 || viewportW <= 0) return false;
+
+    const drawer = viewport.closest<HTMLElement>(".learn-drawer");
+    if (drawer) {
+      const topbar = drawer.querySelector<HTMLElement>(".learn-drawer-topbar");
+      const sticky = (topbar?.getBoundingClientRect().height ?? 0) + 4;
+      const viewportTopInDrawer = viewport.getBoundingClientRect().top
+        - drawer.getBoundingClientRect().top + drawer.scrollTop;
+      const desired = Math.max(0, viewportTopInDrawer - sticky);
+      if (Math.abs(drawer.scrollTop - desired) > 1) {
+        drawer.scrollTo({ top: desired, behavior: "auto" });
       }
-    });
+    } else {
+      const header = document.querySelector<HTMLElement>(".learn-header");
+      const sticky = (header?.getBoundingClientRect().height ?? 0) + 4;
+      const viewportTop = viewport.getBoundingClientRect().top + window.scrollY;
+      const desired = Math.max(0, viewportTop - sticky);
+      if (Math.abs(window.scrollY - desired) > 1) {
+        window.scrollTo({ top: desired, behavior: "auto" });
+      }
+    }
+
+    const surfaceRect = surface.getBoundingClientRect();
+    const boxRect = target.getBoundingClientRect();
+    const boxLeft = boxRect.left - surfaceRect.left + viewport.scrollLeft;
+    const boxTop = boxRect.top - surfaceRect.top + viewport.scrollTop;
+    const boxW = target.offsetWidth || boxRect.width;
+    const boxH = target.offsetHeight || boxRect.height;
+    const labelSpace = 30;
+    const handleSpace = 14;
+    const formH = formRef.current?.offsetHeight ?? 0;
+    let desiredBoxTop: number;
+    if (formH > 0 && formH + boxH + labelSpace + handleSpace + 24 <= viewportH) {
+      desiredBoxTop = viewportH - boxH - handleSpace - 12;
+    } else {
+      desiredBoxTop = (viewportH - boxH) / 2 + labelSpace / 2 - 3;
+    }
+    const maxScrollTop = Math.max(0, surface.offsetHeight - viewportH);
+    const maxScrollLeft = Math.max(0, surface.offsetWidth - viewportW);
+    const nextScrollTop = clamp(boxTop - desiredBoxTop, 0, maxScrollTop);
+    const nextScrollLeft = clamp(boxLeft - (viewportW - boxW) / 2, 0, maxScrollLeft);
+    viewport.scrollTo({ left: nextScrollLeft, top: nextScrollTop, behavior: "auto" });
+    return true;
   };
 
   const scrollPageTabsToTop = () => {
@@ -612,6 +696,25 @@ export function AnnotationCanvas(props: {
     window.scrollTo({ top: Math.max(0, target), behavior: "smooth" });
   };
 
+  const openErrorAnnotation = (target: Annotation) => {
+    const targetIndex = task.images.findIndex(item => item.id === target.imageId);
+    if (targetIndex < 0) return;
+    if (targetIndex !== imageIndex) {
+      setImageIndex(targetIndex);
+      setZoom(1);
+      setDraft(null);
+      setPendingById({});
+      pendingRef.current = {};
+      interaction.current = null;
+      dragStart.current = null;
+      setFormOffset({ x: 0, y: 0 });
+    }
+    setHidePage(false);
+    setHideImage(false);
+    setHideMarkers(false);
+    pick(target);
+  };
+
   const jumpToError = async (target: Annotation) => {
     if (!selected || navBusy) return;
     setNavBusy(true);
@@ -624,22 +727,7 @@ export function AnnotationCanvas(props: {
           discardDirty();
         }
       }
-      const targetIndex = task.images.findIndex(item => item.id === target.imageId);
-      if (targetIndex < 0) return;
-      if (targetIndex !== imageIndex) {
-        setImageIndex(targetIndex);
-        setZoom(1);
-        setDraft(null);
-        setPendingById({});
-        pendingRef.current = {};
-        interaction.current = null;
-        dragStart.current = null;
-        setFormOffset({ x: 0, y: 0 });
-      }
-      setHidePage(false);
-      setHideImage(false);
-      setHideMarkers(false);
-      pick(target);
+      openErrorAnnotation(target);
     } finally {
       setNavBusy(false);
     }
@@ -931,6 +1019,22 @@ export function AnnotationCanvas(props: {
     };
   }, [image?.id, hidePage, hideImage, drawMode]);
 
+  // 选中跳转后等待目标图片加载完成再滚动定位（ADR-0132）
+  useEffect(() => {
+    const id = pendingRevealRef.current;
+    if (!id || !image || imageUrlId !== image.id) return;
+    const surface = surfaceRef.current;
+    const img = surface?.querySelector("img");
+    if (!img || !img.complete || img.naturalWidth === 0) return;
+    const raf = requestAnimationFrame(() => {
+      if (pendingRevealRef.current !== id) return;
+      if (scrollAnnotationIntoView(id)) pendingRevealRef.current = null;
+    });
+    return () => cancelAnimationFrame(raf);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [revealTick, imageLoadTick, selectedId, imageIndex, imageUrl, imageUrlId,
+    hidePage, hideImage, hideMarkers, zoom, image?.id]);
+
   if (task.images.length === 0) {
     return <p className="empty">还没有图片，先上传已批改的试卷或作业照片。</p>;
   }
@@ -939,16 +1043,7 @@ export function AnnotationCanvas(props: {
     annotation => annotation.imageId === image?.id && annotation.status === "WRONG",
   );
   const visibleAnnotations = hideMarkers ? [] : activeImageAnnotations;
-  const errorOrder = new Map(task.images.map((item, index) => [item.id, index]));
-  const orderedErrors = task.annotations
-    .filter(annotation => annotation.status === "WRONG" && !annotation.mergedInto
-      && errorOrder.has(annotation.imageId))
-    .sort((a, b) => {
-      const pageDiff = (errorOrder.get(a.imageId) ?? 0) - (errorOrder.get(b.imageId) ?? 0);
-      if (pageDiff !== 0) return pageDiff;
-      if (a.y !== b.y) return a.y - b.y;
-      return a.x - b.x;
-    });
+  const orderedErrors = orderErrors(task.annotations, task.images);
   const selectedErrorIndex = selected
     ? orderedErrors.findIndex(annotation => annotation.id === selected.id)
     : -1;
@@ -1042,14 +1137,20 @@ export function AnnotationCanvas(props: {
       const ax = rect.left + formAnchor.x * rect.width;
       const ay = rect.top + formAnchor.y * rect.height;
       const margin = 8;
+      const drawer = surface.closest<HTMLElement>(".learn-drawer");
+      const stickyBottom = drawer
+        ? drawer.querySelector<HTMLElement>(".learn-drawer-topbar")?.getBoundingClientRect().bottom ?? 0
+        : document.querySelector<HTMLElement>(".learn-header")?.getBoundingClientRect().bottom ?? 0;
+      const safeTop = Math.max(margin, stickyBottom + margin);
+      const safeBottom = window.innerHeight - margin;
       const left = Math.min(Math.max(ax, margin), Math.max(margin, window.innerWidth - fw - margin));
       let top = ay - fh - 8;
-      if (top < margin) {
+      if (top < safeTop) {
         const below = ay + formAnchor.h * rect.height + 8;
-        top = below + fh <= window.innerHeight - margin ? below : margin;
+        top = below + fh <= safeBottom ? below : Math.max(safeTop, safeBottom - fh);
       }
-      if (top + fh > window.innerHeight - margin) {
-        top = Math.max(margin, window.innerHeight - fh - margin);
+      if (top + fh > safeBottom) {
+        top = Math.max(safeTop, safeBottom - fh);
       }
       setPopoverPos(prev =>
         prev && Math.abs(prev.left - left) < 0.5 && Math.abs(prev.top - top) < 0.5
@@ -1060,21 +1161,28 @@ export function AnnotationCanvas(props: {
     compute();
     const raf = requestAnimationFrame(compute);
     const viewport = viewportRef.current;
+    const drawer = tabsRef.current?.closest<HTMLElement>(".learn-drawer")
+      ?? viewport?.closest<HTMLElement>(".learn-drawer");
     const observer = typeof ResizeObserver !== "undefined"
       ? new ResizeObserver(compute)
       : null;
     if (observer && formRef.current) observer.observe(formRef.current);
     window.addEventListener("resize", compute);
+    window.addEventListener("scroll", compute, { passive: true });
+    drawer?.addEventListener("scroll", compute, { passive: true });
     viewport?.addEventListener("scroll", compute, { passive: true });
     return () => {
       cancelAnimationFrame(raf);
       observer?.disconnect();
       window.removeEventListener("resize", compute);
+      window.removeEventListener("scroll", compute);
+      drawer?.removeEventListener("scroll", compute);
       viewport?.removeEventListener("scroll", compute);
     };
     // formOpen 必须参与依赖：拖动结束时 isDrawing 才变为 false，此前 formRef 不存在、位置没有计算（ADR-0113）
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [formOpen, selectedId, draft?.x, draft?.y, draft?.w, draft?.h, zoom, imageIndex, imageUrl, hidePage, hideImage]);
+  }, [formOpen, selectedId, draft?.x, draft?.y, draft?.w, draft?.h, zoom, imageIndex,
+    imageUrl, imageUrlId, imageLoadTick, hidePage, hideImage]);
 
   const canReorderImages = task.images.length > 1
     && task.status !== "ANALYZING"
@@ -1326,11 +1434,12 @@ export function AnnotationCanvas(props: {
             onPointerCancel={onPointerCancel}
             onContextMenu={event => event.preventDefault()}
           >
-            {imageUrl && (
+            {imageUrl && imageUrlId === image?.id && (
               <img
                 src={imageUrl}
                 alt={`试卷第 ${image?.ordinal} 页`}
                 draggable={false}
+                onLoad={() => setImageLoadTick(tick => tick + 1)}
                 onContextMenu={event => event.preventDefault()}
               />
             )}
@@ -1527,7 +1636,7 @@ export function AnnotationCanvas(props: {
                   {recognizing ? "识别中…" : "重新识别"}
                 </button>
               )}
-              <button className="learn-primary" onClick={() => void saveSelected()}>
+              <button className="learn-primary" onClick={() => void saveSelected(true)}>
                 保存修改
               </button>
             </div>
