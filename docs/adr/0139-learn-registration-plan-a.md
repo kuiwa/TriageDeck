@@ -28,6 +28,13 @@
 - `frontend/src/learn/LearnApp.tsx`：`profileDisplayName()` 兜底、登录门提示
 - `frontend/src/learn/learn.css`：登录门提示样式
 
+## 部署修复（2026-12-22）
+
+首次部署后 live realm 的 user profile 仍包含 `firstName`/`lastName`：`kcadm update users/profile` 报
+`Invalid json representation for UPGroup. Unrecognized field "attributes"`，`keycloak-init` 未中断但同步失败。
+已从 `docker-compose.yml` 的 profile patch 移除 `UPGroup.attributes`（并移除 `annotations`），
+同步失败改为 `exit 1` 显式报错；随后在服务器手工执行同一 patch 验证通过，live user profile 只保留 `username` 与 `email`。
+
 ## 测试计划
 
 - `cd frontend && npm run build`（类型检查 + 生产构建）

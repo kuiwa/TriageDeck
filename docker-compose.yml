@@ -291,15 +291,17 @@ services:
             {
               "name": "user-metadata",
               "displayHeader": "User metadata",
-              "displayDescription": "Attributes, which user can configure",
-              "annotations": {},
-              "attributes": []
+              "displayDescription": "Attributes, which refer to user metadata"
             }
           ]
         }
         JSON
-        $$kcadm update users/profile -r "$$KEYCLOAK_INIT_REALM" -f "$$profile_patch" \
-          && echo "user profile synced: email + password only"
+        if $$kcadm update users/profile -r "$$KEYCLOAK_INIT_REALM" -f "$$profile_patch"; then
+          echo "user profile synced: email + password only"
+        else
+          echo "user profile sync failed" >&2
+          exit 1
+        fi
         learner=$( $$kcadm get roles -r "$$KEYCLOAK_INIT_REALM" --fields name --format csv --noquotes \
           | grep -x learner || true )
         if [ -z "$$learner" ]; then
