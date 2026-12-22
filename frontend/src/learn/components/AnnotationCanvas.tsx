@@ -90,6 +90,7 @@ export function AnnotationCanvas(props: {
   const [isDrawing, setIsDrawing] = useState(false);
   const [singleBusy, setSingleBusy] = useState(false);
   const [recognizing, setRecognizing] = useState(false);
+  const [navBusy, setNavBusy] = useState(false);
   const [batchRecognizing, setBatchRecognizing] = useState(false);
   const [dragTab, setDragTab] = useState<{ id: string; overIndex: number } | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -182,6 +183,7 @@ export function AnnotationCanvas(props: {
     setFormOffset({ x: 0, y: 0 });
     setPopoverPos(null);
     setFormDragging(false);
+    setNavBusy(false);
   };
 
   useEffect(() => {
@@ -577,6 +579,57 @@ export function AnnotationCanvas(props: {
     });
   };
 
+  const scrollPageTabsToTop = () => {
+    const tabs = tabsRef.current;
+    if (!tabs) return;
+    const drawer = tabs.closest<HTMLElement>(".learn-drawer");
+    if (drawer) {
+      const topbarHeight = drawer.querySelector<HTMLElement>(".learn-drawer-topbar")
+        ?.getBoundingClientRect().height ?? 0;
+      const target = tabs.getBoundingClientRect().top - drawer.getBoundingClientRect().top
+        + drawer.scrollTop - topbarHeight - 8;
+      drawer.scrollTo({ top: Math.max(0, target), behavior: "smooth" });
+      return;
+    }
+    const headerHeight = document.querySelector<HTMLElement>(".learn-header")
+      ?.getBoundingClientRect().height ?? 0;
+    const target = tabs.getBoundingClientRect().top + window.scrollY - headerHeight - 8;
+    window.scrollTo({ top: Math.max(0, target), behavior: "smooth" });
+  };
+
+  const jumpToError = async (target: Annotation) => {
+    if (!selected || navBusy) return;
+    setNavBusy(true);
+    try {
+      if (isDirty) {
+        const shouldSave = window.confirm("当前修改未保存，是否保存？");
+        if (shouldSave) {
+          if (!(await saveCurrent())) return;
+        } else {
+          discardDirty();
+        }
+      }
+      const targetIndex = task.images.findIndex(item => item.id === target.imageId);
+      if (targetIndex < 0) return;
+      if (targetIndex !== imageIndex) {
+        setImageIndex(targetIndex);
+        setZoom(1);
+        setDraft(null);
+        setPendingById({});
+        pendingRef.current = {};
+        interaction.current = null;
+        dragStart.current = null;
+        setFormOffset({ x: 0, y: 0 });
+      }
+      setHidePage(false);
+      setHideImage(false);
+      setHideMarkers(false);
+      pick(target);
+    } finally {
+      setNavBusy(false);
+    }
+  };
+
   const startBoxInteraction = (
     event: React.PointerEvent<HTMLElement>,
     annotation: Annotation,
@@ -778,6 +831,23 @@ export function AnnotationCanvas(props: {
     annotation => annotation.imageId === image?.id && annotation.status === "WRONG",
   );
   const visibleAnnotations = hideMarkers ? [] : activeImageAnnotations;
+  const errorOrder = new Map(task.images.map((item, index) => [item.id, index]));
+  const orderedErrors = task.annotations
+    .filter(annotation => annotation.status === "WRONG" && !annotation.mergedInto
+      && errorOrder.has(annotation.imageId))
+    .sort((a, b) => {
+      const pageDiff = (errorOrder.get(a.imageId) ?? 0) - (errorOrder.get(b.imageId) ?? 0);
+      if (pageDiff !== 0) return pageDiff;
+      if (a.y !== b.y) return a.y - b.y;
+      return a.x - b.x;
+    });
+  const selectedErrorIndex = selected
+    ? orderedErrors.findIndex(annotation => annotation.id === selected.id)
+    : -1;
+  const prevError = selectedErrorIndex > 0 ? orderedErrors[selectedErrorIndex - 1] : null;
+  const nextError = selectedErrorIndex >= 0 && selectedErrorIndex < orderedErrors.length - 1
+    ? orderedErrors[selectedErrorIndex + 1]
+    : null;
   const editedBoxAnnotations = task.annotations.filter(
     annotation => annotation.boxEdited && annotation.imageId === image?.id
       && annotation.status !== "DELETED" && !annotation.mergedInto,
@@ -896,7 +966,7 @@ export function AnnotationCanvas(props: {
     };
     // formOpen 必须参与依赖：拖动结束时 isDrawing 才变为 false，此前 formRef 不存在、位置没有计算（ADR-0113）
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [formOpen, selectedId, draft?.x, draft?.y, draft?.w, draft?.h, zoom, imageIndex, hidePage, hideImage]);
+  }, [formOpen, selectedId, draft?.x, draft?.y, draft?.w, draft?.h, zoom, imageIndex, imageUrl, hidePage, hideImage]);
 
   const canReorderImages = task.images.length > 1
     && task.status !== "ANALYZING"
@@ -1025,7 +1095,9 @@ export function AnnotationCanvas(props: {
                 return;
               }
               if (index === imageIndex) {
-                setHidePage(prev => !prev);
+                const nextHidden = !hidePage;
+                setHidePage(nextHidden);
+                if (!nextHidden) window.requestAnimationFrame(scrollPageTabsToTop);
                 return;
               }
               setImageIndex(index);
@@ -1037,6 +1109,7 @@ export function AnnotationCanvas(props: {
               pendingRef.current = {};
               interaction.current = null;
               dragStart.current = null;
+              window.requestAnimationFrame(scrollPageTabsToTop);
             }}
           >
             {item.ordinal}
@@ -1226,13 +1299,37 @@ export function AnnotationCanvas(props: {
               <span aria-hidden="true">⋮⋮</span>
               <span>拖动</span>
             </div>
-            <button
-              type="button"
-              className="annotator-form-close"
-              onClick={() => closeEditorWithConfirm()}
-            >
-              关闭
-            </button>
+            <div className="annotator-form-topbar-right">
+              {selected && (prevError || nextError) && (
+                <div className="annotator-form-nav">
+                  {prevError && (
+                    <button
+                      type="button"
+                      disabled={navBusy}
+                      onClick={() => void jumpToError(prevError)}
+                    >
+                      上一个
+                    </button>
+                  )}
+                  {nextError && (
+                    <button
+                      type="button"
+                      disabled={navBusy}
+                      onClick={() => void jumpToError(nextError)}
+                    >
+                      下一个
+                    </button>
+                  )}
+                </div>
+              )}
+              <button
+                type="button"
+                className="annotator-form-close"
+                onClick={() => closeEditorWithConfirm()}
+              >
+                关闭
+              </button>
+            </div>
           </div>
           <label>
             错题描述
@@ -1312,7 +1409,7 @@ export function AnnotationCanvas(props: {
                   正确
                 </button>
               </div>
-              {(selected.boxEdited || boxChanged) && (
+              {(selected.source === "MANUAL" || selected.boxEdited || boxChanged) && (
                 <button
                   type="button"
                   className="learn-secondary"

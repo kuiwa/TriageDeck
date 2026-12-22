@@ -815,6 +815,12 @@ body,
   touch-action: pan-x pan-y;
 }
 
+/* 选中后的标注框需要拖动移动，不能交给浏览器滚动（否则触摸拖动很快被 pointercancel 截断） */
+.annotator-surface.viewing .box.selected,
+.annotator-surface.viewing .box.selected .box-handle {
+  touch-action: none;
+}
+
 .annotator-surface.editing .box {
   touch-action: none;
 }
@@ -989,6 +995,34 @@ body,
   align-items: center;
   justify-content: space-between;
   gap: 6px;
+}
+
+.annotator-form-topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.annotator-form-nav {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.annotator-form-nav button {
+  border: 1px solid #d7dae5;
+  background: #fff;
+  color: #374151;
+  font-size: 11px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.annotator-form-nav button:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
 .annotator-form-popover .annotator-form-handle {

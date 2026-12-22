@@ -39,5 +39,5 @@
 
 ## 提交记录
 
-- commit-id：（待回填）
+- commit-id：885f833
 - 提交信息：`fix(learn): 题块裁图留白按尺寸收缩，避免相邻题行误判 [ai-generated]`
