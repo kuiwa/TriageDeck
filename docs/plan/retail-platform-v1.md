@@ -570,37 +570,37 @@ openssl s_client -connect retail.kevivian.com:443 -servername retail.kevivian.co
 
 ### R3：库存账本、锁库与并发
 
-- [ ] **R3.1 余额与流水**：`InventoryService` 的入库、盘点调整、余额查询、流水查询；每次变化写 ledger。
-- [ ] **R3.2 锁库 / 释放 / 核销**：条件更新扣 `available`；取消释放；出库核销；写对应流水。
-- [ ] **R3.3 并发测试**：并发锁库不超卖；重复释放幂等；余额不为负。
-- [ ] **R3.4 数据范围**：余额与流水按范围过滤。
+- [x] **R3.1 余额与流水**：`InventoryService` 的入库、盘点调整、余额查询、流水查询；每次变化写 ledger。
+- [x] **R3.2 锁库 / 释放 / 核销**：条件更新扣 `available`；取消释放；出库核销；写对应流水。
+- [x] **R3.3 并发测试**：并发锁库不超卖；重复释放幂等；余额不为负。
+- [x] **R3.4 数据范围**：余额与流水按范围过滤。
 - 测试：`should_not_oversell_when_concurrent_reservations()`、`should_keep_on_hand_equal_ledger_sum()`、`should_release_reservation_when_order_cancelled()`。
 - 验收：库存相关单测与集成测试通过；条件更新 SQL 可审计。
 
 ### R4：订单接入与订单状态机
 
-- [ ] **R4.1 幂等接入**：`POST /api/retail/channel/orders/ingest`，唯一键 `(channel, shop_id, external_order_no)`；重复请求返回已存在订单。
-- [ ] **R4.2 审核 / 取消**：订单审核通过后映射 SKU、分配节点（工厂仓优先）、锁库；取消释放锁库。
-- [ ] **R4.3 状态机**：非法流转返回 `RETAIL_INVALID_STATE_TRANSITION`。
-- [ ] **R4.4 订单查询**：列表 / 详情，支持按状态、平台、店铺、节点筛选，范围过滤。
+- [x] **R4.1 幂等接入**：`POST /api/retail/channel/orders/ingest`，唯一键 `(channel, shop_id, external_order_no)`；重复请求返回已存在订单。
+- [x] **R4.2 审核 / 取消**：订单审核通过后映射 SKU、分配节点（工厂仓优先）、锁库；取消释放锁库。
+- [x] **R4.3 状态机**：非法流转返回 `RETAIL_INVALID_STATE_TRANSITION`。
+- [x] **R4.4 订单查询**：列表 / 详情，支持按状态、平台、店铺、节点筛选，范围过滤。
 - 测试：重复推送只落一单；未映射 SKU 拒绝；库存不足拒绝或标记；取消后锁库释放。
 - 验收：模拟下单到 `ALLOCATED` 全链路测试通过。
 
 ### R5：出库、配送安装
 
-- [ ] **R5.1 出库单**：分配后生成 `Outbound` 与行；订单进入 `FULFILLING`。
-- [ ] **R5.2 仓库作业**：拣货、复核、发货状态推进；发货时核销锁库、扣减 `on_hand` 并写流水。
-- [ ] **R5.3 配送安装**：创建配送安装单；预约、配送、安装、签收推进；记录异常。
-- [ ] **R5.4 订单完成**：签收后订单 `COMPLETED`。
+- [x] **R5.1 出库单**：分配后生成 `Outbound` 与行；订单进入 `FULFILLING`。
+- [x] **R5.2 仓库作业**：拣货、复核、发货状态推进；发货时核销锁库、扣减 `on_hand` 并写流水。
+- [x] **R5.3 配送安装**：创建配送安装单；预约、配送、安装、签收推进；记录异常。
+- [x] **R5.4 订单完成**：签收后订单 `COMPLETED`。
 - 测试：发货前取消释放锁库；发货后不能取消；签收后订单完成；非法配送状态流转失败。
 - 验收：订单 → 出库 → 发货 → 签收 → 完成闭环测试通过。
 
 ### R6：模拟 ERP 集成与对账基础
 
-- [ ] **R6.1 端口与模拟实现**：`ErpGatewayPort` + `LocalErpAdapter`（本地 ERP 镜像表 `retail_local_erp_product` / `retail_local_erp_receipt`）；模拟 ERP 商品同步与失败注入、回传记录页面；`scripts/seed-retail-demo.sh` 种子脚本。
-- [ ] **R6.2 Outbox**：订单审核、出库发货、签收结果与业务同事务写入 `retail_erp_outbox`；定时投递，失败重试，超过阈值 `DEAD`。
-- [ ] **R6.3 Inbox**：模拟 ERP / 渠道回调按 `(source, idempotency_key)` 幂等处理。
-- [ ] **R6.4 基础对账视图**：`PENDING / SENT / RETRY / DEAD` 数量与失败原因。
+- [x] **R6.1 端口与模拟实现**：`ErpGatewayPort` + `LocalErpAdapter`（本地 ERP 镜像表 `retail_local_erp_product` / `retail_local_erp_receipt`）；模拟 ERP 商品同步与失败注入、回传记录页面；`scripts/seed-retail-demo.sh` 种子脚本。
+- [x] **R6.2 Outbox**：订单审核、出库发货、签收结果与业务同事务写入 `retail_erp_outbox`；定时投递，失败重试，超过阈值 `DEAD`。
+- [x] **R6.3 Inbox**：模拟 ERP / 渠道回调按 `(source, idempotency_key)` 幂等处理。
+- [x] **R6.4 基础对账视图**：`PENDING / SENT / RETRY / DEAD` 数量与失败原因。
 - 测试：同一事件不重复入队；投递失败重试不重复业务；重复回调只生效一次。
 - 验收：订单 / 出库 / 签收均产生 outbox 并可查询投递状态。
 
@@ -675,10 +675,10 @@ python3 .github/skills/local-pipeline-test/scripts/run_master_pipeline_test.py
 | R1 | 权限 / Keycloak 增量 | 已完成 | 2026-12-23 |
 | R1 | `retail.kevivian.com` 子域改造 | 已完成（代码/配置；部署仍需 DNS / 备案 / 证书） | 2026-12-23 |
 | R2 | 主数据、映射与数据范围 | 已完成（后端；前端页面待 R7） | 2026-12-23 |
-| R3 | 库存账本、锁库与并发 | 待开始 | |
-| R4 | 订单接入与状态机 | 待开始 | |
-| R5 | 出库、配送安装 | 待开始 | |
-| R6 | 模拟 ERP 集成与对账基础 | 待开始 | |
+| R3 | 库存账本、锁库与并发 | 已完成（单元测试；真库并发 IT 待 Docker 可用时补） | 2026-12-23 |
+| R4 | 订单接入与状态机 | 已完成 | 2026-12-23 |
+| R5 | 出库、配送安装 | 已完成 | 2026-12-23 |
+| R6 | 模拟 ERP 集成与对账基础 | 已完成 | 2026-12-23 |
 | R7 | 前端 `retail.kevivian.com` | 待开始 | |
 | R8 | 看板、测试收尾与发布 | 待开始 | |
 

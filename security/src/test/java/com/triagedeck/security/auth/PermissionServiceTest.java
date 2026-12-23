@@ -121,6 +121,7 @@ class PermissionServiceTest {
         assertThat(permissionService.isAllowed(Set.of("retail-operator"), "retail", "read")).isTrue();
         assertThat(permissionService.isAllowed(Set.of("retail-operator"), "retail", "write")).isTrue();
         assertThat(permissionService.isAllowed(Set.of("retail-operator"), "retail", "ingest")).isTrue();
+        assertThat(permissionService.isAllowed(Set.of("retail-operator"), "retail", "store_operate")).isTrue();
         assertThat(permissionService.isAllowed(Set.of("retail-operator"), "retail", "configure")).isFalse();
         assertThat(permissionService.isAllowed(Set.of("retail-warehouse"), "retail", "read")).isTrue();
         assertThat(permissionService.isAllowed(Set.of("retail-warehouse"), "retail", "fulfill")).isTrue();

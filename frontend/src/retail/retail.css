@@ -1,0 +1,15 @@
+.retail-shell { max-width: 1180px; margin: 0 auto; padding: 24px; }
+.retail-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+.retail-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+.retail-tab { padding: 6px 12px; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; cursor: pointer; }
+.retail-tab.active { background: #1d4ed8; color: #fff; border-color: #1d4ed8; }
+.retail-card { border: 1px solid #e2e8f0; border-radius: 8px; padding: 16px; margin-bottom: 16px; background: #fff; }
+.retail-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
+.retail-stat { border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px; }
+.retail-stat strong { display: block; font-size: 22px; }
+.retail-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
+.retail-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.retail-table th, .retail-table td { border-bottom: 1px solid #e2e8f0; padding: 6px 8px; text-align: left; }
+.retail-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.retail-error { color: #b91c1c; }
+.retail-muted { color: #64748b; font-size: 13px; }
