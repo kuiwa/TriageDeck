@@ -116,6 +116,20 @@ class RetailMigrationIT {
                 .isInstanceOf(DataIntegrityViolationException.class);
     }
 
+    @Test
+    void should_accept_retail_audit_action_after_v29() {
+        jdbc.update("insert into audit_event "
+                + "(id, occurred_at, actor, actor_type, action, target_type, target_id, outcome, source, trace_id) "
+                + "values (?, now(), 'admin', 'USER', 'RETAIL_MASTER_CHANGED', 'RETAIL_MASTER', 'd-1', 'SUCCESS', 'APP', 't-1')",
+                UUID.randomUUID());
+
+        assertThatThrownBy(() -> jdbc.update("insert into audit_event "
+                + "(id, occurred_at, actor, actor_type, action, target_type, target_id, outcome, source, trace_id) "
+                + "values (?, now(), 'admin', 'USER', 'NOT_A_REAL_ACTION', 'RETAIL_MASTER', 'd-1', 'SUCCESS', 'APP', 't-1')",
+                UUID.randomUUID()))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
     private UUID insertFactoryNode(String code) {
         UUID id = UUID.randomUUID();
         jdbc.update("insert into retail_inventory_node "
