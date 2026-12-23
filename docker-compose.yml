@@ -244,25 +244,30 @@ services:
           echo "guest user password not configured; guest login stays unavailable" >&2
         fi
         # 零售演示账号（ADR-0140，个人学习）：运营/仓管/两个经销商；口令由 KC_DEMO_RETAIL_PASSWORD 决定。
+        # realm 开启了 registrationEmailAsUsername，实际 username 是 <name>@triagedeck.local；
+        # 角色按 uid 授予，并移除 default-roles-triagedeck（其中含 learner，避免破坏领域隔离）。
         for pair in retail-operator:retail-operator retail-warehouse:retail-warehouse dealer-a:retail-dealer dealer-b:retail-dealer; do
           username=$${pair%%:*}
           role=$${pair##*:}
-          uid=$$($$kcadm get users -r "$$KEYCLOAK_INIT_REALM" -q username="$$username" \
+          email="$$username@triagedeck.local"
+          uid=$$($$kcadm get users -r "$$KEYCLOAK_INIT_REALM" -q email="$$email" \
             --fields id --format csv --noquotes | tail -n 1)
           if [ -z "$$uid" ]; then
             $$kcadm create users -r "$$KEYCLOAK_INIT_REALM" \
-              -s username="$$username" -s enabled=true -s email="$$username@triagedeck.local" \
+              -s username="$$email" -s enabled=true -s email="$$email" \
               -s firstName="$$username" -s lastName=Demo -s emailVerified=true >/dev/null
-            uid=$$($$kcadm get users -r "$$KEYCLOAK_INIT_REALM" -q username="$$username" \
+            uid=$$($$kcadm get users -r "$$KEYCLOAK_INIT_REALM" -q email="$$email" \
               --fields id --format csv --noquotes | tail -n 1)
             echo "retail demo user $$username created"
           fi
           if [ -n "$$uid" ] && [ -n "$${KC_DEMO_RETAIL_PASSWORD:-}" ]; then
             $$kcadm set-password -r "$$KEYCLOAK_INIT_REALM" --userid "$$uid" \
               --new-password "$$KC_DEMO_RETAIL_PASSWORD" --temporary=false
-            $$kcadm add-roles -r "$$KEYCLOAK_INIT_REALM" --uusername "$$username" --rolename "$$role" \
+            $$kcadm add-roles -r "$$KEYCLOAK_INIT_REALM" --uid "$$uid" --rolename "$$role" \
               >/dev/null 2>&1 || true
-            echo "retail demo user $$username password+role synced ($$role)"
+            $$kcadm remove-roles -r "$$KEYCLOAK_INIT_REALM" --uid "$$uid" --rolename default-roles-triagedeck \
+              >/dev/null 2>&1 || true
+            echo "retail demo user $$username password+role synced ($$role, no default-roles)"
           fi
         done
         # realm 安全基线（ADR-0030）：导出的 realm-export.json 只在建库时生效，

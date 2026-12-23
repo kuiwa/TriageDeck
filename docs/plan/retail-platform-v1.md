@@ -224,7 +224,7 @@ app:
 #### 2.6.3 演示数据与本地真实使用
 
 - `scripts/seed-retail-demo.sh`（幂等，`docker compose exec postgres psql` 直连）：1 个工厂仓、2 个经销商（华东/华南）与 2 个店面、3 个网店（京东/天猫/抖音各 1）、5 个 ERP 商品、对应平台 SKU 映射、初始库存（如每 SKU 100）、1 条已禁用映射（用于验证未映射拒绝）。
-- Keycloak：`realm-export.json` 与 `keycloak-init` 增量加入角色 `retail-operator` / `retail-warehouse` / `retail-dealer` 与演示账号（沿用现有 realm 演示账号的约定），`retail_user_scope` 由种子脚本按账号绑定：`dealer-a` 只绑华东店、`dealer-b` 只绑华南店。真实登录、真实 JWT、真实 Casbin，不需要任何外部身份系统。
+- Keycloak：`realm-export.json` 与 `keycloak-init` 增量加入角色 `retail-operator` / `retail-warehouse` / `retail-dealer` 与演示账号；realm 开启 `registrationEmailAsUsername`，实际登录用户名/邮箱为 `retail-operator@triagedeck.local`、`retail-warehouse@triagedeck.local`、`dealer-a@triagedeck.local`、`dealer-b@triagedeck.local`，口令 `KC_DEMO_RETAIL_PASSWORD`（默认 `change-me-retail`）；演示账号移除 `default-roles-triagedeck`（避免继承 `learner`）。`retail_user_scope` 由种子脚本按账号绑定：`dealer-a` 只绑华东店、`dealer-b` 只绑华南店、`retail-warehouse` 绑工厂仓。真实登录、真实 JWT、真实 Casbin，不需要任何外部身份系统。
 - 本地启动：`docker compose up -d postgres keycloak kafka redis` → 后端启动 → `cd frontend && npm run dev:retail`（5175）→ 浏览器访问，全流程不访问外网。
 - 一个普通用户（验收人）不被要求会 curl：浏览器内完成"模拟下单 → 审核 → 仓库发货 → 配送安装 → 签收 → 看 ERP 回传记录 → 看总部看板"。
 

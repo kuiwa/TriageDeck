@@ -21,7 +21,7 @@ psql_td() {
 kc_sub() {
   local username="$1"
   docker compose "${compose_args[@]}" exec -T postgres psql -U triagedeck -d keycloak -At \
-    -c "select ue.id from user_entity ue join realm r on r.id = ue.realm_id where r.name = 'triagedeck' and ue.username = '$username' limit 1" \
+    -c "select ue.id from user_entity ue join realm r on r.id = ue.realm_id where r.name = 'triagedeck' and (ue.username = '$username' or ue.email = '$username@triagedeck.local') limit 1" \
     | tr -d '[:space:]'
 }
 
