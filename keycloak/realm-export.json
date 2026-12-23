@@ -210,6 +210,82 @@
           "view-realm"
         ]
       }
+    },
+    {
+      "username": "retail-operator",
+      "enabled": true,
+      "email": "retail-operator@triagedeck.local",
+      "emailVerified": true,
+      "firstName": "retail-operator",
+      "lastName": "Demo",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${KC_DEMO_RETAIL_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "retail-operator"
+      ],
+      "requiredActions": []
+    },
+    {
+      "username": "retail-warehouse",
+      "enabled": true,
+      "email": "retail-warehouse@triagedeck.local",
+      "emailVerified": true,
+      "firstName": "retail-warehouse",
+      "lastName": "Demo",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${KC_DEMO_RETAIL_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "retail-warehouse"
+      ],
+      "requiredActions": []
+    },
+    {
+      "username": "dealer-a",
+      "enabled": true,
+      "email": "dealer-a@triagedeck.local",
+      "emailVerified": true,
+      "firstName": "dealer-a",
+      "lastName": "Demo",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${KC_DEMO_RETAIL_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "retail-dealer"
+      ],
+      "requiredActions": []
+    },
+    {
+      "username": "dealer-b",
+      "enabled": true,
+      "email": "dealer-b@triagedeck.local",
+      "emailVerified": true,
+      "firstName": "dealer-b",
+      "lastName": "Demo",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${KC_DEMO_RETAIL_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "retail-dealer"
+      ],
+      "requiredActions": []
     }
   ],
   "roles": {

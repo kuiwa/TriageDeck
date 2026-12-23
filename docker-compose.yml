@@ -20,6 +20,7 @@ name: triagedeck
 # keycloak / keycloak-init / app 三处都引用这个锚点，避免各写一份默认值后漂移。
 # 该口令会经 /runtime-config.js 公开下发，属于演示凭据，不要复用真人 viewer 的密码。
 x-guest-password: &guest-password ${KC_DEMO_GUEST_PASSWORD:-change-me-guest}
+x-retail-password: &retail-password ${KC_DEMO_RETAIL_PASSWORD:-change-me-retail}
 
 services:
   postgres:
@@ -131,6 +132,7 @@ services:
       KC_DEMO_VIEWER_PASSWORD: ${KC_DEMO_VIEWER_PASSWORD:?KC_DEMO_VIEWER_PASSWORD is required, see .env.example}
       # 游客只读账号（realm 角色 viewer）；口令来源见文件顶部 x-guest-password 锚点。
       KC_DEMO_GUEST_PASSWORD: *guest-password
+      KC_DEMO_RETAIL_PASSWORD: *retail-password
       KC_COLLECTOR_SECRET: ${KC_COLLECTOR_SECRET:?KC_COLLECTOR_SECRET is required, see .env.example}
     # 生产模式：首启要构建 provider 并执行 DB 迁移，start-dev 换成 start 后启动更慢。
     command: ["start", "--import-realm"]
@@ -171,6 +173,7 @@ services:
       KEYCLOAK_INIT_SERVER: http://keycloak:8080
       KEYCLOAK_INIT_REALM: triagedeck
       KC_DEMO_GUEST_PASSWORD: *guest-password
+      KC_DEMO_RETAIL_PASSWORD: *retail-password
     volumes:
       - ./keycloak/triagedeck-spa-client.patch.json:/opt/keycloak/data/import/triagedeck-spa-client.patch.json:ro
       - ./keycloak/triagedeck-guest-client.patch.json:/opt/keycloak/data/import/triagedeck-guest-client.patch.json:ro
@@ -240,6 +243,28 @@ services:
         else
           echo "guest user password not configured; guest login stays unavailable" >&2
         fi
+        # 零售演示账号（ADR-0140，个人学习）：运营/仓管/两个经销商；口令由 KC_DEMO_RETAIL_PASSWORD 决定。
+        for pair in retail-operator:retail-operator retail-warehouse:retail-warehouse dealer-a:retail-dealer dealer-b:retail-dealer; do
+          username=$${pair%%:*}
+          role=$${pair##*:}
+          uid=$$($$kcadm get users -r "$$KEYCLOAK_INIT_REALM" -q username="$$username" \
+            --fields id --format csv --noquotes | tail -n 1)
+          if [ -z "$$uid" ]; then
+            $$kcadm create users -r "$$KEYCLOAK_INIT_REALM" \
+              -s username="$$username" -s enabled=true -s email="$$username@triagedeck.local" \
+              -s firstName="$$username" -s lastName=Demo -s emailVerified=true >/dev/null
+            uid=$$($$kcadm get users -r "$$KEYCLOAK_INIT_REALM" -q username="$$username" \
+              --fields id --format csv --noquotes | tail -n 1)
+            echo "retail demo user $$username created"
+          fi
+          if [ -n "$$uid" ] && [ -n "$${KC_DEMO_RETAIL_PASSWORD:-}" ]; then
+            $$kcadm set-password -r "$$KEYCLOAK_INIT_REALM" --userid "$$uid" \
+              --new-password "$$KC_DEMO_RETAIL_PASSWORD" --temporary=false
+            $$kcadm add-roles -r "$$KEYCLOAK_INIT_REALM" --uusername "$$username" --rolename "$$role" \
+              >/dev/null 2>&1 || true
+            echo "retail demo user $$username password+role synced ($$role)"
+          fi
+        done
         # realm 安全基线（ADR-0030）：导出的 realm-export.json 只在建库时生效，
         # 已存在的 realm 必须显式同步，否则公网可继续用 http 访问 token 端点。
         $$kcadm update realms/"$$KEYCLOAK_INIT_REALM" -s sslRequired=external

@@ -68,3 +68,23 @@
 | 学习中心错题集完整题目、历史列表错题数/学科标签、废弃后彻底删除、卡片抽屉美化、学期年级、错题框预览 | `LearnAnalysisService`、`OcrMarkupParser`、`QuestionBlockGrouper`、`LearnTaskService`、`LearnProfileService`、`LearnChildRepository`、`LearnTextbookRepository`、`LearnApp`、`AnnotationCanvas`（ADR-0062~0068） | 新增 `#106–#112`；增强 `#37/#38/#39/#44/#49/#50` | `learn_annotation.question_text`（V15）、`learn_child_grade` 生效索引（V16） | `OcrMarkupParserTest` `QuestionBlockGrouperTest` `LearnTaskServiceTest` `LearnSqlIT`；前端 typecheck/build |
 | 教材档案联动、实体 ID、导出回传、知识库仅 admin、删除孩子提示、模型/红迹移除、一次性识别与总结、全题集/错题集打印、标注交互、孩子档案卡片、统计开关 | `LearnProfileService`、`LearnTextbookService`/`Repository`/`Controller`、`ContentListTextbookParser`、`LearnAnalysisService`、`LearnTaskService`、`LearnSummaryService`、`OcrMarkupParser`、`QuestionBlockGrouper`、`LearnApp`、`AnnotationCanvas`（ADR-0069~0071） | 新增 `#31b/#35b/#35c`；增强 `#24/#26/#28/#32/#33/#35/#43/#47/#53/#62/#63` | — | `LearnTextbookServiceTest` `LearnSqlIT` `ContentListTextbookParserTest` `QuestionBlockGrouperTest` `LearnTaskServiceTest`；前端 typecheck/build |
 | 详情统计恢复、删除转正确、题集题号/数量/上移、标注点击编辑与更多操作、题目版本/合并/排序、跨页拼接、打印预览修复 | `LearnTaskService`/`Repository`、`LearnAnnotationController`、`CrossPageQuestionMerger`、`LearnApp`、`AnnotationCanvas`（ADR-0073~0074） | 新增 `#68/#69/#70`；增强 `#38/#46/#48/#62` | `learn_annotation.edited_question_text/active_version/merged_into/sort_order`（V17） | `CrossPageQuestionMergerTest` `QuestionBlockGrouperTest` `LearnTaskStatsTest` `LearnSqlIT`；前端 typecheck/build |
+
+## 零售平台（个人学习，ADR-0140）
+
+> 零售模块的 US-R、端点 R-1…R-22 与表结构见 `docs/retail/requirements-v1.md`、`docs/retail/contract-v1.md`。
+
+| US | 一句话 | 状态 | 设计章节 | LLD 小节 | 端点 | 表 | 测试 / 提交 |
+|---|---|---|---|---|---|---|---|
+| US-R1 | 主数据维护 | 本期 | `plan/retail §1.2` | `lld/06 §1 §5` | R-2~R-4 | `retail_dealer` `retail_inventory_node` `retail_channel_shop` `retail_user_scope` | `MasterDataServiceTest` `RetailMasterControllerTest` `RetailMigrationIT` / 54d9a22 |
+| US-R2 | 商品同步与 SKU 映射 | 本期 | `plan/retail §1.2` | `lld/06 §3 §5` | R-5 R-18 R-22 | `retail_product` `retail_sku_mapping` `retail_local_erp_product` | `ProductSyncServiceTest` / 54d9a22 |
+| US-R3 | 库存账本与不变量 | 本期 | `plan/retail §3.2` | `lld/06 §3 §4` | R-10~R-13 | `retail_inventory_balance` `retail_inventory_ledger` `retail_stock_reservation` | `InventoryServiceTest` `RetailMigrationIT` / 4346609 |
+| US-R4 | 订单幂等接入 | 本期 | `plan/retail §3.2` | `lld/06 §4.1 §6` | R-6 R-19 | `retail_order` `retail_order_line` | `OrderServiceTest` `RetailMigrationIT` / 4346609 |
+| US-R5 | 审核/取消与状态机 | 本期 | `plan/retail §3.3` | `lld/06 §4.1 §4.3` | R-7~R-9 | `retail_order` `retail_stock_reservation` | `OrderServiceTest` / 4346609 |
+| US-R6 | 出库履约 | 本期 | `plan/retail §1.2` | `lld/06 §4.2` | R-14 R-15 | `retail_outbound` `retail_outbound_line` | `FulfillmentServiceTest` / 4346609 |
+| US-R7 | 配送安装 | 本期 | `plan/retail §1.2` | `lld/06 §4.2` | R-16 | `retail_delivery_install` | `FulfillmentServiceTest` / 4346609 |
+| US-R8 | 经销商数据隔离 | 本期 | `plan/retail §3.4` | `lld/06 §4.5` | R-1 R-10 R-11 | `retail_user_scope` | `RetailScopeServiceTest` `RetailScopeGuardTest` `RetailMeControllerTest` / 4346609 |
+| US-R9 | ERP outbox/inbox 与重试 | 本期 | `plan/retail §3.2 I-R10` | `lld/06 §4.4` | R-21 | `retail_erp_outbox` `retail_local_erp_receipt` `retail_integration_inbox` | `OutboxServiceTest` `RetailMigrationIT` / 4346609 |
+| US-R10 | 模拟入口与演示数据 | 本期 | `plan/retail §2.6` | `lld/06 §8` | R-19 R-20 | — | `OrderServiceTest` `scripts/seed-retail-demo.sh` / 4346609 |
+| US-R11 | 总部看板 | 本期 | `plan/retail §1.2` | `lld/06 §3 §5` | R-17 | 聚合查询 | `DashboardServiceTest` / 4346609 |
+| US-R12 | 独立子域 | 本期 | `plan/retail §6` | `lld/06 §1 §8` | `/api/retail/**` | — | `SpaWebConfigTest` `RuntimeConfigControllerTest`、nginx 验收 / ea8f2bd |
+| US-R13 | 领域隔离 | 本期 | `plan/retail §5.1` | `lld/06 §7` | — | — | `PermissionServiceTest` `JwtRoleConverterTest` / ea8f2bd |
