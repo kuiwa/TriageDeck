@@ -44,6 +44,7 @@ p, admin, retail, configure
 p, retail-operator, retail, read
 p, retail-operator, retail, write
 p, retail-operator, retail, ingest
+p, retail-operator, retail, store_operate
 p, retail-warehouse, retail, read
 p, retail-warehouse, retail, fulfill
 p, retail-dealer, retail, read
