@@ -1,5 +1,7 @@
 package com.triagedeck.platform.audit;
 
 public enum TargetType {
-    ALERT, AUTH, ENDPOINT
+    ALERT, AUTH, ENDPOINT,
+    RETAIL_MASTER, RETAIL_MAPPING, RETAIL_ORDER, RETAIL_INVENTORY,
+    RETAIL_OUTBOUND, RETAIL_DELIVERY, RETAIL_ERP
 }

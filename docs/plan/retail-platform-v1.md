@@ -561,10 +561,10 @@ openssl s_client -connect retail.kevivian.com:443 -servername retail.kevivian.co
 
 ### R2：主数据、映射与数据范围
 
-- [ ] **R2.1 主数据 CRUD**：经销商、库存节点（工厂仓 / 门店）、渠道网店。
-- [ ] **R2.2 用户范围**：`retail_user_scope` 与 `RetailDataScope` 解析；服务层强制范围过滤。
-- [ ] **R2.3 商品映射**：模拟 ERP 商品同步、平台 SKU 映射维护；重复映射冲突处理。
-- [ ] **R2.4 审计**：主数据与映射变更接入 `@Auditable`。
+- [x] **R2.1 主数据 CRUD**：经销商、库存节点（工厂仓 / 门店）、渠道网店。
+- [x] **R2.2 用户范围**：`retail_user_scope` 与 `RetailDataScope` 解析；服务层强制范围过滤。
+- [x] **R2.3 商品映射**：模拟 ERP 商品同步、平台 SKU 映射维护；重复映射冲突处理。
+- [x] **R2.4 审计**：主数据与映射变更接入 `@Auditable`。
 - 测试：经销商 A 读不到 B 的节点；重复映射 409；未映射 SKU 标识可查询。
 - 验收：`/api/retail/dealers`、`/nodes`、`/shops`、`/sku-mappings` 的权限与数据范围测试通过。
 
@@ -674,7 +674,7 @@ python3 .github/skills/local-pipeline-test/scripts/run_master_pipeline_test.py
 | R1 | Flyway V26–V28 | 已完成（SQL 已写，待 Docker 可用时跑迁移校验） | 2026-12-23 |
 | R1 | 权限 / Keycloak 增量 | 已完成 | 2026-12-23 |
 | R1 | `retail.kevivian.com` 子域改造 | 已完成（代码/配置；部署仍需 DNS / 备案 / 证书） | 2026-12-23 |
-| R2 | 主数据、映射与数据范围 | 待开始 | |
+| R2 | 主数据、映射与数据范围 | 已完成（后端；前端页面待 R7） | 2026-12-23 |
 | R3 | 库存账本、锁库与并发 | 待开始 | |
 | R4 | 订单接入与状态机 | 待开始 | |
 | R5 | 出库、配送安装 | 待开始 | |
