@@ -269,6 +269,7 @@ app:
 - 服务器现状：4 vCPU、3.6 GiB 内存、swap 1.9 GiB；容器占 app≈457Mi、keycloak≈556Mi、kafka≈714Mi、postgres≈76Mi、redis≈5.5Mi。
 - `retail` 作为现有单体内的模块，不新增 JVM 或容器；单人访问下预计常驻内存增加约 50–100 MiB，CPU 与磁盘增量可忽略。
 - 因此**无需升级服务器**，也不需要为零售做压测、容量规划或高可用；但仍保留并发锁库、库存不变量等正确性测试（防止学习中写下错误实现）。
+- 若服务器启用外置 Casbin 策略（`.env` 的 `CASBIN_POLICY_DIR=/etc/triagedeck/casbin`），**必须同步更新宿主 `policy.csv`**（加入 `retail` 行并重启/调 `POST /api/admin/casbin/reload`），否则零售接口会 403；否则可不设 `CASBIN_POLICY_DIR`，直接使用 jar 内默认策略。
 - 部署时只需留意不挤占 Keycloak/Kafka（容器不重启、健康检查保持 `UP`）；看板聚合与流水查询仍按计划加索引与分页，属良好实践而非性能压力所需。
 - 二期（如真的对外使用）再评估内存上限、压测与资源升级。
 
