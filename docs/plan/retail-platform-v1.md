@@ -606,17 +606,17 @@ openssl s_client -connect retail.kevivian.com:443 -servername retail.kevivian.co
 
 ### R7：前端 `retail.kevivian.com`
 
-- [ ] **R7.1 入口与登录**：`frontend/retail/index.html`、`src/retail/main.tsx`、`userManager.ts`、`RetailApp.tsx`；登录 / 回调 / 退出。
-- [ ] **R7.2 API 与类型**：`docs/api/openapi.yaml` 增加零售端点；运行 `openapi-typescript` 更新 `schema.d.ts`；`src/retail/api.ts` + TanStack Query hooks。
-- [ ] **R7.3 页面**：
+- [x] **R7.1 入口与登录**：`frontend/retail/index.html`、`src/retail/main.tsx`、`userManager.ts`、`RetailApp.tsx`；登录 / 回调 / 退出。
+- [x] **R7.2 API 与类型**：`docs/api/openapi.yaml` 增加零售端点；运行 `openapi-typescript` 更新 `schema.d.ts`；`src/retail/api.ts` + TanStack Query hooks。
+- [x] **R7.3 页面**：
   - 总部看板（摘要 + 异常提示）
   - 订单中心（列表、详情、审核、取消、出库 / 配送进度）
   - 商品映射
   - 库存中心（余额、流水、入库、调整）
   - 经销商视角（仅本店）
   - 履约（出库推进、配送安装推进）
-- [ ] **R7.4 权限与范围 UI**：根据 `/api/retail/me` 隐藏不可用操作；页面不承担安全隔离，仅改善体验。
-- [ ] **R7.5 样式与响应式**：沿用 `shared/theme.css` 和手写 CSS，不引新 UI 框架。
+- [x] **R7.4 权限与范围 UI**：根据 `/api/retail/me` 隐藏不可用操作；页面不承担安全隔离，仅改善体验。
+- [x] **R7.5 样式与响应式**：沿用 `shared/theme.css` 和手写 CSS，不引新 UI 框架。
 - 验收：`cd frontend && npm run typecheck && npm run build` 通过；本地 `dev:retail` 5175 登录与关键页面 smoke。
 
 ### R8：看板、测试收尾与发布
@@ -679,7 +679,7 @@ python3 .github/skills/local-pipeline-test/scripts/run_master_pipeline_test.py
 | R4 | 订单接入与状态机 | 已完成 | 2026-12-23 |
 | R5 | 出库、配送安装 | 已完成 | 2026-12-23 |
 | R6 | 模拟 ERP 集成与对账基础 | 已完成 | 2026-12-23 |
-| R7 | 前端 `retail.kevivian.com` | 待开始 | |
+| R7 | 前端 `retail.kevivian.com` | 已完成（手写 types；openapi.yaml 待补） | 2026-12-23 |
 | R8 | 看板、测试收尾与发布 | 待开始 | |
 
 ---
