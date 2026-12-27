@@ -205,6 +205,18 @@ services:
         fi
         $$kcadm update "clients/$$client_id" -r "$$KEYCLOAK_INIT_REALM" -f "$$patch"
         echo "triagedeck-spa client synced"
+        # Keycloak 26.8 的 Admin REST 要求服务账号 token 带 kc-admin-api 客户端作用域（Admin API 受众）。
+        # 缺少该作用域时审计采集器拿到 401，登录/登出事件停止入库且不会报 403。
+        collector_id=$$($$kcadm get clients -r "$$KEYCLOAK_INIT_REALM" -q clientId=triagedeck-audit-collector \
+          --fields id --format csv --noquotes | tail -n 1)
+        admin_scope_id=$$($$kcadm get client-scopes -r "$$KEYCLOAK_INIT_REALM" --fields id,name --format csv --noquotes \
+          | grep ",kc-admin-api$$" | head -n 1 | cut -d, -f1)
+        if [ -n "$$collector_id" ] && [ -n "$$admin_scope_id" ]; then
+          $$kcadm update "clients/$$collector_id/default-client-scopes/$$admin_scope_id" -r "$$KEYCLOAK_INIT_REALM" -n >/dev/null 2>&1 || true
+          echo "triagedeck-audit-collector kc-admin-api scope synced"
+        else
+          echo "WARN: triagedeck-audit-collector or kc-admin-api scope not found" >&2
+        fi
         # 零售领域角色（ADR-0140）：已存在的 realm 也要幂等补齐；权限由 policy.csv 决定。
         for role in retail-operator retail-warehouse retail-dealer; do
           if ! $$kcadm get roles -r "$$KEYCLOAK_INIT_REALM" --fields name --format csv --noquotes | grep -qx "$$role"; then
