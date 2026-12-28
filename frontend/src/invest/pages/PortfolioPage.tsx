@@ -108,12 +108,7 @@ function HoldingRow({ holding, onOpenSymbol, onTrade, onDividend, onMessage }: {
   onMessage: (message: string) => void;
 }) {
   const queryClient = useQueryClient();
-  const [target, setTarget] = useState(String(holding.quantity));
   const [expanded, setExpanded] = useState(false);
-
-  useEffect(() => {
-    setTarget(String(holding.quantity));
-  }, [holding.quantity]);
 
   const trades = useQuery({
     queryKey: ["invest", "trades", holding.symbol],
@@ -130,25 +125,11 @@ function HoldingRow({ holding, onOpenSymbol, onTrade, onDividend, onMessage }: {
     onSuccess: () => { onMessage("已撤销，生成补偿流水"); refresh(); },
     onError: (err) => onMessage(investErrorMessage(err)),
   });
-  const adjust = useMutation({
-    mutationFn: (targetQuantity: number) => investApi.adjustPosition({ symbol: holding.symbol, targetQuantity }),
-    onSuccess: () => { onMessage(`已调整 ${holding.symbol} 持仓数量`); refresh(); },
-    onError: (err) => onMessage(investErrorMessage(err)),
-  });
   const remove = useMutation({
     mutationFn: () => investApi.removePosition(holding.symbol),
     onSuccess: () => { onMessage(`已移除持仓 ${holding.symbol}（历史流水保留）`); refresh(); },
     onError: (err) => onMessage(investErrorMessage(err)),
   });
-
-  const saveTarget = () => {
-    const next = Number(target);
-    if (!Number.isFinite(next) || next < 0) {
-      onMessage("请输入不小于 0 的数量");
-      return;
-    }
-    adjust.mutate(next);
-  };
 
   return (
     <div className="inv-holding-card">
@@ -173,12 +154,6 @@ function HoldingRow({ holding, onOpenSymbol, onTrade, onDividend, onMessage }: {
         <div><span>仓位</span><strong>{fmtNum(holding.weightPct, 1)}%</strong></div>
       </div>
       <div className="inv-holding-actions">
-        <div className="inv-stepper">
-          <button type="button" className="inv-step-btn" onClick={() => adjust.mutate(Math.max(0, holding.quantity - 100))}>−100</button>
-          <input className="inv-input inv-input-sm" value={target} onChange={(event) => setTarget(event.target.value)} aria-label="持仓数量" />
-          <button type="button" className="inv-step-btn" onClick={() => adjust.mutate(holding.quantity + 100)}>+100</button>
-          <button type="button" className="inv-btn inv-btn-sm" onClick={saveTarget}>保存数量</button>
-        </div>
         <div className="inv-action-group">
           <button type="button" className="inv-btn inv-btn-buy inv-btn-sm" onClick={() => onTrade("BUY")}>买入</button>
           <button type="button" className="inv-btn inv-btn-sell inv-btn-sm" onClick={() => onTrade("SELL")}>卖出</button>
