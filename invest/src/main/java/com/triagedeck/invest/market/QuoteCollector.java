@@ -40,6 +40,8 @@ public class QuoteCollector {
     private final List<QuoteProvider> orderedProviders;
     private final MarketRepository marketRepository;
     private final Map<String, CacheEntry> cache = new ConcurrentHashMap<>();
+    private final Map<String, Instant> providerDownUntil = new ConcurrentHashMap<>();
+    private final Object fetchLock = new Object();
 
     public QuoteCollector(InvestProperties properties, List<QuoteProvider> providers,
                           MarketRepository marketRepository) {
@@ -96,16 +98,31 @@ public class QuoteCollector {
             }
         }
         if (!missing.isEmpty()) {
-            Map<String, Quote> fetched = fetchFromProviders(missing);
-            for (String symbol : missing) {
-                Quote quote = fetched.get(symbol);
-                if (quote != null) {
-                    cache.put(symbol, new CacheEntry(quote, now));
-                    result.put(symbol, quote);
-                } else {
-                    CacheEntry stale = cache.get(symbol);
-                    if (stale != null) {
-                        result.put(symbol, stale.quote().withStale(true));
+            synchronized (fetchLock) {
+                Instant latest = Instant.now();
+                List<String> stillMissing = new ArrayList<>();
+                for (String symbol : missing) {
+                    // 并发请求（如 portfolio + watchlist 同时到达）复用同一轮抓取结果
+                    CacheEntry entry = cache.get(symbol);
+                    if (entry != null && Duration.between(entry.fetchedAt(), latest).compareTo(ttl) < 0) {
+                        result.put(symbol, entry.quote());
+                    } else {
+                        stillMissing.add(symbol);
+                    }
+                }
+                Map<String, Quote> fetched = stillMissing.isEmpty()
+                        ? Map.of() : fetchFromProviders(stillMissing);
+                Instant fetchedAt = Instant.now();
+                for (String symbol : stillMissing) {
+                    Quote quote = fetched.get(symbol);
+                    if (quote != null) {
+                        cache.put(symbol, new CacheEntry(quote, fetchedAt));
+                        result.put(symbol, quote);
+                    } else {
+                        CacheEntry stale = cache.get(symbol);
+                        if (stale != null) {
+                            result.put(symbol, stale.quote().withStale(true));
+                        }
                     }
                 }
             }
@@ -121,19 +138,36 @@ public class QuoteCollector {
     private Map<String, Quote> fetchFromProviders(List<String> symbols) {
         Map<String, Quote> merged = new LinkedHashMap<>();
         List<String> remaining = new ArrayList<>(symbols);
+        Instant now = Instant.now();
         for (QuoteProvider provider : orderedProviders) {
             if (remaining.isEmpty()) {
                 break;
             }
+            Instant downUntil = providerDownUntil.get(provider.name());
+            if (downUntil != null && downUntil.isAfter(now)) {
+                continue;
+            }
+            List<Quote> quotes = List.of();
             try {
-                for (Quote quote : provider.batchQuotes(remaining)) {
-                    if (quote.price() != null && quote.price().signum() > 0) {
-                        merged.putIfAbsent(quote.symbol(), quote);
-                    }
-                }
+                quotes = provider.batchQuotes(remaining);
             } catch (Exception exception) {
                 log.warn("action=invest_quote_failed provider={} count={} error={}",
                         provider.name(), remaining.size(), exception.getClass().getSimpleName());
+            }
+            int before = merged.size();
+            for (Quote quote : quotes) {
+                if (quote.price() != null && quote.price().signum() > 0) {
+                    merged.putIfAbsent(quote.symbol(), quote);
+                }
+            }
+            if (merged.size() == before && !remaining.isEmpty()) {
+                // 全部标的未返回：视为数据源不可用，短暂熔断，避免每次请求都等待超时
+                providerDownUntil.put(provider.name(),
+                        Instant.now().plusSeconds(Math.max(30, properties.getQuote().getProviderDownSeconds())));
+                log.warn("action=invest_provider_down provider={} remaining={} downSeconds={}",
+                        provider.name(), remaining.size(), properties.getQuote().getProviderDownSeconds());
+            } else {
+                providerDownUntil.remove(provider.name());
             }
             remaining.removeAll(merged.keySet());
         }
@@ -168,6 +202,10 @@ public class QuoteCollector {
 
     private void fetchDailyRange(String symbol, LocalDate from, LocalDate to) {
         for (QuoteProvider provider : orderedProviders) {
+            Instant downUntil = providerDownUntil.get(provider.name());
+            if (downUntil != null && downUntil.isAfter(Instant.now())) {
+                continue;
+            }
             try {
                 List<InvestRecords.DailyBar> bars = provider.historyDaily(symbol, from, to);
                 if (!bars.isEmpty()) {
@@ -179,6 +217,8 @@ public class QuoteCollector {
             } catch (Exception exception) {
                 log.warn("action=invest_history_failed symbol={} provider={} error={}",
                         symbol, provider.name(), exception.getClass().getSimpleName());
+                providerDownUntil.put(provider.name(),
+                        Instant.now().plusSeconds(Math.max(30, properties.getQuote().getProviderDownSeconds())));
             }
         }
     }

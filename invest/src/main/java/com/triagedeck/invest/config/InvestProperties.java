@@ -49,7 +49,8 @@ public class InvestProperties {
 
     public static class Quote {
         private boolean enabled = true;
-        private List<String> providerOrder = List.of("eastmoney", "sina", "tencent");
+        private List<String> providerOrder = List.of("tencent", "eastmoney", "sina");
+        private int providerDownSeconds = 300;
         private Duration pollInterval = Duration.ofSeconds(5);
         private Duration cacheTtl = Duration.ofSeconds(30);
         private Duration requestTimeout = Duration.ofSeconds(5);
@@ -86,6 +87,14 @@ public class InvestProperties {
 
         public void setCacheTtl(Duration cacheTtl) {
             this.cacheTtl = cacheTtl;
+        }
+
+        public int getProviderDownSeconds() {
+            return providerDownSeconds;
+        }
+
+        public void setProviderDownSeconds(int providerDownSeconds) {
+            this.providerDownSeconds = providerDownSeconds;
         }
 
         public Duration getRequestTimeout() {

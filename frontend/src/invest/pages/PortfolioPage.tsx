@@ -15,17 +15,6 @@ export function PortfolioPage({ onOpenSymbol }: Props) {
   const [dividendModal, setDividendModal] = useState<{ symbol: string; name: string; quantity: number } | null>(null);
 
   const portfolio = useQuery({ queryKey: ["invest", "portfolio"], queryFn: () => investApi.portfolio(), refetchInterval: 15000 });
-  const trades = useQuery({ queryKey: ["invest", "trades", "all"], queryFn: () => investApi.trades() });
-
-  const reverse = useMutation({
-    mutationFn: (id: string) => investApi.reverseTrade(id),
-    onSuccess: () => {
-      setMessage("已撤销，生成补偿流水");
-      void queryClient.invalidateQueries({ queryKey: ["invest", "portfolio"] });
-      void queryClient.invalidateQueries({ queryKey: ["invest", "trades"] });
-    },
-    onError: (err) => setMessage(investErrorMessage(err)),
-  });
 
   const summary = portfolio.data;
   const totalPnlAll = (summary?.totalPnl ?? 0) + (summary?.realizedPnl ?? 0);
@@ -78,33 +67,6 @@ export function PortfolioPage({ onOpenSymbol }: Props) {
         </div>
       </section>
 
-      <section className="inv-card">
-        <div className="inv-card-head"><h2>交易流水</h2><span className="inv-muted inv-small">账本只增不删，撤销生成反向补偿流水</span></div>
-        {trades.isError && <p className="inv-error">{investErrorMessage(trades.error)}</p>}
-        <div className="inv-trade-list">
-          {(trades.data ?? []).map((trade: TradeView) => (
-            <div key={trade.id} className="inv-trade-row">
-              <span className={`inv-side inv-side-${trade.side.toLowerCase()}`}>{sideLabel(trade.side)}</span>
-              <div className="inv-trade-main">
-                <strong>{trade.symbol}</strong>
-                <span className="inv-muted inv-small">
-                  {fmtTime(trade.tradedAt)} · 数量 {fmtNum(trade.quantity, 2)} · 价格 {fmtNum(trade.price)}
-                  {trade.fee > 0 ? ` · 费用 ${fmtNum(trade.fee)}` : ""}
-                  {trade.reversesTradeId ? " · 撤销补偿" : ""}
-                  {trade.note ? ` · ${trade.note}` : ""}
-                </span>
-              </div>
-              {trade.reversed ? (
-                <span className="inv-tag">已撤销</span>
-              ) : (
-                <button type="button" className="inv-btn inv-btn-ghost inv-btn-sm" onClick={() => reverse.mutate(trade.id)}>撤销</button>
-              )}
-            </div>
-          ))}
-          {(trades.data ?? []).length === 0 && <div className="inv-empty inv-empty-sm">暂无流水</div>}
-        </div>
-      </section>
-
       {dividendModal && (
         <DividendModal
           symbol={dividendModal.symbol}
@@ -147,15 +109,27 @@ function HoldingRow({ holding, onOpenSymbol, onTrade, onDividend, onMessage }: {
 }) {
   const queryClient = useQueryClient();
   const [target, setTarget] = useState(String(holding.quantity));
+  const [expanded, setExpanded] = useState(false);
 
   useEffect(() => {
     setTarget(String(holding.quantity));
   }, [holding.quantity]);
 
+  const trades = useQuery({
+    queryKey: ["invest", "trades", holding.symbol],
+    queryFn: () => investApi.trades(holding.symbol),
+    enabled: expanded,
+  });
+
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: ["invest", "portfolio"] });
-    void queryClient.invalidateQueries({ queryKey: ["invest", "trades"] });
+    void queryClient.invalidateQueries({ queryKey: ["invest", "trades", holding.symbol] });
   };
+  const reverse = useMutation({
+    mutationFn: (id: string) => investApi.reverseTrade(id),
+    onSuccess: () => { onMessage("已撤销，生成补偿流水"); refresh(); },
+    onError: (err) => onMessage(investErrorMessage(err)),
+  });
   const adjust = useMutation({
     mutationFn: (targetQuantity: number) => investApi.adjustPosition({ symbol: holding.symbol, targetQuantity }),
     onSuccess: () => { onMessage(`已调整 ${holding.symbol} 持仓数量`); refresh(); },
@@ -189,7 +163,7 @@ function HoldingRow({ holding, onOpenSymbol, onTrade, onDividend, onMessage }: {
           </span>
         </div>
       </div>
-      <div className="inv-holding-metrics">
+      <div className="inv-holding-metrics inv-holding-metrics-compact">
         <div><span>持仓</span><strong>{fmtNum(holding.quantity, 2)}</strong></div>
         <div><span>成本</span><strong>{fmtNum(holding.avgCost)}</strong></div>
         <div><span>市值</span><strong>{fmtNum(holding.marketValue)}</strong></div>
@@ -209,10 +183,38 @@ function HoldingRow({ holding, onOpenSymbol, onTrade, onDividend, onMessage }: {
           <button type="button" className="inv-btn inv-btn-buy inv-btn-sm" onClick={() => onTrade("BUY")}>买入</button>
           <button type="button" className="inv-btn inv-btn-sell inv-btn-sm" onClick={() => onTrade("SELL")}>卖出</button>
           <button type="button" className="inv-btn inv-btn-dividend inv-btn-sm" onClick={onDividend}>分红</button>
+          <button type="button" className="inv-btn inv-btn-ghost inv-btn-sm" onClick={() => setExpanded((value) => !value)}>
+            {expanded ? "收起流水" : "交易流水"}
+          </button>
           <button type="button" className="inv-btn inv-btn-ghost inv-btn-sm" disabled={remove.isPending}
             onClick={() => { if (window.confirm(`确认移除持仓 ${holding.symbol}？将生成清仓流水并保留历史。`)) remove.mutate(); }}>移除</button>
         </div>
       </div>
+      {expanded && (
+        <div className="inv-holding-ledger">
+          {trades.isError && <p className="inv-error">{investErrorMessage(trades.error)}</p>}
+          {(trades.data ?? []).map((trade: TradeView) => (
+            <div key={trade.id} className="inv-trade-row">
+              <span className={`inv-side inv-side-${trade.side.toLowerCase()}`}>{sideLabel(trade.side)}</span>
+              <div className="inv-trade-main">
+                <span className="inv-trade-line">
+                  {fmtTime(trade.tradedAt)} · 数量 {fmtNum(trade.quantity, 2)} · 价格 {fmtNum(trade.price)}
+                  {trade.fee > 0 ? ` · 费用 ${fmtNum(trade.fee)}` : ""}
+                  {trade.reversesTradeId ? " · 撤销补偿" : ""}
+                  {trade.note ? ` · ${trade.note}` : ""}
+                </span>
+              </div>
+              {trade.reversed ? (
+                <span className="inv-tag">已撤销</span>
+              ) : (
+                <button type="button" className="inv-btn inv-btn-ghost inv-btn-sm" onClick={() => reverse.mutate(trade.id)}>撤销</button>
+              )}
+            </div>
+          ))}
+          {trades.isLoading && <div className="inv-empty inv-empty-sm">加载流水…</div>}
+          {!trades.isLoading && (trades.data ?? []).length === 0 && <div className="inv-empty inv-empty-sm">暂无流水</div>}
+        </div>
+      )}
     </div>
   );
 }

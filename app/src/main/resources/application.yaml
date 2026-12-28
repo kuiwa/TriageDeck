@@ -167,7 +167,8 @@ app:
     secret-key: ${INVEST_SECRET_KEY:}
     quote:
       enabled: ${INVEST_QUOTE_ENABLED:true}
-      provider-order: ${INVEST_QUOTE_PROVIDERS:eastmoney,sina,tencent}
+      provider-order: ${INVEST_QUOTE_PROVIDERS:tencent,eastmoney,sina}
+      provider-down-seconds: ${INVEST_QUOTE_PROVIDER_DOWN_SECONDS:300}
       poll-interval: ${INVEST_QUOTE_POLL_INTERVAL:5s}
       cache-ttl: ${INVEST_QUOTE_CACHE_TTL:30s}
       request-timeout: ${INVEST_QUOTE_REQUEST_TIMEOUT:5s}
