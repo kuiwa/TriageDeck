@@ -1,9 +1,11 @@
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal, flushSync } from "react-dom";
 import {
+  cachedExamAssetUrl,
   examAssetObjectUrl,
   learnApi,
   learnErrorMessage,
+  preloadExamDocumentAssets,
   type ExamBlock,
   type ExamDocument,
   type ExamQuestion,
@@ -30,6 +32,8 @@ export function ExamDocumentView(props: {
   active?: boolean;
   onDocumentChange?: (document: ExamDocument) => void;
   onError?: (message: string) => void;
+  /** 打印根里的题目视图：即使不走 startPrint 也强制图片立即加载（错题集批量打印）。 */
+  eagerImages?: boolean;
 }) {
   const [mode, setMode] = useState<ViewMode>(props.initialMode ?? "full");
   const active = props.active !== false;
@@ -68,6 +72,12 @@ export function ExamDocumentView(props: {
 
   const pages = useMemo(() => props.document.pages ?? [], [props.document]);
   const removedIds = useMemo(() => new Set(props.document.removedIds ?? []), [props.document]);
+
+  // 提前缓存所有配图 objectURL：打印要求在用户手势内同步调用 window.print()（ADR-0135），
+  // 打印根首帧只能同步命中缓存，晚加载的图片会退化成占位文案。
+  useEffect(() => {
+    void preloadExamDocumentAssets(props.taskId, props.document);
+  }, [props.taskId, props.document]);
   const isRemoved = (id: string | null | undefined) => !!id && removedIds.has(id);
 
   const questionInScope = (question: ExamQuestion, scope: ViewMode) => {
@@ -255,6 +265,7 @@ export function ExamDocumentView(props: {
     editable: boolean,
     removedFilter: Set<string>,
     showCleaned: boolean,
+    printable = false,
   ): ReactNode => {
     const visible = blocks.filter(block => !block.id || !removedFilter.has(block.id));
     const items: ReactNode[] = [];
@@ -275,7 +286,11 @@ export function ExamDocumentView(props: {
             {row.map(imageBlock => (
               <div key={imageBlock.id} className="exam-block-wrap">
                 <figure className={`exam-block exam-image-block exam-${scope}`}>
-                  <ExamImage taskId={props.taskId} assetId={imageBlock.assetId ?? ""} />
+                  <ExamImage
+                    taskId={props.taskId}
+                    assetId={imageBlock.assetId ?? ""}
+                    eager={printable || props.eagerImages === true}
+                  />
                 </figure>
                 {editable && renderBlockActions(imageBlock, containerId)}
               </div>
@@ -554,7 +569,7 @@ export function ExamDocumentView(props: {
         {removed ? (
           <div className="exam-question-removed-note">已移除，不显示在全部题目与打印中。</div>
         ) : (
-          renderBlocks(question.blocks, "question", question.id, editMode && !printable, removedIds, showCleaned)
+          renderBlocks(question.blocks, "question", question.id, editMode && !printable, removedIds, showCleaned, printable)
         )}
       </div>
     );
@@ -577,7 +592,7 @@ export function ExamDocumentView(props: {
           {section.title && <h3 className="exam-part-title">{section.title}</h3>}
           {section.shared.length > 0 && (
             <div className="exam-materials">
-              {renderBlocks(section.shared, "materials", section.id ?? `part-${sectionIndex}`, editMode && !printable, removedIds, showCleaned)}
+              {renderBlocks(section.shared, "materials", section.id ?? `part-${sectionIndex}`, editMode && !printable, removedIds, showCleaned, printable)}
             </div>
           )}
         </div>
@@ -619,7 +634,7 @@ export function ExamDocumentView(props: {
           <>
             {section.shared.length > 0 && (
               <div className="exam-materials">
-                {renderBlocks(section.shared, "materials", containerId, editMode && !printable, removedIds, showCleaned)}
+                {renderBlocks(section.shared, "materials", containerId, editMode && !printable, removedIds, showCleaned, printable)}
               </div>
             )}
             {questions.map((question, questionIndex) =>
@@ -650,10 +665,10 @@ export function ExamDocumentView(props: {
           <article key={page.imageId} className="exam-page">
             {scope === "full" && page.decorations.length > 0 && (
               <div className="exam-decorations">
-                {renderBlocks(page.decorations, "decoration", page.imageId, false, removedIds, showCleaned)}
+                {renderBlocks(page.decorations, "decoration", page.imageId, false, removedIds, showCleaned, printable)}
               </div>
             )}
-            {scope === "full" && renderBlocks(page.intro, "intro", page.imageId, false, removedIds, showCleaned)}
+            {scope === "full" && renderBlocks(page.intro, "intro", page.imageId, false, removedIds, showCleaned, printable)}
             {sections.map((section, sectionIndex) =>
               renderSection(section, sectionIndex, scope, printable, selection, showCleaned),
             )}
@@ -795,9 +810,13 @@ export function ExamDocumentView(props: {
   );
 }
 
-const ExamImage = memo(function ExamImage(props: { taskId: string; assetId: string }) {
-  const [url, setUrl] = useState<string | null>(null);
+const ExamImage = memo(function ExamImage(props: { taskId: string; assetId: string; eager?: boolean }) {
+  // 首帧同步命中缓存（打印根新挂载时立即出图），未命中再异步加载
+  const [url, setUrl] = useState<string | null>(
+    () => cachedExamAssetUrl(props.taskId, props.assetId),
+  );
   useEffect(() => {
+    if (url) return;
     let active = true;
     void examAssetObjectUrl(props.taskId, props.assetId)
       .then(value => {
@@ -809,9 +828,17 @@ const ExamImage = memo(function ExamImage(props: { taskId: string; assetId: stri
     return () => {
       active = false;
     };
-  }, [props.taskId, props.assetId]);
+  }, [props.taskId, props.assetId, url]);
   if (!url) {
     return <span className="exam-image-placeholder">图片加载中…</span>;
   }
-  return <img src={url} alt="题目配图" className="exam-image" loading="lazy" decoding="async" />;
+  return (
+    <img
+      src={url}
+      alt="题目配图"
+      className="exam-image"
+      loading={props.eager ? "eager" : "lazy"}
+      decoding={props.eager ? "sync" : "async"}
+    />
+  );
 });

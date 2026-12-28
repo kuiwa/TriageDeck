@@ -961,16 +961,59 @@ export function imageObjectUrl(taskId: string, imageId: string, variant = "previ
 }
 
 const assetUrlCache = new Map<string, Promise<string>>();
+const assetResolvedUrlCache = new Map<string, string>();
+
+/**
+ * 同步读取已解析的题目配图 objectURL。
+ * 打印必须在用户手势调用栈内同步调用 window.print()（ADR-0135），而打印根是新挂载的树，
+ * 只有同步命中缓存才能让首帧就渲染出 <img>，否则只打印出「图片加载中…」占位。
+ */
+export function cachedExamAssetUrl(taskId: string, assetId: string): string | null {
+  return assetResolvedUrlCache.get(`${taskId}:${assetId}`) ?? null;
+}
 
 export function examAssetObjectUrl(taskId: string, assetId: string): Promise<string> {
   const key = `${taskId}:${assetId}`;
+  const resolved = assetResolvedUrlCache.get(key);
+  if (resolved) return Promise.resolve(resolved);
   let cached = assetUrlCache.get(key);
   if (!cached) {
-    cached = learnApi.examAssetBlob(taskId, assetId).then(blob => URL.createObjectURL(blob));
+    cached = learnApi.examAssetBlob(taskId, assetId).then(blob => {
+      const url = URL.createObjectURL(blob);
+      assetResolvedUrlCache.set(key, url);
+      return url;
+    });
     cached.catch(() => assetUrlCache.delete(key));
     assetUrlCache.set(key, cached);
   }
   return cached;
+}
+
+/** 收集 ExamDocument 中所有图片块的 assetId（页面装饰、导语、共享材料、题目块）。 */
+export function collectExamAssetIds(document: ExamDocument): string[] {
+  const ids = new Set<string>();
+  const addBlocks = (blocks: ExamBlock[] | undefined) => {
+    for (const block of blocks ?? []) {
+      if (block.kind === "image" && block.assetId) ids.add(block.assetId);
+    }
+  };
+  for (const page of document.pages ?? []) {
+    addBlocks(page.decorations);
+    addBlocks(page.intro);
+    for (const section of page.sections ?? []) {
+      addBlocks(section.shared);
+      for (const question of section.questions ?? []) addBlocks(question.blocks);
+    }
+  }
+  return [...ids];
+}
+
+export async function preloadExamDocumentAssets(taskId: string, document: ExamDocument): Promise<void> {
+  const ids = collectExamAssetIds(document);
+  if (ids.length === 0) return;
+  await Promise.all(
+    ids.map(assetId => examAssetObjectUrl(taskId, assetId).catch(() => "")),
+  );
 }
 
 export async function currentToken(): Promise<string> {
