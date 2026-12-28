@@ -43,7 +43,10 @@ public class AdviceParser {
             }
             String disclaimer = node.path("disclaimer").asText("").trim();
             return new Parsed(action, confidence, summary, textList(node.path("reasons")),
-                    textList(node.path("risks")), disclaimer.isEmpty() ? DEFAULT_DISCLAIMER : disclaimer);
+                    textList(node.path("risks")), disclaimer.isEmpty() ? DEFAULT_DISCLAIMER : disclaimer,
+                    node.path("longTermView").asText("").trim(),
+                    node.path("midTermView").asText("").trim(),
+                    node.path("shortTermView").asText("").trim());
         } catch (Exception exception) {
             return null;
         }
@@ -58,7 +61,7 @@ public class AdviceParser {
         risks.add(risk == null || risk.isBlank() ? "模型未配置或输出异常，已降级为规则文本" : risk);
         return new Parsed("WATCH", BigDecimal.ZERO,
                 message == null || message.isBlank() ? "模型暂不可用，已降级为规则文本" : message,
-                reasons, risks, DEFAULT_DISCLAIMER);
+                reasons, risks, DEFAULT_DISCLAIMER, "", "", "");
     }
 
     public String toJson(Object value) {
@@ -115,6 +118,7 @@ public class AdviceParser {
     }
 
     public record Parsed(String action, BigDecimal confidence, String summary, List<String> reasons,
-                         List<String> risks, String disclaimer) {
+                         List<String> risks, String disclaimer, String longTermView, String midTermView,
+                         String shortTermView) {
     }
 }

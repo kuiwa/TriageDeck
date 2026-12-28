@@ -24,17 +24,25 @@ public class AdviceRepository extends InvestRepoSupport {
     public InvestRecords.Advice insertAdvice(String ownerId, String symbol, String triggerType,
                                              UUID triggerRuleId, BigDecimal triggerPrice,
                                              String quoteSnapshot, String ruleSnapshot,
+                                             String contextSnapshot, String systemPromptSnapshot,
+                                             String userPromptSnapshot, String dataQuality,
                                              UUID promptVersionId, UUID iterationId, String action,
                                              BigDecimal confidence, String summary, String reasons,
-                                             String risks, String model) {
+                                             String risks, String model, String longTermView,
+                                             String midTermView, String shortTermView) {
         UUID id = UUID.randomUUID();
         jdbc.update("insert into invest_advice (id, owner_id, symbol, trigger_type, trigger_rule_id, "
-                        + "trigger_price, quote_snapshot, rule_snapshot, prompt_version_id, iteration_id, "
-                        + "action, confidence, summary, reasons, risks, model) "
-                        + "values (?, ?, ?, ?, ?, ?, cast(? as jsonb), cast(? as jsonb), ?, ?, ?, ?, ?, "
-                        + "cast(? as jsonb), cast(? as jsonb), ?)",
+                        + "trigger_price, quote_snapshot, rule_snapshot, context_snapshot, "
+                        + "system_prompt_snapshot, user_prompt_snapshot, data_quality, prompt_version_id, "
+                        + "iteration_id, action, confidence, summary, reasons, risks, model, "
+                        + "long_term_view, mid_term_view, short_term_view) "
+                        + "values (?, ?, ?, ?, ?, ?, cast(? as jsonb), cast(? as jsonb), cast(? as jsonb), "
+                        + "?, ?, cast(? as jsonb), ?, ?, ?, ?, ?, cast(? as jsonb), cast(? as jsonb), ?, "
+                        + "?, ?, ?)",
                 id, ownerId, symbol, triggerType, triggerRuleId, triggerPrice, quoteSnapshot, ruleSnapshot,
-                promptVersionId, iterationId, action, confidence, summary, reasons, risks, model);
+                contextSnapshot, systemPromptSnapshot, userPromptSnapshot, dataQuality, promptVersionId,
+                iterationId, action, confidence, summary, reasons, risks, model, longTermView,
+                midTermView, shortTermView);
         return findAdvice(ownerId, id).orElseThrow();
     }
 
@@ -103,10 +111,14 @@ public class AdviceRepository extends InvestRepoSupport {
         return new InvestRecords.Advice(uuid(rs, "id"), rs.getString("symbol"),
                 rs.getString("trigger_type"), uuid(rs, "trigger_rule_id"), dec(rs, "trigger_price"),
                 rs.getString("quote_snapshot"), rs.getString("rule_snapshot"),
+                rs.getString("context_snapshot"), rs.getString("system_prompt_snapshot"),
+                rs.getString("user_prompt_snapshot"), rs.getString("data_quality"),
                 uuid(rs, "prompt_version_id"), uuid(rs, "iteration_id"), rs.getString("action"),
                 dec(rs, "confidence"), rs.getString("summary"), rs.getString("reasons"),
-                rs.getString("risks"), rs.getString("model"), rs.getString("eval_status"),
-                rs.getString("human_label"), rs.getString("feedback_note"), instant(rs, "created_at"));
+                rs.getString("risks"), rs.getString("model"), rs.getString("long_term_view"),
+                rs.getString("mid_term_view"), rs.getString("short_term_view"),
+                rs.getString("eval_status"), rs.getString("human_label"),
+                rs.getString("feedback_note"), instant(rs, "created_at"));
     }
 
     private InvestRecords.AdviceEval mapEval(java.sql.ResultSet rs) throws java.sql.SQLException {

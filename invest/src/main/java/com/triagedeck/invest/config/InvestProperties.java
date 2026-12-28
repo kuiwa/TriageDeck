@@ -54,8 +54,9 @@ public class InvestProperties {
         private Duration pollInterval = Duration.ofSeconds(5);
         private Duration cacheTtl = Duration.ofSeconds(30);
         private Duration requestTimeout = Duration.ofSeconds(5);
-        private int historyDays = 730;
+        private int historyDays = 3650;
         private int minuteRetentionDays = 30;
+        private int contextMaxChars = 48000;
 
         public boolean isEnabled() {
             return enabled;
@@ -119,6 +120,14 @@ public class InvestProperties {
 
         public void setMinuteRetentionDays(int minuteRetentionDays) {
             this.minuteRetentionDays = minuteRetentionDays;
+        }
+
+        public int getContextMaxChars() {
+            return contextMaxChars;
+        }
+
+        public void setContextMaxChars(int contextMaxChars) {
+            this.contextMaxChars = contextMaxChars;
         }
     }
 

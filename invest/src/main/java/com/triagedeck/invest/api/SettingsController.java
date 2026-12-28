@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.triagedeck.invest.service.AdviceService;
 import com.triagedeck.invest.service.SettingsService;
 import com.triagedeck.platform.security.RequirePermission;
 import com.triagedeck.security.auth.CurrentActor;
@@ -23,9 +24,18 @@ import com.triagedeck.security.auth.CurrentActor;
 public class SettingsController {
 
     private final SettingsService settingsService;
+    private final AdviceService adviceService;
 
-    public SettingsController(SettingsService settingsService) {
+    public SettingsController(SettingsService settingsService, AdviceService adviceService) {
         this.settingsService = settingsService;
+        this.adviceService = adviceService;
+    }
+
+    @PostMapping("/prompt-versions/preview")
+    @RequirePermission(obj = "invest", act = "read")
+    public InvestViews.PromptPreviewView previewPrompt(@AuthenticationPrincipal CurrentActor actor,
+                                                       @RequestBody InvestRequests.PromptPreviewRequest request) {
+        return adviceService.previewPrompt(actor.subject(), request);
     }
 
     @GetMapping("/ai-setting")

@@ -91,6 +91,13 @@ function AdviceCard({ advice, onMessage }: { advice: AdviceView; onMessage: (mes
         </div>
       </div>
       <p className="inv-advice-summary">{advice.summary}</p>
+      {(advice.longTermView || advice.midTermView || advice.shortTermView) && (
+        <div className="inv-term-views">
+          {advice.longTermView && <div><h4>长期位置</h4><p>{advice.longTermView}</p></div>}
+          {advice.midTermView && <div><h4>中期趋势</h4><p>{advice.midTermView}</p></div>}
+          {advice.shortTermView && <div><h4>短期波段</h4><p>{advice.shortTermView}</p></div>}
+        </div>
+      )}
       <div className="inv-two-col inv-advice-detail">
         <div>
           <h4>理由</h4>
@@ -113,21 +120,39 @@ function AdviceCard({ advice, onMessage }: { advice: AdviceView; onMessage: (mes
           ))}
         </div>
       )}
-      {(advice.systemPrompt || advice.userTemplate) && (
+      {(advice.systemPromptSnapshot || advice.userPromptSnapshot || advice.systemPrompt) && (
         <details className="inv-prompt-detail">
           <summary>
-            查看 AI 提示词{advice.promptVersionName ? `（${advice.promptVersionName}）` : ""}
+            查看本次完整提示词{advice.promptVersionName ? `（${advice.promptVersionName}）` : ""}
           </summary>
-          {advice.systemPrompt && (
+          {(advice.systemPromptSnapshot || advice.systemPrompt) && (
             <>
-              <h4>System 提示词</h4>
-              <pre className="inv-pre">{advice.systemPrompt}</pre>
+              <h4>System 提示词（实际发送）</h4>
+              <pre className="inv-pre">{advice.systemPromptSnapshot || advice.systemPrompt}</pre>
             </>
           )}
-          {advice.userTemplate && (
+          {advice.userPromptSnapshot && (
+            <>
+              <h4>User 提示词（渲染后实际发送）</h4>
+              <pre className="inv-pre">{advice.userPromptSnapshot}</pre>
+            </>
+          )}
+          {!advice.userPromptSnapshot && advice.userTemplate && (
             <>
               <h4>User 模板</h4>
               <pre className="inv-pre">{advice.userTemplate}</pre>
+            </>
+          )}
+          {advice.contextSnapshot && advice.contextSnapshot !== "{}" && (
+            <>
+              <h4>上下文快照 JSON</h4>
+              <pre className="inv-pre">{advice.contextSnapshot}</pre>
+            </>
+          )}
+          {advice.dataQuality && advice.dataQuality !== "{}" && (
+            <>
+              <h4>数据质量</h4>
+              <pre className="inv-pre">{advice.dataQuality}</pre>
             </>
           )}
         </details>

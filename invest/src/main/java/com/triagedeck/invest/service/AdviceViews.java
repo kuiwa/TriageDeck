@@ -22,11 +22,15 @@ final class AdviceViews {
                 e.horizonDays(), e.evalDate(), e.endPrice(), e.returnPct(), e.maxRunupPct(),
                 e.maxDrawdownPct(), e.correct())).toList();
         String promptName = prompt.map(p -> "v" + p.versionNo() + " " + p.name()).orElse("");
-        String systemPrompt = prompt.map(InvestRecords.PromptVersion::systemPrompt).orElse("");
+        String systemPrompt = advice.systemPromptSnapshot() != null && !advice.systemPromptSnapshot().isBlank()
+                ? advice.systemPromptSnapshot()
+                : prompt.map(InvestRecords.PromptVersion::systemPrompt).orElse("");
         String userTemplate = prompt.map(InvestRecords.PromptVersion::userTemplate).orElse("");
         return new InvestViews.AdviceView(advice.id(), advice.symbol(), advice.triggerType(),
                 advice.triggerRuleId(), advice.triggerPrice(), advice.quoteSnapshot(),
                 advice.ruleSnapshot(), advice.promptVersionId(), promptName, systemPrompt, userTemplate,
+                advice.systemPromptSnapshot(), advice.userPromptSnapshot(), advice.contextSnapshot(),
+                advice.dataQuality(), advice.longTermView(), advice.midTermView(), advice.shortTermView(),
                 advice.iterationId(), advice.action(),
                 advice.confidence(), advice.summary(), list(advice.reasons(), objectMapper),
                 list(advice.risks(), objectMapper), advice.model(), advice.evalStatus(),

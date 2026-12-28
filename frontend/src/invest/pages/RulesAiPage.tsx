@@ -134,6 +134,9 @@ function AiSettingSection() {
         autoIterationReview: form.autoIterationReview, dailySummaryEnabled: form.dailySummaryEnabled,
         dailySummaryTime: form.dailySummaryTime, cooldownSeconds: form.cooldownSeconds,
         notifyEnabled: form.notifyEnabled, modelId: form.modelId,
+        investmentHorizon: form.investmentHorizon, riskTolerance: form.riskTolerance,
+        maxSingleWeightPct: form.maxSingleWeightPct, maxDrawdownPct: form.maxDrawdownPct,
+        historyYears: form.historyYears,
       });
     },
     onSuccess: () => {
@@ -171,6 +174,37 @@ function AiSettingSection() {
           <input className="inv-input" value={form.modelId}
             onChange={(e) => setForm({ ...form, modelId: e.target.value })} placeholder="如 siliconflow" />
         </label>
+        <label className="inv-inline-label">投资期限
+          <select className="inv-select" value={form.investmentHorizon}
+            onChange={(e) => setForm({ ...form, investmentHorizon: e.target.value })}>
+            <option value="BOTH">中长期为主，兼顾波段</option>
+            <option value="LONG_TERM">中长期</option>
+            <option value="SWING">短期波段</option>
+          </select>
+        </label>
+        <label className="inv-inline-label">风险承受
+          <select className="inv-select" value={form.riskTolerance}
+            onChange={(e) => setForm({ ...form, riskTolerance: e.target.value })}>
+            <option value="LOW">保守</option>
+            <option value="MEDIUM">平衡</option>
+            <option value="HIGH">进取</option>
+          </select>
+        </label>
+        <label className="inv-inline-label">单票仓位上限 %
+          <input className="inv-input inv-input-sm" type="number" min="0" max="100" step="1"
+            value={form.maxSingleWeightPct}
+            onChange={(e) => setForm({ ...form, maxSingleWeightPct: Number(e.target.value) })} />
+        </label>
+        <label className="inv-inline-label">最大回撤容忍 %
+          <input className="inv-input inv-input-sm" type="number" min="0" max="100" step="1"
+            value={form.maxDrawdownPct}
+            onChange={(e) => setForm({ ...form, maxDrawdownPct: Number(e.target.value) })} />
+        </label>
+        <label className="inv-inline-label">历史分析年数
+          <input className="inv-input inv-input-sm" type="number" min="1" max="20"
+            value={form.historyYears}
+            onChange={(e) => setForm({ ...form, historyYears: Number(e.target.value) })} />
+        </label>
         <button type="button" className="inv-btn inv-btn-primary" disabled={save.isPending} onClick={() => save.mutate()}>保存设置</button>
       </div>
       {message && <p className="inv-hint">{message}</p>}
@@ -195,6 +229,8 @@ function PromptSection() {
   const [systemPrompt, setSystemPrompt] = useState("");
   const [userTemplate, setUserTemplate] = useState("");
   const [note, setNote] = useState("");
+  const [previewSymbol, setPreviewSymbol] = useState("sh000001");
+  const [preview, setPreview] = useState<{ name: string; systemPrompt: string; userPrompt: string; context: string } | null>(null);
   const prompts = useQuery({ queryKey: ["invest", "prompts"], queryFn: () => investApi.prompts() });
 
   const refresh = () => {
@@ -225,6 +261,23 @@ function PromptSection() {
     onSuccess: () => { setMessage("提示词版本已删除"); refresh(); },
     onError: (err) => setMessage(investErrorMessage(err)),
   });
+  const previewMutation = useMutation({
+    mutationFn: (payload: { symbol: string; promptVersionId?: string | null; systemPrompt?: string; userTemplate?: string }) =>
+      investApi.previewPrompt(payload),
+    onSuccess: (result) => {
+      setPreview({ name: result.promptVersionName, systemPrompt: result.systemPrompt,
+        userPrompt: result.userPrompt, context: result.context });
+    },
+    onError: (err) => setMessage(investErrorMessage(err)),
+  });
+  const runPreview = (promptId?: string) => {
+    if (!previewSymbol.trim()) { setMessage("请先填写预览股票代码"); return; }
+    if (!promptId && systemPrompt.trim() && userTemplate.trim()) {
+      previewMutation.mutate({ symbol: previewSymbol.trim(), systemPrompt, userTemplate });
+    } else {
+      previewMutation.mutate({ symbol: previewSymbol.trim(), promptVersionId: promptId ?? null });
+    }
+  };
 
   return (
     <section className="inv-card">
@@ -239,11 +292,45 @@ function PromptSection() {
         <label>System 提示词<textarea className="inv-textarea" rows={4} value={systemPrompt} onChange={(e) => setSystemPrompt(e.target.value)} /></label>
         <label>User 模板（用 <code>{"{{context}}"}</code> 插入行情/持仓数据）<textarea className="inv-textarea" rows={5} value={userTemplate} onChange={(e) => setUserTemplate(e.target.value)} /></label>
         <div className="inv-form-actions">
+          <span className="inv-muted inv-small inv-grow">
+            可用占位符：{"{{context}}"} {"{{longTerm}}"} {"{{midTerm}}"} {"{{shortTerm}}"} {"{{valuation}}"} {"{{benchmark}}"} {"{{position}}"} {"{{historyFeedback}}"} {"{{dataQuality}}"} {"{{userNote}}"}
+          </span>
           {editingId && <button type="button" className="inv-btn inv-btn-ghost" onClick={resetForm}>取消编辑</button>}
           <button type="button" className="inv-btn inv-btn-primary" disabled={save.isPending || !name.trim() || !systemPrompt.trim() || !userTemplate.trim()}
             onClick={() => save.mutate()}>{editingId ? "保存修改" : "保存为新版本"}</button>
         </div>
       </div>
+      <div className="inv-form-row inv-preview-row">
+        <label className="inv-inline-label">预览标的
+          <SymbolSearch
+            value={previewSymbol}
+            onChange={(next) => setPreviewSymbol(next)}
+            onSelect={(item) => setPreviewSymbol(item.symbol)}
+            placeholder="如 sh000001 / 600519 / 00700"
+            actionLabel="选择"
+          />
+        </label>
+        <button type="button" className="inv-btn" disabled={previewMutation.isPending}
+          onClick={() => runPreview(editingId ?? undefined)}>
+          {previewMutation.isPending ? "渲染中…" : "预览渲染后的完整提示词"}
+        </button>
+      </div>
+      {preview && (
+        <div className="inv-preview-box">
+          <div className="inv-prompt-head">
+            <strong>完整提示词预览（{preview.name}）</strong>
+            <span className="inv-muted inv-small">预览不调用模型，不写建议记录</span>
+          </div>
+          <h4>System 提示词</h4>
+          <pre className="inv-pre">{preview.systemPrompt}</pre>
+          <h4>User 提示词（渲染后实际发送）</h4>
+          <pre className="inv-pre">{preview.userPrompt}</pre>
+          <details>
+            <summary className="inv-link">展开上下文 JSON</summary>
+            <pre className="inv-pre">{preview.context}</pre>
+          </details>
+        </div>
+      )}
       {message && <p className="inv-hint">{message}</p>}
       <div className="inv-prompt-list">
         {(prompts.data ?? []).map((prompt) => (
@@ -258,6 +345,7 @@ function PromptSection() {
             <div className="inv-action-group">
               {!prompt.active && <button type="button" className="inv-btn inv-btn-sm inv-btn-primary" onClick={() => activate.mutate(prompt.id)}>设为当前</button>}
               <button type="button" className="inv-btn inv-btn-sm" onClick={() => startEdit(prompt)}>编辑</button>
+              <button type="button" className="inv-btn inv-btn-sm" onClick={() => runPreview(prompt.id)}>预览完整提示词</button>
               {!prompt.active && <button type="button" className="inv-btn inv-btn-sm inv-btn-ghost" onClick={() => remove.mutate(prompt.id)}>删除</button>}
             </div>
           </div>

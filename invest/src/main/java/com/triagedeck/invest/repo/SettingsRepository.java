@@ -21,7 +21,8 @@ public class SettingsRepository extends InvestRepoSupport {
     public Optional<InvestRecords.AiSetting> findSetting(String ownerId) {
         return jdbc.query("select owner_id, enabled, trigger_on_rule, auto_iteration_review, "
                         + "daily_summary_enabled, daily_summary_time, cooldown_seconds, notify_enabled, "
-                        + "model_id, active_prompt_version_id, created_at, updated_at "
+                        + "model_id, active_prompt_version_id, investment_horizon, risk_tolerance, "
+                        + "max_single_weight_pct, max_drawdown_pct, history_years, created_at, updated_at "
                         + "from invest_ai_setting where owner_id = ?",
                 (rs, n) -> mapSetting(rs), ownerId).stream().findFirst();
     }
@@ -34,14 +35,19 @@ public class SettingsRepository extends InvestRepoSupport {
     public InvestRecords.AiSetting updateSetting(String ownerId, boolean enabled, boolean triggerOnRule,
                                                   boolean autoIterationReview, boolean dailySummaryEnabled,
                                                   String dailySummaryTime, int cooldownSeconds,
-                                                  boolean notifyEnabled, String modelId) {
+                                                  boolean notifyEnabled, String modelId,
+                                                  String investmentHorizon, String riskTolerance,
+                                                  java.math.BigDecimal maxSingleWeightPct,
+                                                  java.math.BigDecimal maxDrawdownPct, int historyYears) {
         ensureSetting(ownerId);
         jdbc.update("update invest_ai_setting set enabled = ?, trigger_on_rule = ?, "
                         + "auto_iteration_review = ?, daily_summary_enabled = ?, daily_summary_time = ?, "
-                        + "cooldown_seconds = ?, notify_enabled = ?, model_id = ?, updated_at = now() "
-                        + "where owner_id = ?",
+                        + "cooldown_seconds = ?, notify_enabled = ?, model_id = ?, investment_horizon = ?, "
+                        + "risk_tolerance = ?, max_single_weight_pct = ?, max_drawdown_pct = ?, "
+                        + "history_years = ?, updated_at = now() where owner_id = ?",
                 enabled, triggerOnRule, autoIterationReview, dailySummaryEnabled, dailySummaryTime,
-                cooldownSeconds, notifyEnabled, modelId, ownerId);
+                cooldownSeconds, notifyEnabled, modelId, investmentHorizon, riskTolerance,
+                maxSingleWeightPct, maxDrawdownPct, historyYears, ownerId);
         return findSetting(ownerId).orElseThrow();
     }
 
@@ -54,7 +60,9 @@ public class SettingsRepository extends InvestRepoSupport {
     public List<InvestRecords.AiSetting> listAllSettings() {
         return jdbc.query("select owner_id, enabled, trigger_on_rule, auto_iteration_review, "
                         + "daily_summary_enabled, daily_summary_time, cooldown_seconds, notify_enabled, "
-                        + "model_id, active_prompt_version_id, created_at, updated_at from invest_ai_setting",
+                        + "model_id, active_prompt_version_id, investment_horizon, risk_tolerance, "
+                        + "max_single_weight_pct, max_drawdown_pct, history_years, created_at, updated_at "
+                        + "from invest_ai_setting",
                 (rs, n) -> mapSetting(rs));
     }
 
@@ -110,8 +118,10 @@ public class SettingsRepository extends InvestRepoSupport {
                 rs.getBoolean("trigger_on_rule"), rs.getBoolean("auto_iteration_review"),
                 rs.getBoolean("daily_summary_enabled"), rs.getString("daily_summary_time"),
                 rs.getInt("cooldown_seconds"), rs.getBoolean("notify_enabled"), rs.getString("model_id"),
-                uuid(rs, "active_prompt_version_id"), instant(rs, "created_at"),
-                instant(rs, "updated_at"));
+                uuid(rs, "active_prompt_version_id"), rs.getString("investment_horizon"),
+                rs.getString("risk_tolerance"), dec(rs, "max_single_weight_pct"),
+                dec(rs, "max_drawdown_pct"), rs.getInt("history_years"),
+                instant(rs, "created_at"), instant(rs, "updated_at"));
     }
 
     private InvestRecords.PromptVersion mapPrompt(java.sql.ResultSet rs) throws java.sql.SQLException {

@@ -33,6 +33,11 @@ export function OverviewPage({ onOpenSymbol, onNavigate }: Props) {
     onSuccess: () => { setMessage("已移除自选"); invalidate(); },
     onError: (err) => setMessage(investErrorMessage(err)),
   });
+  const syncHistory = useMutation({
+    mutationFn: (symbol: string) => investApi.syncHistory(symbol),
+    onSuccess: (result) => setMessage(`${result.symbol} 历史数据同步中，稍后自动完成`),
+    onError: (err) => setMessage(investErrorMessage(err)),
+  });
 
   const summary = portfolio.data;
   const totalPnlAll = (summary?.totalPnl ?? 0) + (summary?.realizedPnl ?? 0);
@@ -102,6 +107,8 @@ export function OverviewPage({ onOpenSymbol, onNavigate }: Props) {
                     {quote?.stale && <span className="inv-stale">数据可能延迟</span>}
                   </div>
                 </button>
+                <button type="button" className="inv-sync-btn" title="重新同步近 10 年历史数据"
+                  onClick={() => syncHistory.mutate(item.symbol)}>同步历史</button>
                 <button type="button" className="inv-icon-btn" title="移除自选" onClick={() => removeWatch.mutate(item.id)}>×</button>
               </div>
             );

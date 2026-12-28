@@ -43,7 +43,9 @@ class InvestMigrationIT {
                 "invest_watchlist", "invest_trade", "invest_position", "invest_alert_rule",
                 "invest_ai_setting", "invest_prompt_version", "invest_advice", "invest_advice_eval",
                 "invest_iteration", "invest_iteration_proposal", "invest_quote_daily",
-                "invest_quote_minute", "invest_notification", "invest_notify_channel");
+                "invest_quote_minute", "invest_notification", "invest_notify_channel",
+                "invest_quote_daily_raw", "invest_quote_indicator", "invest_valuation_daily",
+                "invest_history_sync");
     }
 
     @Test

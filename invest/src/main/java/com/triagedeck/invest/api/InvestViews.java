@@ -63,7 +63,8 @@ public final class InvestViews {
     public record AiSettingView(boolean enabled, boolean triggerOnRule, boolean autoIterationReview,
                                 boolean dailySummaryEnabled, String dailySummaryTime, int cooldownSeconds,
                                 boolean notifyEnabled, String modelId, UUID activePromptVersionId,
-                                String activePromptName) {
+                                String activePromptName, String investmentHorizon, String riskTolerance,
+                                BigDecimal maxSingleWeightPct, BigDecimal maxDrawdownPct, int historyYears) {
     }
 
     public record PromptVersionView(UUID id, int versionNo, String name, String systemPrompt,
@@ -73,10 +74,26 @@ public final class InvestViews {
     public record AdviceView(UUID id, String symbol, String triggerType, UUID triggerRuleId,
                              BigDecimal triggerPrice, String quoteSnapshot, String ruleSnapshot,
                              UUID promptVersionId, String promptVersionName, String systemPrompt,
-                             String userTemplate, UUID iterationId, String action, BigDecimal confidence,
-                             String summary, List<String> reasons, List<String> risks, String model,
-                             String evalStatus, String humanLabel, String feedbackNote, Instant createdAt,
-                             List<EvalView> evals, boolean pending) {
+                             String userTemplate, String systemPromptSnapshot, String userPromptSnapshot,
+                             String contextSnapshot, String dataQuality, String longTermView,
+                             String midTermView, String shortTermView, UUID iterationId, String action,
+                             BigDecimal confidence, String summary, List<String> reasons, List<String> risks,
+                             String model, String evalStatus, String humanLabel, String feedbackNote,
+                             Instant createdAt, List<EvalView> evals, boolean pending) {
+    }
+
+    public record PromptPreviewView(String promptVersionName, String systemPrompt, String userPrompt,
+                                    String context, String dataQuality) {
+    }
+
+    public record SnapshotView(String symbol, LocalDate tradeDate, String benchmarkSymbol, String metrics,
+                               LocalDate valuationDate, BigDecimal peTtm, BigDecimal pb,
+                               BigDecimal dividendYield, BigDecimal pePct5y, BigDecimal pbPct5y) {
+    }
+
+    public record HistorySyncView(String symbol, String status, int years, int qfqBars, int rawBars,
+                                  LocalDate earliestDate, LocalDate latestDate, String lastError,
+                                  Instant requestedAt, Instant startedAt, Instant finishedAt) {
     }
 
     public record EvalView(int horizonDays, LocalDate evalDate, BigDecimal endPrice, BigDecimal returnPct,

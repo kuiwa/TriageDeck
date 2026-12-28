@@ -101,45 +101,79 @@ public class TencentQuoteAdapter extends HttpQuoteSupport implements QuoteProvid
 
     @Override
     public List<InvestRecords.DailyBar> historyDaily(String symbol, LocalDate from, LocalDate to) {
+        return fetchHistory(symbol, from, to, "qfq");
+    }
+
+    @Override
+    public List<InvestRecords.DailyBar> historyDailyRaw(String symbol, LocalDate from, LocalDate to) {
+        return fetchHistory(symbol, from, to, "");
+    }
+
+    /** 按结束日期向前翻页拉取（腾讯单次最多 800 根），用于回补 10 年日线。 */
+    private List<InvestRecords.DailyBar> fetchHistory(String symbol, LocalDate from, LocalDate to, String adjust) {
         String normalized = Symbols.normalize(symbol);
-        List<InvestRecords.DailyBar> bars = new ArrayList<>();
-        try {
-            String url = "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=" + normalized
-                    + ",day,,,800,qfq";
-            byte[] bytes = getBytes(url, "https://gu.qq.com");
-            JsonNode root = objectMapper.readTree(new String(bytes, java.nio.charset.StandardCharsets.UTF_8));
-            JsonNode rows = root.path("data").path(normalized).path("qfqday");
-            if (!rows.isArray() || rows.isEmpty()) {
-                rows = root.path("data").path(normalized).path("day");
-            }
-            if (!rows.isArray()) {
-                return bars;
-            }
-            BigDecimal prevClose = BigDecimal.ZERO;
-            for (JsonNode row : rows) {
-                if (!row.isArray() || row.size() < 6) {
-                    continue;
+        LocalDate today = LocalDate.now(ZONE);
+        LocalDate start = from == null ? today.minusYears(10) : from;
+        LocalDate cursor = to == null || to.isAfter(today) ? today : to;
+        java.util.Map<LocalDate, InvestRecords.DailyBar> merged = new java.util.TreeMap<>();
+        for (int loop = 0; loop < 15 && !cursor.isBefore(start); loop++) {
+            try {
+                String url = "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=" + normalized
+                        + ",day," + start + "," + cursor + ",640," + adjust;
+                byte[] bytes = getBytes(url, "https://gu.qq.com");
+                JsonNode root = objectMapper.readTree(new String(bytes, java.nio.charset.StandardCharsets.UTF_8));
+                JsonNode data = root.path("data").path(normalized);
+                JsonNode rows = data.path(adjust.isEmpty() ? "day" : adjust + "day");
+                if (!rows.isArray() || rows.isEmpty()) {
+                    rows = data.path("day");
                 }
-                LocalDate date = LocalDate.parse(row.get(0).asText());
-                if ((from != null && date.isBefore(from)) || (to != null && date.isAfter(to))) {
-                    continue;
+                if (!rows.isArray() || rows.isEmpty()) {
+                    break;
                 }
-                BigDecimal open = parseDecimal(row.get(1).asText());
-                BigDecimal close = parseDecimal(row.get(2).asText());
-                BigDecimal high = parseDecimal(row.get(3).asText());
-                BigDecimal low = parseDecimal(row.get(4).asText());
-                BigDecimal volume = parseDecimal(row.get(5).asText());
-                if (prevClose.signum() <= 0) {
-                    prevClose = open.signum() > 0 ? open : close;
+                LocalDate earliest = null;
+                for (JsonNode row : rows) {
+                    if (!row.isArray() || row.size() < 6) {
+                        continue;
+                    }
+                    LocalDate date;
+                    try {
+                        date = LocalDate.parse(row.get(0).asText());
+                    } catch (Exception exception) {
+                        continue;
+                    }
+                    if (date.isBefore(start) || date.isAfter(cursor)) {
+                        continue;
+                    }
+                    if (earliest == null || date.isBefore(earliest)) {
+                        earliest = date;
+                    }
+                    merged.computeIfAbsent(date, key -> new InvestRecords.DailyBar(normalized, date,
+                            parseDecimal(row.get(1).asText()), parseDecimal(row.get(3).asText()),
+                            parseDecimal(row.get(4).asText()), parseDecimal(row.get(2).asText()),
+                            BigDecimal.ZERO, parseDecimal(row.get(5).asText()), BigDecimal.ZERO,
+                            BigDecimal.ZERO, name()));
                 }
-                bars.add(new InvestRecords.DailyBar(normalized, date, open, high, low, close,
-                        prevClose, volume, BigDecimal.ZERO, changePct(close, prevClose), name()));
-                prevClose = close;
+                if (earliest == null || !earliest.isAfter(start)) {
+                    break;
+                }
+                cursor = earliest.minusDays(1);
+            } catch (Exception exception) {
+                break;
             }
-        } catch (Exception ignored) {
-            return bars;
         }
-        return bars;
+        List<InvestRecords.DailyBar> result = new ArrayList<>();
+        BigDecimal prevClose = BigDecimal.ZERO;
+        for (InvestRecords.DailyBar bar : merged.values()) {
+            BigDecimal prev = prevClose;
+            if (prev.signum() <= 0) {
+                prev = bar.open().signum() > 0 ? bar.open() : bar.close();
+            }
+            result.add(new InvestRecords.DailyBar(bar.symbol(), bar.tradeDate(), bar.open(), bar.high(),
+                    bar.low(), bar.close(), prev, bar.volume(), bar.amount(),
+                    changePct(bar.close(), prev), name()));
+            prevClose = bar.close();
+        }
+        return result;
     }
 
     private static Instant parseTime(String raw) {

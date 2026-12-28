@@ -2,6 +2,7 @@ package com.triagedeck.invest.api;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.UUID;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
@@ -32,7 +33,14 @@ public final class InvestRequests {
 
     public record AiSettingRequest(Boolean enabled, Boolean triggerOnRule, Boolean autoIterationReview,
                                    Boolean dailySummaryEnabled, String dailySummaryTime,
-                                   Integer cooldownSeconds, Boolean notifyEnabled, String modelId) {
+                                   Integer cooldownSeconds, Boolean notifyEnabled, String modelId,
+                                   String investmentHorizon, String riskTolerance,
+                                   BigDecimal maxSingleWeightPct, BigDecimal maxDrawdownPct,
+                                   Integer historyYears) {
+    }
+
+    public record PromptPreviewRequest(String symbol, UUID promptVersionId, String systemPrompt,
+                                       String userTemplate, String note) {
     }
 
     public record PromptRequest(String name, String systemPrompt, String userTemplate, String note) {

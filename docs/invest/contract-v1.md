@@ -17,7 +17,7 @@
 - `NotifyChannelType`：`IN_APP`、`BROWSER`、`DINGTALK`、`WECOM`、`SERVERCHAN`
 - `NotifyStatus`：`PENDING`、`SENT`、`FAILED`
 
-## 2. 表（14 张，仅新增）
+## 2. 表（V30 的 14 张 + V33 的 4 张：invest_quote_daily_raw / invest_quote_indicator / invest_valuation_daily / invest_history_sync）
 
 见 `V30__invest.sql`；管理审计扩展见 `V31__audit_invest_actions.sql`。所有用户业务表带 `owner_id`（JWT `sub`）；`invest_quote_daily` / `invest_quote_minute` 全局共享。`invest_advice` 的 `quote_snapshot`/`rule_snapshot`/`reasons`/`risks` 为 JSONB；`invest_iteration.metrics_baseline`/`metrics_followup`/`llm_diagnosis`/`llm_retro` 为 JSONB。
 
@@ -31,6 +31,10 @@
 | GET | `/instruments/search?keyword=` | 标的搜索 |
 | GET | `/quotes?symbols=a,b` | 批量实时行情 |
 | GET | `/history?symbol=&period=daily\|minute1\|minute5&from=&to=` | 历史 K 线/分时 |
+| POST | `/instruments/{symbol}/sync-history` | 手动同步近 10 年历史数据（RAW+前复权）并计算指标/估值 |
+| GET | `/instruments/{symbol}/sync-status` | 历史同步状态 |
+| GET | `/instruments/{symbol}/snapshot` | 最新指标快照与估值 |
+| POST | `/prompt-versions/preview` | 渲染完整 system+user 提示词（不调用模型） |
 | GET/POST/PATCH/DELETE | `/watchlist` `/watchlist/{id}` | 自选 |
 | GET | `/portfolio` `/positions` | 组合总览 / 持仓 |
 | GET/POST | `/trades`；POST `/trades/{id}/reverse` | 流水 / 撤销补偿 |

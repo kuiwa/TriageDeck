@@ -134,6 +134,11 @@ export interface AiSettingView {
   modelId: string;
   activePromptVersionId: string | null;
   activePromptName: string;
+  investmentHorizon: string;
+  riskTolerance: string;
+  maxSingleWeightPct: number;
+  maxDrawdownPct: number;
+  historyYears: number;
 }
 
 export interface PromptVersionView {
@@ -169,6 +174,13 @@ export interface AdviceView {
   promptVersionName: string;
   systemPrompt: string;
   userTemplate: string;
+  systemPromptSnapshot: string;
+  userPromptSnapshot: string;
+  contextSnapshot: string;
+  dataQuality: string;
+  longTermView: string;
+  midTermView: string;
+  shortTermView: string;
   iterationId: string | null;
   action: string;
   confidence: number;
@@ -285,6 +297,41 @@ export interface AdminCreateUserView {
 
 export interface AdminResetPasswordView {
   temporaryPassword: string;
+}
+
+export interface PromptPreviewView {
+  promptVersionName: string;
+  systemPrompt: string;
+  userPrompt: string;
+  context: string;
+  dataQuality: string;
+}
+
+export interface HistorySyncView {
+  symbol: string;
+  status: string;
+  years: number;
+  qfqBars: number;
+  rawBars: number;
+  earliestDate: string | null;
+  latestDate: string | null;
+  lastError: string | null;
+  requestedAt: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+}
+
+export interface SnapshotView {
+  symbol: string;
+  tradeDate: string | null;
+  benchmarkSymbol: string;
+  metrics: string;
+  valuationDate: string | null;
+  peTtm: number | null;
+  pb: number | null;
+  dividendYield: number | null;
+  pePct5y: number | null;
+  pbPct5y: number | null;
 }
 
 export interface WebhookTestView {
@@ -431,6 +478,17 @@ export const investApi = {
     investFetch(`/api/invest/prompt-versions/${id}`, postInit(undefined, "DELETE")).then((r) => json<void>(r, "PROMPT_DELETE_FAILED")),
   activatePrompt: (id: string) =>
     investFetch(`/api/invest/prompt-versions/${id}/activate`, postInit()).then((r) => json<PromptVersionView>(r, "PROMPT_ACTIVATE_FAILED")),
+  previewPrompt: (body: { symbol: string; promptVersionId?: string | null; systemPrompt?: string; userTemplate?: string }) =>
+    investFetch("/api/invest/prompt-versions/preview", postInit(body)).then((r) => json<PromptPreviewView>(r, "PROMPT_PREVIEW_FAILED")),
+  syncHistory: (symbol: string) =>
+    investFetch(`/api/invest/instruments/${encodeURIComponent(symbol)}/sync-history`, postInit())
+      .then((r) => json<HistorySyncView>(r, "SYNC_HISTORY_FAILED")),
+  syncStatus: (symbol: string) =>
+    investFetch(`/api/invest/instruments/${encodeURIComponent(symbol)}/sync-status`)
+      .then((r) => json<HistorySyncView | null>(r, "SYNC_STATUS_FAILED")),
+  snapshot: (symbol: string) =>
+    investFetch(`/api/invest/instruments/${encodeURIComponent(symbol)}/snapshot`)
+      .then((r) => json<SnapshotView>(r, "SNAPSHOT_FAILED")),
   advice: (symbol?: string) => {
     const q = symbol ? `?symbol=${encodeURIComponent(symbol)}&limit=100` : "?limit=100";
     return investFetch(`/api/invest/advice${q}`).then((r) => json<AdviceView[]>(r, "ADVICE_FAILED"));

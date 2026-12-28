@@ -6,7 +6,9 @@ import java.util.ArrayList;
 import java.util.List;
 
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -15,6 +17,7 @@ import com.triagedeck.invest.domain.InvestRecords;
 import com.triagedeck.invest.market.InstrumentCatalog;
 import com.triagedeck.invest.market.QuoteCollector;
 import com.triagedeck.invest.market.Symbols;
+import com.triagedeck.invest.service.HistorySyncService;
 import com.triagedeck.invest.provider.Instrument;
 import com.triagedeck.invest.provider.Quote;
 import com.triagedeck.platform.security.RequirePermission;
@@ -24,9 +27,39 @@ import com.triagedeck.platform.security.RequirePermission;
 public class MarketController {
 
     private final QuoteCollector quoteCollector;
+    private final HistorySyncService historySyncService;
 
-    public MarketController(QuoteCollector quoteCollector) {
+    public MarketController(QuoteCollector quoteCollector, HistorySyncService historySyncService) {
         this.quoteCollector = quoteCollector;
+        this.historySyncService = historySyncService;
+    }
+
+    @PostMapping("/instruments/{symbol}/sync-history")
+    @RequirePermission(obj = "invest", act = "write")
+    public InvestViews.HistorySyncView syncHistory(@PathVariable String symbol) {
+        historySyncService.requestSync(symbol);
+        return toSyncView(historySyncService.status(symbol));
+    }
+
+    @GetMapping("/instruments/{symbol}/sync-status")
+    @RequirePermission(obj = "invest", act = "read")
+    public InvestViews.HistorySyncView syncStatus(@PathVariable String symbol) {
+        return toSyncView(historySyncService.status(symbol));
+    }
+
+    @GetMapping("/instruments/{symbol}/snapshot")
+    @RequirePermission(obj = "invest", act = "read")
+    public InvestViews.SnapshotView snapshot(@PathVariable String symbol) {
+        return historySyncService.snapshot(symbol);
+    }
+
+    private static InvestViews.HistorySyncView toSyncView(com.triagedeck.invest.domain.InvestRecords.HistorySync sync) {
+        if (sync == null) {
+            return null;
+        }
+        return new InvestViews.HistorySyncView(sync.symbol(), sync.status(), sync.years(),
+                sync.qfqBars(), sync.rawBars(), sync.earliestDate(), sync.latestDate(),
+                sync.lastError(), sync.requestedAt(), sync.startedAt(), sync.finishedAt());
     }
 
     @GetMapping("/instruments/search")

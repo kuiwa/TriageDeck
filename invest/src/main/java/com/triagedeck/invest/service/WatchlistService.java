@@ -23,13 +23,13 @@ public class WatchlistService {
 
     private final WatchlistRepository repository;
     private final QuoteCollector quoteCollector;
-    private final TaskRunner taskRunner;
+    private final HistorySyncService historySyncService;
 
     public WatchlistService(WatchlistRepository repository, QuoteCollector quoteCollector,
-                            TaskRunner taskRunner) {
+                            HistorySyncService historySyncService) {
         this.repository = repository;
         this.quoteCollector = quoteCollector;
-        this.taskRunner = taskRunner;
+        this.historySyncService = historySyncService;
     }
 
     @Transactional(readOnly = true)
@@ -57,8 +57,7 @@ public class WatchlistService {
             throw InvestException.validation("标的类型只能是 STOCK 或 INDEX");
         }
         InvestRecords.WatchItem item = repository.add(ownerId, symbol, name, type);
-        String toBackfill = symbol;
-        taskRunner.run("invest_history_backfill", () -> quoteCollector.backfillDaily(toBackfill));
+        historySyncService.requestSync(symbol);
         return new InvestViews.WatchItemView(item.id(), item.symbol(), item.name(), item.type(),
                 item.sortOrder(), null);
     }

@@ -172,8 +172,9 @@ app:
       poll-interval: ${INVEST_QUOTE_POLL_INTERVAL:5s}
       cache-ttl: ${INVEST_QUOTE_CACHE_TTL:30s}
       request-timeout: ${INVEST_QUOTE_REQUEST_TIMEOUT:5s}
-      history-days: ${INVEST_HISTORY_DAYS:730}
+      history-days: ${INVEST_HISTORY_DAYS:3650}
       minute-retention-days: ${INVEST_MINUTE_RETENTION_DAYS:30}
+      context-max-chars: ${INVEST_CONTEXT_MAX_CHARS:48000}
     keycloak:
       base-url: ${KC_ADMIN_BASE_URL:http://localhost:8081}
       realm: triagedeck

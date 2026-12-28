@@ -32,6 +32,18 @@ class AdviceParserTest {
     }
 
     @Test
+    void should_parse_term_views() {
+        AdviceParser.Parsed parsed = parser.parse(
+                "{\"action\":\"HOLD\",\"confidence\":0.6,\"summary\":\"中性\","
+                        + "\"longTermView\":\"5年分位40%\",\"midTermView\":\"站上MA60\","
+                        + "\"shortTermView\":\"RSI 45\",\"reasons\":[\"r\"],\"risks\":[\"k\"]}");
+        assertThat(parsed).isNotNull();
+        assertThat(parsed.longTermView()).isEqualTo("5年分位40%");
+        assertThat(parsed.midTermView()).isEqualTo("站上MA60");
+        assertThat(parsed.shortTermView()).isEqualTo("RSI 45");
+    }
+
+    @Test
     void should_fallback_to_watch() {
         AdviceParser.Parsed fallback = parser.fallback("规则触发", "模型失败");
         assertThat(fallback.action()).isEqualTo("WATCH");

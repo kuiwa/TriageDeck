@@ -58,6 +58,30 @@ public class SettingsService {
             throw InvestException.validation("冷却时间需在 0 到 604800 秒之间");
         }
         String modelId = request.modelId() == null ? current.modelId() : request.modelId().trim();
+        String horizon = request.investmentHorizon() == null ? current.investmentHorizon()
+                : request.investmentHorizon().trim().toUpperCase();
+        if (!List.of("LONG_TERM", "SWING", "BOTH").contains(horizon)) {
+            throw InvestException.validation("投资期限只能是 LONG_TERM / SWING / BOTH");
+        }
+        String risk = request.riskTolerance() == null ? current.riskTolerance()
+                : request.riskTolerance().trim().toUpperCase();
+        if (!List.of("LOW", "MEDIUM", "HIGH").contains(risk)) {
+            throw InvestException.validation("风险承受等级只能是 LOW / MEDIUM / HIGH");
+        }
+        java.math.BigDecimal maxWeight = request.maxSingleWeightPct() == null
+                ? current.maxSingleWeightPct() : request.maxSingleWeightPct();
+        if (maxWeight.signum() < 0 || maxWeight.compareTo(java.math.BigDecimal.valueOf(100)) > 0) {
+            throw InvestException.validation("单票仓位上限需在 0~100 之间");
+        }
+        java.math.BigDecimal maxDrawdown = request.maxDrawdownPct() == null
+                ? current.maxDrawdownPct() : request.maxDrawdownPct();
+        if (maxDrawdown.signum() < 0 || maxDrawdown.compareTo(java.math.BigDecimal.valueOf(100)) > 0) {
+            throw InvestException.validation("最大回撤容忍需在 0~100 之间");
+        }
+        int historyYears = request.historyYears() == null ? current.historyYears() : request.historyYears();
+        if (historyYears < 1 || historyYears > 20) {
+            throw InvestException.validation("历史年数需在 1~20 之间");
+        }
         InvestRecords.AiSetting updated = repository.updateSetting(ownerId,
                 request.enabled() == null ? current.enabled() : request.enabled(),
                 request.triggerOnRule() == null ? current.triggerOnRule() : request.triggerOnRule(),
@@ -67,7 +91,7 @@ public class SettingsService {
                         : request.dailySummaryEnabled(),
                 dailyTime, cooldown,
                 request.notifyEnabled() == null ? current.notifyEnabled() : request.notifyEnabled(),
-                modelId);
+                modelId, horizon, risk, maxWeight, maxDrawdown, historyYears);
         return getSetting(ownerId);
     }
 
@@ -151,7 +175,9 @@ public class SettingsService {
         return new InvestViews.AiSettingView(setting.enabled(), setting.triggerOnRule(),
                 setting.autoIterationReview(), setting.dailySummaryEnabled(), setting.dailySummaryTime(),
                 setting.cooldownSeconds(), setting.notifyEnabled(), setting.modelId(),
-                setting.activePromptVersionId(), activeName);
+                setting.activePromptVersionId(), activeName, setting.investmentHorizon(),
+                setting.riskTolerance(), setting.maxSingleWeightPct(), setting.maxDrawdownPct(),
+                setting.historyYears());
     }
 
     private static InvestViews.PromptVersionView toPromptView(InvestRecords.PromptVersion prompt,

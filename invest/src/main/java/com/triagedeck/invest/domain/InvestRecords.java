@@ -31,7 +31,9 @@ public final class InvestRecords {
     public record AiSetting(String ownerId, boolean enabled, boolean triggerOnRule,
                             boolean autoIterationReview, boolean dailySummaryEnabled,
                             String dailySummaryTime, int cooldownSeconds, boolean notifyEnabled,
-                            String modelId, UUID activePromptVersionId, Instant createdAt, Instant updatedAt) {
+                            String modelId, UUID activePromptVersionId, String investmentHorizon,
+                            String riskTolerance, BigDecimal maxSingleWeightPct, BigDecimal maxDrawdownPct,
+                            int historyYears, Instant createdAt, Instant updatedAt) {
     }
 
     public record PromptVersion(UUID id, String ownerId, int versionNo, String name,
@@ -40,8 +42,10 @@ public final class InvestRecords {
 
     public record Advice(UUID id, String symbol, String triggerType, UUID triggerRuleId,
                          BigDecimal triggerPrice, String quoteSnapshot, String ruleSnapshot,
-                         UUID promptVersionId, UUID iterationId, String action, BigDecimal confidence,
-                         String summary, String reasons, String risks, String model,
+                         String contextSnapshot, String systemPromptSnapshot, String userPromptSnapshot,
+                         String dataQuality, UUID promptVersionId, UUID iterationId, String action,
+                         BigDecimal confidence, String summary, String reasons, String risks, String model,
+                         String longTermView, String midTermView, String shortTermView,
                          String evalStatus, String humanLabel, String feedbackNote, Instant createdAt) {
     }
 
@@ -67,6 +71,20 @@ public final class InvestRecords {
     public record DailyBar(String symbol, LocalDate tradeDate, BigDecimal open, BigDecimal high,
                            BigDecimal low, BigDecimal close, BigDecimal prevClose, BigDecimal volume,
                            BigDecimal amount, BigDecimal changePct, String source) {
+    }
+
+    public record IndicatorSnapshot(String symbol, LocalDate tradeDate, String benchmarkSymbol,
+                                    String metrics, Instant computedAt) {
+    }
+
+    public record Valuation(String symbol, LocalDate tradeDate, BigDecimal peTtm, BigDecimal pb,
+                            BigDecimal dividendYield, BigDecimal pePct5y, BigDecimal pbPct5y,
+                            String source, Instant fetchedAt) {
+    }
+
+    public record HistorySync(String symbol, String status, int years, int qfqBars, int rawBars,
+                              LocalDate earliestDate, LocalDate latestDate, String lastError,
+                              Instant requestedAt, Instant startedAt, Instant finishedAt) {
     }
 
     public record MinuteBar(String symbol, String period, Instant tradeTime, BigDecimal open,
