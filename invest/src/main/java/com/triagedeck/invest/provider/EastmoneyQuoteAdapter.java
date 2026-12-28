@@ -103,7 +103,8 @@ public class EastmoneyQuoteAdapter extends HttpQuoteSupport implements QuoteProv
             return etfCatalog;
         }
         try {
-            String js = getUtf8(java.net.URI.create(FUND_LIST_URL));
+            byte[] raw = getBytes(FUND_LIST_URL, "https://fund.eastmoney.com/");
+            String js = new String(raw, java.nio.charset.StandardCharsets.UTF_8);
             int start = js.indexOf('[');
             int end = js.lastIndexOf(']');
             if (start < 0 || end <= start) {
