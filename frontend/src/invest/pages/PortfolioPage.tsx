@@ -230,11 +230,6 @@ function HoldingRow({ holding, onOpenSymbol, onTrade, onDividend, onMessage }: {
     onSuccess: () => { onMessage("已撤销，生成补偿流水"); refresh(); },
     onError: (err) => onMessage(investErrorMessage(err)),
   });
-  const remove = useMutation({
-    mutationFn: () => investApi.removePosition(holding.symbol),
-    onSuccess: () => { onMessage(`已移除持仓 ${holding.symbol}（历史流水保留）`); refresh(); },
-    onError: (err) => onMessage(investErrorMessage(err)),
-  });
 
   return (
     <div className="inv-holding-card">
@@ -266,8 +261,6 @@ function HoldingRow({ holding, onOpenSymbol, onTrade, onDividend, onMessage }: {
           <button type="button" className="inv-btn inv-btn-ghost inv-btn-sm" onClick={() => setExpanded((value) => !value)}>
             {expanded ? "收起流水" : "交易流水"}
           </button>
-          <button type="button" className="inv-btn inv-btn-ghost inv-btn-sm" disabled={remove.isPending}
-            onClick={() => { if (window.confirm(`确认移除持仓 ${holding.symbol}？将生成清仓流水并保留历史。`)) remove.mutate(); }}>移除</button>
         </div>
       </div>
       {expanded && (
