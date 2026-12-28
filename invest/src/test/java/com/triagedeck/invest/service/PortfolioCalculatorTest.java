@@ -52,6 +52,24 @@ class PortfolioCalculatorTest {
     }
 
     @Test
+    void should_add_dividend_to_realized_pnl_without_changing_quantity() {
+        PortfolioCalculator.Calc result = PortfolioCalculator.dividend(calc("1000", "1.00", "5"), new BigDecimal("50"));
+        assertThat(result.quantity()).isEqualByComparingTo("1000");
+        assertThat(result.avgCost()).isEqualByComparingTo("1.00");
+        assertThat(result.realizedPnl()).isEqualByComparingTo("55");
+        PortfolioCalculator.Calc reversed = PortfolioCalculator.reverseDividend(result, new BigDecimal("50"));
+        assertThat(reversed.realizedPnl()).isEqualByComparingTo("5");
+    }
+
+    @Test
+    void should_reject_dividend_without_position() {
+        assertThatThrownBy(() -> PortfolioCalculator.dividend(calc("0", "0", "0"), new BigDecimal("10")))
+                .isInstanceOf(InvestException.class);
+        assertThatThrownBy(() -> PortfolioCalculator.dividend(calc("100", "1", "0"), BigDecimal.ZERO))
+                .isInstanceOf(InvestException.class);
+    }
+
+    @Test
     void should_clear_average_cost_when_position_closed() {
         PortfolioCalculator.Calc closed = PortfolioCalculator.adjust(calc("100", "10", "0"),
                 BigDecimal.ZERO, BigDecimal.ZERO);

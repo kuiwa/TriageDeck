@@ -139,6 +139,7 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
 .inv-btn-sm { padding: 5px 10px; font-size: 12px; border-radius: 8px; }
 .inv-btn-buy { background: #fff1f2; border-color: #fecdd3; color: #be123c; }
 .inv-btn-sell { background: #ecfdf5; border-color: #a7f3d0; color: #047857; }
+.inv-btn-dividend { background: #fff7ed; border-color: #fed7aa; color: #c2410c; }
 .inv-icon-btn {
   border: none; background: transparent; color: var(--inv-muted);
   width: 26px; height: 26px; border-radius: 8px; font-size: 18px; line-height: 1;
@@ -273,6 +274,7 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
 .inv-side-buy { background: #ffe4e6; color: #be123c; }
 .inv-side-sell { background: #d1fae5; color: #047857; }
 .inv-side-adjust { background: #e0e7ff; color: #3730a3; }
+.inv-side-dividend { background: #ffedd5; color: #c2410c; }
 
 /* modal / toast */
 .inv-modal-backdrop { position: fixed; inset: 0; background: rgb(15 23 42 / 42%); display: grid; place-items: center; z-index: 50; padding: 18px; }

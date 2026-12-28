@@ -67,6 +67,13 @@ public class PortfolioController {
         return portfolioService.adjustPosition(actor.subject(), request);
     }
 
+    @PostMapping("/positions/dividend")
+    @RequirePermission(obj = "invest", act = "write")
+    public InvestViews.TradeView dividend(@AuthenticationPrincipal CurrentActor actor,
+                                          @RequestBody InvestRequests.DividendRequest request) {
+        return portfolioService.recordDividend(actor.subject(), request);
+    }
+
     @DeleteMapping("/positions/{symbol}")
     @RequirePermission(obj = "invest", act = "write")
     public void remove(@AuthenticationPrincipal CurrentActor actor, @PathVariable String symbol) {

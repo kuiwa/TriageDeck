@@ -23,6 +23,9 @@ public final class InvestRequests {
     public record AdjustRequest(String symbol, BigDecimal targetQuantity, BigDecimal price, String note) {
     }
 
+    public record DividendRequest(String symbol, BigDecimal amount, Instant tradedAt, String note) {
+    }
+
     public record RuleRequest(String symbol, String ruleType, BigDecimal threshold, Boolean enabled,
                               Integer cooldownSeconds, Boolean aiEnabled) {
     }

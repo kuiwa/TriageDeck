@@ -404,6 +404,8 @@ export const investApi = {
     investFetch(`/api/invest/trades/${id}/reverse`, postInit()).then((r) => json<TradeView>(r, "REVERSE_FAILED")),
   adjustPosition: (body: { symbol: string; targetQuantity: number; price?: number; note?: string }) =>
     investFetch("/api/invest/positions/adjust", postInit(body)).then((r) => json<TradeView>(r, "ADJUST_FAILED")),
+  addDividend: (body: { symbol: string; amount: number; tradedAt?: string; note?: string }) =>
+    investFetch("/api/invest/positions/dividend", postInit(body)).then((r) => json<TradeView>(r, "DIVIDEND_FAILED")),
   removePosition: (symbol: string) =>
     investFetch(`/api/invest/positions/${encodeURIComponent(symbol)}`, postInit(undefined, "DELETE"))
       .then((r) => json<void>(r, "REMOVE_FAILED")),

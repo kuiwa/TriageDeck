@@ -80,6 +80,30 @@ public class PortfolioService {
         return toTradeView(trade, false);
     }
 
+    /** 记录持仓分红：数量与成本不变，分红金额计入已实现盈亏。 */
+    @Transactional
+    public InvestViews.TradeView recordDividend(String ownerId, InvestRequests.DividendRequest request) {
+        if (request == null) {
+            throw InvestException.validation("请求体不能为空");
+        }
+        String symbol = Symbols.normalize(request.symbol());
+        BigDecimal amount = request.amount();
+        InvestRecords.Position position = currentPosition(ownerId, symbol);
+        if (position.quantity().signum() <= 0) {
+            throw InvestException.validation("当前没有持仓，无法记录分红");
+        }
+        PortfolioCalculator.Calc current = new PortfolioCalculator.Calc(position.quantity(),
+                position.avgCost(), position.realizedPnl());
+        PortfolioCalculator.Calc next = PortfolioCalculator.dividend(current, amount);
+        BigDecimal perShare = amount.divide(position.quantity(), 4, RoundingMode.HALF_UP);
+        Instant tradedAt = request.tradedAt() == null ? Instant.now() : request.tradedAt();
+        InvestRecords.Trade trade = repository.insertTrade(ownerId, symbol, "DIVIDEND",
+                position.quantity(), perShare, BigDecimal.ZERO, tradedAt, safeNote(request.note()),
+                null, position.quantity(), position.quantity());
+        repository.upsertPosition(ownerId, symbol, next.quantity(), next.avgCost(), next.realizedPnl());
+        return toTradeView(trade, false);
+    }
+
     @Transactional
     public void removePosition(String ownerId, String rawSymbol) {
         String symbol = Symbols.normalize(rawSymbol);
@@ -120,6 +144,12 @@ public class PortfolioService {
             compensation = repository.insertTrade(ownerId, symbol, "ADJUST", delta, original.price(),
                     BigDecimal.ZERO, Instant.now(), "撤销调整 #" + original.id(), original.id(),
                     position.quantity(), target);
+        } else if ("DIVIDEND".equals(original.side())) {
+            BigDecimal cash = original.quantity().multiply(original.price());
+            next = PortfolioCalculator.reverseDividend(current, cash);
+            compensation = repository.insertTrade(ownerId, symbol, "DIVIDEND", original.quantity(),
+                    original.price(), BigDecimal.ZERO, Instant.now(), "撤销分红 #" + original.id(),
+                    original.id(), position.quantity(), next.quantity());
         } else if ("BUY".equals(original.side())) {
             next = PortfolioCalculator.sell(current, original.quantity(), original.price(), BigDecimal.ZERO);
             compensation = repository.insertTrade(ownerId, symbol, "SELL", original.quantity(),

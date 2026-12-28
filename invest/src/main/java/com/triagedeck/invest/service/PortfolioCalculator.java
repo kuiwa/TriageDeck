@@ -57,6 +57,22 @@ public final class PortfolioCalculator {
         return new Calc(targetQuantity, avg, current.realizedPnl());
     }
 
+    /** 分红：持仓数量与成本不变，分红金额计入已实现盈亏（从而计入总盈亏）。 */
+    public static Calc dividend(Calc current, BigDecimal cashAmount) {
+        requirePositive(cashAmount, "分红金额必须大于 0");
+        if (current.quantity().signum() <= 0) {
+            throw InvestException.validation("当前没有持仓，无法记录分红");
+        }
+        return new Calc(current.quantity(), current.avgCost(),
+                current.realizedPnl().add(cashAmount));
+    }
+
+    /** 撤销分红：扣回已计入的已实现盈亏。 */
+    public static Calc reverseDividend(Calc current, BigDecimal cashAmount) {
+        return new Calc(current.quantity(), current.avgCost(),
+                current.realizedPnl().subtract(cashAmount));
+    }
+
     public static BigDecimal pct(BigDecimal numerator, BigDecimal denominator) {
         if (denominator == null || denominator.signum() <= 0) {
             return BigDecimal.ZERO;

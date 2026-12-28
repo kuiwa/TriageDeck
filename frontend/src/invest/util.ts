@@ -91,6 +91,7 @@ export function sideLabel(side: string): string {
     case "BUY": return "买入";
     case "SELL": return "卖出";
     case "ADJUST": return "调整";
+    case "DIVIDEND": return "分红";
     default: return side;
   }
 }

@@ -12,6 +12,7 @@ export function PortfolioPage({ onOpenSymbol }: Props) {
   const queryClient = useQueryClient();
   const [message, setMessage] = useState("");
   const [tradeModal, setTradeModal] = useState<{ symbol: string; side: "BUY" | "SELL" } | null>(null);
+  const [dividendModal, setDividendModal] = useState<{ symbol: string; name: string; quantity: number } | null>(null);
 
   const portfolio = useQuery({ queryKey: ["invest", "portfolio"], queryFn: () => investApi.portfolio(), refetchInterval: 15000 });
   const trades = useQuery({ queryKey: ["invest", "trades", "all"], queryFn: () => investApi.trades() });
@@ -70,6 +71,7 @@ export function PortfolioPage({ onOpenSymbol }: Props) {
               holding={holding}
               onOpenSymbol={onOpenSymbol}
               onTrade={(side) => setTradeModal({ symbol: holding.symbol, side })}
+              onDividend={() => setDividendModal({ symbol: holding.symbol, name: holding.name, quantity: holding.quantity })}
               onMessage={setMessage}
             />
           ))}
@@ -103,6 +105,21 @@ export function PortfolioPage({ onOpenSymbol }: Props) {
         </div>
       </section>
 
+      {dividendModal && (
+        <DividendModal
+          symbol={dividendModal.symbol}
+          name={dividendModal.name}
+          quantity={dividendModal.quantity}
+          onClose={() => setDividendModal(null)}
+          onDone={(text) => {
+            setMessage(text);
+            setDividendModal(null);
+            void queryClient.invalidateQueries({ queryKey: ["invest", "portfolio"] });
+            void queryClient.invalidateQueries({ queryKey: ["invest", "trades"] });
+          }}
+        />
+      )}
+
       {tradeModal && (
         <TradeModal
           initialSymbol={tradeModal.symbol}
@@ -121,10 +138,11 @@ export function PortfolioPage({ onOpenSymbol }: Props) {
   );
 }
 
-function HoldingRow({ holding, onOpenSymbol, onTrade, onMessage }: {
+function HoldingRow({ holding, onOpenSymbol, onTrade, onDividend, onMessage }: {
   holding: HoldingView;
   onOpenSymbol: (symbol: string) => void;
   onTrade: (side: "BUY" | "SELL") => void;
+  onDividend: () => void;
   onMessage: (message: string) => void;
 }) {
   const queryClient = useQueryClient();
@@ -190,8 +208,71 @@ function HoldingRow({ holding, onOpenSymbol, onTrade, onMessage }: {
         <div className="inv-action-group">
           <button type="button" className="inv-btn inv-btn-buy inv-btn-sm" onClick={() => onTrade("BUY")}>买入</button>
           <button type="button" className="inv-btn inv-btn-sell inv-btn-sm" onClick={() => onTrade("SELL")}>卖出</button>
+          <button type="button" className="inv-btn inv-btn-dividend inv-btn-sm" onClick={onDividend}>分红</button>
           <button type="button" className="inv-btn inv-btn-ghost inv-btn-sm" disabled={remove.isPending}
             onClick={() => { if (window.confirm(`确认移除持仓 ${holding.symbol}？将生成清仓流水并保留历史。`)) remove.mutate(); }}>移除</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function DividendModal({ symbol, name, quantity, onClose, onDone }: {
+  symbol: string;
+  name: string;
+  quantity: number;
+  onClose: () => void;
+  onDone: (message: string) => void;
+}) {
+  const [amount, setAmount] = useState("");
+  const [tradedDate, setTradedDate] = useState(() => new Date().toLocaleDateString("sv-SE"));
+  const [note, setNote] = useState("");
+  const [error, setError] = useState("");
+
+  const toTradedAt = (): string | undefined => {
+    if (!tradedDate) return undefined;
+    const today = new Date().toLocaleDateString("sv-SE");
+    const time = tradedDate === today ? new Date().toTimeString().slice(0, 8) : "15:00:00";
+    const parsed = new Date(`${tradedDate}T${time}`);
+    return Number.isNaN(parsed.getTime()) ? undefined : parsed.toISOString();
+  };
+  const submit = useMutation({
+    mutationFn: () => investApi.addDividend({
+      symbol, amount: Number(amount), tradedAt: toTradedAt(), note,
+    }),
+    onSuccess: (result) => onDone(`已记录 ${result.symbol} 分红 ${fmtNum(Number(amount))} 元`),
+    onError: (err) => setError(investErrorMessage(err)),
+  });
+
+  return (
+    <div className="inv-modal-backdrop" onClick={onClose}>
+      <div className="inv-modal" onClick={(event) => event.stopPropagation()}>
+        <div className="inv-modal-head">
+          <h2>记录分红</h2>
+          <button type="button" className="inv-icon-btn" onClick={onClose}>×</button>
+        </div>
+        <p className="inv-muted inv-small">
+          {name}（{symbol}）当前持仓 {fmtNum(quantity, 2)} 份。分红金额计入已实现盈亏，不改变持仓数量与成本价。
+        </p>
+        <div className="inv-form-grid">
+          <label>分红总金额（元）
+            <input className="inv-input" type="number" min="0" step="0.01" value={amount}
+              autoFocus placeholder="如 50.00" onChange={(event) => setAmount(event.target.value)} />
+          </label>
+          <label>分红日期
+            <input className="inv-input" type="date" value={tradedDate}
+              max={new Date().toLocaleDateString("sv-SE")} onChange={(event) => setTradedDate(event.target.value)} />
+          </label>
+          <label className="inv-span-2">备注
+            <input className="inv-input" value={note} placeholder="如 2025 年度现金分红"
+              onChange={(event) => setNote(event.target.value)} />
+          </label>
+        </div>
+        {error && <p className="inv-error">{error}</p>}
+        <div className="inv-modal-foot">
+          <button type="button" className="inv-btn inv-btn-ghost" onClick={onClose}>取消</button>
+          <button type="button" className="inv-btn inv-btn-primary" disabled={submit.isPending || !amount || Number(amount) <= 0}
+            onClick={() => submit.mutate()}>{submit.isPending ? "提交中…" : "确认"}</button>
         </div>
       </div>
     </div>
