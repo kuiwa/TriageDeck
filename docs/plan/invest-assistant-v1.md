@@ -19,5 +19,5 @@
 | V30 迁移（14 张表） | 已完成 |
 | 后端模块与接口 | 已完成（待集成测试验证） |
 | 前端子域与图表 | 已完成（需真机/浏览器验收视觉效果） |
-| 部署/Keycloak/nginx/脚本 | 已完成（部署后需执行 keycloak-init/nginx 安装） |
-| 测试与本地管线 | invest 单测/ArchUnit 与前端构建通过；完整管线待验证 |
+| 部署/Keycloak/nginx/脚本 | 已完成（Keycloak 角色/客户端、SSL 证书、nginx invest 子域已就绪） |
+| 测试与本地管线 | 已通过 local-pipeline-test、GitHub CI/CD，服务器部署与 invest 子域验证通过 |

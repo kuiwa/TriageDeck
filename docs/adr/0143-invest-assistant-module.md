@@ -49,5 +49,5 @@
 
 ## 提交记录
 
-- commit-id：（待回填）
+- commit-id：ddfffd4（投资助手一期；部署验证通过）
 - 提交信息：`feat(invest): 投资助手模块、持仓、行情历史与 LLM 迭代闭环 [ai-generated]`
