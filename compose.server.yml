@@ -48,6 +48,10 @@ services:
       APP_LEARN_URL: ${APP_LEARN_URL:-https://learn.kevivian.com}
       # 零售平台（个人学习模块，ADR-0140）。
       APP_RETAIL_URL: ${APP_RETAIL_URL:-https://retail.kevivian.com}
+      # 投资助手（ADR-0143）
+      APP_INVEST_URL: ${APP_INVEST_URL:-https://invest.kevivian.com}
+      INVEST_PROVISIONER_SECRET: ${INVEST_PROVISIONER_SECRET:-change-me-invest-provisioner}
+      INVEST_SECRET_KEY: ${INVEST_SECRET_KEY:-}
 
   keycloak:
     restart: unless-stopped

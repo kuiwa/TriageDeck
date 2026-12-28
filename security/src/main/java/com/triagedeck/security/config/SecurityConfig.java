@@ -46,6 +46,8 @@ public class SecurityConfig {
                         .requestMatchers("/learn/**").permitAll()
                         // 零售入口（static/retail/index.html 与其 SPA 资源）
                         .requestMatchers("/retail/**").permitAll()
+                        // 投资助手入口（static/invest/index.html 与其 SPA 资源，ADR-0143）
+                        .requestMatchers("/invest/**").permitAll()
                         // 前端运行期配置：登录前就要读，必须公开
                         .requestMatchers("/runtime-config.js").permitAll()
                         // 官网访问计数：匿名上报与读取，无权限语义（ADR-0034）
@@ -57,6 +59,7 @@ public class SecurityConfig {
                         .requestMatchers("/api/audit/**").authenticated()
                         .requestMatchers("/api/ai/**").authenticated()
                         .requestMatchers("/api/retail/**").authenticated()
+                        .requestMatchers("/api/invest/**").authenticated()
                         .requestMatchers("/error").permitAll()
                         // 未匹配的路径交给 MVC 返回契约 NOT_FOUND；未标注 @RequirePermission 的 handler 仍由拦截器默认拒绝
                         .anyRequest().authenticated())

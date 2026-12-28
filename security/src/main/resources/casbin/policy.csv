@@ -49,3 +49,12 @@ p, retail-warehouse, retail, read
 p, retail-warehouse, retail, fulfill
 p, retail-dealer, retail, read
 p, retail-dealer, retail, store_operate
+
+p, admin, invest, read
+p, admin, invest, write
+p, admin, invest, manage_users
+p, invest-admin, invest, read
+p, invest-admin, invest, write
+p, invest-admin, invest, manage_users
+p, invest-user, invest, read
+p, invest-user, invest, write

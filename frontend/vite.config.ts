@@ -17,7 +17,8 @@ function runtimeConfigPlugin(
   guest: GuestDevConfig | null,
   serveRuntimeConfig: boolean,
   learnRoot: boolean,
-  retailRoot: boolean
+  retailRoot: boolean,
+  investRoot: boolean
 ): Plugin {
   const config: Record<string, unknown> = { keycloakUrl };
   if (guest) config.guest = guest;
@@ -57,6 +58,14 @@ function runtimeConfigPlugin(
           ) {
             mutable.url = "/retail/index.html" + query;
           }
+          // investRoot：5176 根路径模拟 invest.kevivian.com，回调用 /callback；
+          // 生产子域回调用 /invest/callback（ADR-0143）。
+          if (
+            path.indexOf("/invest/callback") === 0
+            || (investRoot && (path === "/" || path === "/callback"))
+          ) {
+            mutable.url = "/invest/index.html" + query;
+          }
         }
         next();
       });
@@ -70,6 +79,7 @@ export default defineConfig(({ mode }) => {
   const remoteBackend = (env.VITE_DEV_BACKEND || "").trim().replace(/\/+$/, "");
   const learnRoot = env.VITE_DEV_LEARN_ROOT === "true";
   const retailRoot = env.VITE_DEV_RETAIL_ROOT === "true";
+  const investRoot = env.VITE_DEV_INVEST_ROOT === "true";
   const keycloakUrl = env.VITE_KEYCLOAK_URL || "http://localhost:8081";
   // dev 下也模拟游客入口：账号与密码跟 docker-compose 的 KC_DEMO_GUEST_PASSWORD 对齐。
   // 置 VITE_GUEST_ENABLED=false 可关闭；密码留空则不注入 guest 字段。
@@ -80,7 +90,7 @@ export default defineConfig(({ mode }) => {
   };
 
   return {
-    plugins: [react(), runtimeConfigPlugin(keycloakUrl, guest, remoteBackend === "", learnRoot, retailRoot)],
+    plugins: [react(), runtimeConfigPlugin(keycloakUrl, guest, remoteBackend === "", learnRoot, retailRoot, investRoot)],
     server: {
       // Codespaces / 容器里必须监听 0.0.0.0，端口转发才能把请求接进来。
       host: true,
@@ -112,7 +122,8 @@ export default defineConfig(({ mode }) => {
           main: "index.html",
           landing: "landing/index.html",
           learn: "learn/index.html",
-          retail: "retail/index.html"
+          retail: "retail/index.html",
+          invest: "invest/index.html"
         }
       }
     }

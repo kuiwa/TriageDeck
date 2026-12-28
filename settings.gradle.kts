@@ -18,6 +18,7 @@ include("notify")
 include("site")
 include("learn")
 include("retail")
+include("invest")
 include("app")
 
 include(":device-simulator")

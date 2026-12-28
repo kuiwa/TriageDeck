@@ -88,3 +88,15 @@
 | US-R11 | 总部看板 | 本期 | `plan/retail §1.2` | `lld/06 §3 §5` | R-17 | 聚合查询 | `DashboardServiceTest` / 4346609 |
 | US-R12 | 独立子域 | 本期 | `plan/retail §6` | `lld/06 §1 §8` | `/api/retail/**` | — | `SpaWebConfigTest` `RuntimeConfigControllerTest`、nginx 验收 / ea8f2bd |
 | US-R13 | 领域隔离 | 本期 | `plan/retail §5.1` | `lld/06 §7` | — | — | `PermissionServiceTest` `JwtRoleConverterTest` / ea8f2bd |
+
+## 投资助手（ADR-0143）
+
+> 需求与契约见 `docs/invest/requirements-v1.md`、`docs/invest/contract-v1.md`、`docs/lld/07-invest.md`。
+
+| US | 一句话 | 状态 | 设计章节 | 端点 | 表 | 测试 / 提交 |
+|---|---|---|---|---|---|---|
+| US-I1~I4 | 角色准入、管理员创建用户、按 owner 隔离 | 本期 | `lld/07 §7` | `/me`、`/admin/users` | `audit_event`（V31） | `InvestArchitectureTest` `RuntimeConfigInvestUrlTest` `scripts/invest-users.sh` |
+| US-I5~I8 | 行情适配器、实时缓存、历史日 K/分时与 K 线标记 | 本期 | `lld/07 §3` | `/instruments/search` `/quotes` `/history` | `invest_quote_daily` `invest_quote_minute` | `SymbolsTest` `InvestMigrationIT` `KLineChart` |
+| US-I9~I12 | 自选、流水、持仓盈亏、便捷调整/撤销/移除 | 本期 | `lld/07 §4` | `/watchlist` `/portfolio` `/trades` `/positions/*` | `invest_watchlist` `invest_trade` `invest_position` | `PortfolioCalculatorTest` `InvestMigrationIT` |
+| US-I13~I17 | 规则、AI 设置、提示词版本、通知与 Webhook | 本期 | `lld/07 §5 §6` | `/rules` `/ai-setting` `/prompt-versions` `/notifications` `/notify-channels` | `invest_alert_rule` `invest_ai_setting` `invest_prompt_version` `invest_notification` `invest_notify_channel` | `RuleEvaluatorTest` `AdviceParserTest` `NotificationCryptoTest` |
+| US-I18~I20 | 决策评估、统计与 LLM 迭代复盘闭环 | 本期 | `lld/07 §5` | `/advice/*` `/analytics/*` `/iterations/*` | `invest_advice` `invest_advice_eval` `invest_iteration` `invest_iteration_proposal` | `AdviceParserTest` `InvestMigrationIT` |

@@ -6,8 +6,10 @@
 #   sudo ./scripts/install-reverse-proxy.sh --landing-domain example.com
 #   sudo ./scripts/install-reverse-proxy.sh --learn-domain learn.example.com   # 学习中心子域
 #   sudo ./scripts/install-reverse-proxy.sh --retail-domain retail.example.com # 零售子域（个人学习）
+#   sudo ./scripts/install-reverse-proxy.sh --invest-domain invest.example.com # 投资助手子域
 #   sudo ./scripts/install-reverse-proxy.sh --no-landing           # 只装控制台
 #   sudo ./scripts/install-reverse-proxy.sh --no-retail            # 不装零售子域
+#   sudo ./scripts/install-reverse-proxy.sh --no-invest            # 不装投资助手子域
 #   sudo ./scripts/install-reverse-proxy.sh --prune-legacy         # 顺带删除历史遗留 site
 #   sudo ./scripts/install-reverse-proxy.sh --no-ip-entry           # 不装 IP 跳转站点
 #   sudo ./scripts/install-reverse-proxy.sh --admin-basic-auth      # /admin/ 走 Basic Auth
@@ -34,6 +36,7 @@ DOMAIN="app.kevivian.com"
 LANDING_DOMAIN="kevivian.com"
 LEARN_DOMAIN="learn.kevivian.com"
 RETAIL_DOMAIN="retail.kevivian.com"
+INVEST_DOMAIN="invest.kevivian.com"
 EMAIL=""
 PRUNE_LEGACY=0
 IP_ENTRY=1
@@ -56,6 +59,8 @@ while [[ $# -gt 0 ]]; do
     --no-learn)         LEARN_DOMAIN=""; shift ;;
     --retail-domain)    RETAIL_DOMAIN="${2:?--retail-domain needs a value}"; shift 2 ;;
     --no-retail)        RETAIL_DOMAIN=""; shift ;;
+    --invest-domain)    INVEST_DOMAIN="${2:?--invest-domain needs a value}"; shift 2 ;;
+    --no-invest)        INVEST_DOMAIN=""; shift ;;
     --email)            EMAIL="${2:?--email needs a value}"; shift 2 ;;
     --prune-legacy)     PRUNE_LEGACY=1; shift ;;
     --ip-entry)         IP_ENTRY=1; shift ;;
@@ -81,12 +86,14 @@ SRC_CONF="$REPO_ROOT/deploy/nginx/triagedeck.conf"
 SRC_LANDING_CONF="$REPO_ROOT/deploy/nginx/triagedeck-landing.conf"
 SRC_LEARN_CONF="$REPO_ROOT/deploy/nginx/triagedeck-learn.conf"
 SRC_RETAIL_CONF="$REPO_ROOT/deploy/nginx/triagedeck-retail.conf"
+SRC_INVEST_CONF="$REPO_ROOT/deploy/nginx/triagedeck-invest.conf"
 SRC_SNIPPET="$REPO_ROOT/deploy/nginx/triagedeck-proxy.conf"
 SRC_IP_CONF="$REPO_ROOT/deploy/nginx/triagedeck-ip.conf"
 [[ -f $SRC_CONF && -f $SRC_SNIPPET ]] || { echo "找不到 deploy/nginx/ 下的模板文件" >&2; exit 1; }
 [[ -z $LANDING_DOMAIN || -f $SRC_LANDING_CONF ]] || { echo "找不到 deploy/nginx/triagedeck-landing.conf" >&2; exit 1; }
 [[ -z $LEARN_DOMAIN || -f $SRC_LEARN_CONF ]] || { echo "找不到 deploy/nginx/triagedeck-learn.conf" >&2; exit 1; }
 [[ -z $RETAIL_DOMAIN || -f $SRC_RETAIL_CONF ]] || { echo "找不到 deploy/nginx/triagedeck-retail.conf" >&2; exit 1; }
+[[ -z $INVEST_DOMAIN || -f $SRC_INVEST_CONF ]] || { echo "找不到 deploy/nginx/triagedeck-invest.conf" >&2; exit 1; }
 if [[ $ADMIN_ACCESS == basic && ! -f $ADMIN_HTPASSWD ]]; then
   cat >&2 <<EOF
 [admin] 指定了 --admin-basic-auth，但凭据文件不存在：$ADMIN_HTPASSWD
@@ -166,6 +173,10 @@ render_retail_conf() {
   sed "s/retail\.kevivian\.com/${RETAIL_DOMAIN//./\\.}/g" "$SRC_RETAIL_CONF"
 }
 
+render_invest_conf() {
+  sed "s/invest\.kevivian\.com/${INVEST_DOMAIN//./\\.}/g" "$SRC_INVEST_CONF"
+}
+
 install_snippet() {
   $SUDO mkdir -p /etc/nginx/snippets
   $SUDO install -m 0644 "$SRC_SNIPPET" /etc/nginx/snippets/triagedeck-proxy.conf
@@ -223,6 +234,19 @@ remove_retail_site() {
   if [[ -e /etc/nginx/sites-enabled/triagedeck-retail ]]; then
     echo "[retail] 移除零售 site（--no-retail）"
     $SUDO rm -f /etc/nginx/sites-enabled/triagedeck-retail /etc/nginx/sites-available/triagedeck-retail
+  fi
+}
+
+install_invest_site() {
+  $SUDO mkdir -p /etc/nginx/sites-available /etc/nginx/sites-enabled
+  render_invest_conf | $SUDO tee /etc/nginx/sites-available/triagedeck-invest >/dev/null
+  $SUDO ln -sfn /etc/nginx/sites-available/triagedeck-invest /etc/nginx/sites-enabled/triagedeck-invest
+}
+
+remove_invest_site() {
+  if [[ -e /etc/nginx/sites-enabled/triagedeck-invest ]]; then
+    echo "[invest] 移除投资助手 site（--no-invest）"
+    $SUDO rm -f /etc/nginx/sites-enabled/triagedeck-invest /etc/nginx/sites-available/triagedeck-invest
   fi
 }
 
@@ -332,6 +356,13 @@ else
   echo "[3c/6] 零售已禁用（--no-retail），跳过证书"
 fi
 
+if [[ -n $INVEST_DOMAIN ]]; then
+  echo "[3d/6] 投资助手证书"
+  ensure_certificate "$INVEST_DOMAIN"
+else
+  echo "[3d/6] 投资助手已禁用（--no-invest），跳过证书"
+fi
+
 echo "[4/6] 安装 site 与 snippet"
 install_snippet
 install_site
@@ -349,6 +380,11 @@ if [[ -n $RETAIL_DOMAIN ]]; then
   install_retail_site
 else
   remove_retail_site
+fi
+if [[ -n $INVEST_DOMAIN ]]; then
+  install_invest_site
+else
+  remove_invest_site
 fi
 if [[ $IP_ENTRY -eq 1 ]]; then
   install_ip_site
@@ -377,6 +413,11 @@ fi
 if [[ -n $LEARN_DOMAIN ]]; then
   cat <<EOF
   学习中心：https://$LEARN_DOMAIN
+EOF
+fi
+if [[ -n $INVEST_DOMAIN ]]; then
+  cat <<EOF
+  投资助手：https://$INVEST_DOMAIN
 EOF
 fi
 if [[ -n $RETAIL_DOMAIN ]]; then

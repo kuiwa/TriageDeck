@@ -9,7 +9,8 @@
     "dev:learn": "VITE_DEV_BACKEND=https://app.kevivian.com VITE_DEV_LEARN_ROOT=true vite --port 5174 --strictPort",
     "dev:retail": "VITE_DEV_BACKEND=https://app.kevivian.com VITE_DEV_RETAIL_ROOT=true vite --port 5175 --strictPort",
     "build": "tsc -b && vite build",
-    "typecheck": "tsc -b"
+    "typecheck": "tsc -b",
+    "dev:invest": "VITE_DEV_BACKEND=https://app.kevivian.com VITE_DEV_INVEST_ROOT=true vite --port 5176 --strictPort"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.66.0",

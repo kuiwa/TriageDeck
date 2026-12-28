@@ -12,6 +12,7 @@ interface RuntimeConfig {
   learnUrl?: string;
   /** 零售平台地址（`APP_RETAIL_URL`）；个人学习模块。 */
   retailUrl?: string;
+  investUrl?: string;
   guest?: GuestCredentials;
 }
 
@@ -76,6 +77,12 @@ export function retailEntryHref(): string {
  * 游客只读账号凭据（后端 `/runtime-config.js` 下发）。
  * 未配置或后端关闭时返回 null，官网按钮与 `?guest=1` 入口都随之失效。
  */
+export function investEntryHref(): string {
+  const runtime = window.__TD_CONFIG__?.investUrl;
+  if (runtime) return `${runtime.replace(/\/+$/, "")}/`;
+  return import.meta.env.DEV ? "/invest/index.html" : "";
+}
+
 export function guestCredentials(): GuestCredentials | null {
   const guest = window.__TD_CONFIG__?.guest;
   if (!guest || !guest.clientId || !guest.username || !guest.password) return null;

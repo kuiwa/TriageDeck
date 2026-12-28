@@ -1,5 +1,6 @@
 package com.triagedeck.security.api;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.CacheControl;
 import org.springframework.http.MediaType;
@@ -37,7 +38,17 @@ public class RuntimeConfigController {
     private final String homeUrl;
     private final String learnUrl;
     private final String retailUrl;
+    private final String investUrl;
 
+    /** 兼容旧调用方的构造器（未传 investUrl 时不下发）。 */
+    public RuntimeConfigController(String keycloakIssuerUri, boolean guestEnabled, String guestClientId,
+                                   String guestUsername, String guestPassword, String homeUrl,
+                                   String learnUrl, String retailUrl) {
+        this(keycloakIssuerUri, guestEnabled, guestClientId, guestUsername, guestPassword, homeUrl,
+                learnUrl, retailUrl, "");
+    }
+
+    @Autowired
     public RuntimeConfigController(
             @Value("${spring.security.oauth2.resourceserver.jwt.issuer-uri}") String keycloakIssuerUri,
             @Value("${app.guest.enabled:true}") boolean guestEnabled,
@@ -46,7 +57,8 @@ public class RuntimeConfigController {
             @Value("${app.guest.password:}") String guestPassword,
             @Value("${app.home-url:}") String homeUrl,
             @Value("${app.learn.site-url:}") String learnUrl,
-            @Value("${app.retail.site-url:}") String retailUrl) {
+            @Value("${app.retail.site-url:}") String retailUrl,
+            @Value("${app.invest.site-url:}") String investUrl) {
         this.keycloakIssuerUri = stripTrailingSlash(keycloakIssuerUri);
         this.guestEnabled = guestEnabled;
         this.guestClientId = guestClientId;
@@ -55,6 +67,7 @@ public class RuntimeConfigController {
         this.homeUrl = homeUrl == null ? "" : stripTrailingSlash(homeUrl.strip());
         this.learnUrl = learnUrl == null ? "" : stripTrailingSlash(learnUrl.strip());
         this.retailUrl = retailUrl == null ? "" : stripTrailingSlash(retailUrl.strip());
+        this.investUrl = investUrl == null ? "" : stripTrailingSlash(investUrl.strip());
     }
 
     @GetMapping(value = "/runtime-config.js", produces = "application/javascript;charset=UTF-8")
@@ -69,6 +82,9 @@ public class RuntimeConfigController {
         }
         if (!retailUrl.isEmpty()) {
             body.append(",\"retailUrl\":").append(quote(retailUrl));
+        }
+        if (!investUrl.isEmpty()) {
+            body.append(",\"investUrl\":").append(quote(investUrl));
         }
         if (guestAvailable()) {
             body.append(",\"guest\":{")

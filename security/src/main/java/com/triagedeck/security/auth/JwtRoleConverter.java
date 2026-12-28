@@ -17,7 +17,8 @@ public final class JwtRoleConverter implements Converter<Jwt, AbstractAuthentica
 
     private static final Set<String> MANAGED_ROLES =
             Set.of("admin", "operator", "viewer", "service", "learner",
-                    "retail-operator", "retail-warehouse", "retail-dealer");
+                    "retail-operator", "retail-warehouse", "retail-dealer",
+                    "invest-user", "invest-admin");
 
     @Override
     public AbstractAuthenticationToken convert(Jwt jwt) {

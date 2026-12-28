@@ -19,17 +19,18 @@ import org.springframework.stereotype.Service;
 @Service
 public class PermissionService {
 
-    private static final Map<String, List<String>> ACTIONS = Map.of(
-            "alert", List.of("read", "ingest", "clear"),
-            "audit", List.of("read", "read_raw", "read_masked", "export"),
-            "casbin", List.of("reload"),
-            "ai", List.of("briefing", "query", "digest"),
-            "whoami", List.of("read"),
-            "_perm", List.of("check"),
-            "guestbook", List.of("read", "write"),
-            "weather", List.of("configure"),
-            "learn", List.of("read", "write", "curate", "configure"),
-            "retail", List.of("read", "write", "ingest", "fulfill", "store_operate", "configure"));
+    private static final Map<String, List<String>> ACTIONS = Map.ofEntries(
+            Map.entry("alert", List.of("read", "ingest", "clear")),
+            Map.entry("audit", List.of("read", "read_raw", "read_masked", "export")),
+            Map.entry("casbin", List.of("reload")),
+            Map.entry("ai", List.of("briefing", "query", "digest")),
+            Map.entry("whoami", List.of("read")),
+            Map.entry("_perm", List.of("check")),
+            Map.entry("guestbook", List.of("read", "write")),
+            Map.entry("weather", List.of("configure")),
+            Map.entry("learn", List.of("read", "write", "curate", "configure")),
+            Map.entry("retail", List.of("read", "write", "ingest", "fulfill", "store_operate", "configure")),
+            Map.entry("invest", List.of("read", "write", "manage_users")));
 
     private final String policyDir;
     private volatile Enforcer enforcer;

@@ -21,6 +21,7 @@ name: triagedeck
 # 该口令会经 /runtime-config.js 公开下发，属于演示凭据，不要复用真人 viewer 的密码。
 x-guest-password: &guest-password ${KC_DEMO_GUEST_PASSWORD:-change-me-guest}
 x-retail-password: &retail-password ${KC_DEMO_RETAIL_PASSWORD:-change-me-retail}
+x-invest-provisioner-secret: &invest-provisioner-secret ${INVEST_PROVISIONER_SECRET:-change-me-invest-provisioner}
 
 services:
   postgres:
@@ -174,6 +175,7 @@ services:
       KEYCLOAK_INIT_REALM: triagedeck
       KC_DEMO_GUEST_PASSWORD: *guest-password
       KC_DEMO_RETAIL_PASSWORD: *retail-password
+      INVEST_PROVISIONER_SECRET: *invest-provisioner-secret
     volumes:
       - ./keycloak/triagedeck-spa-client.patch.json:/opt/keycloak/data/import/triagedeck-spa-client.patch.json:ro
       - ./keycloak/triagedeck-guest-client.patch.json:/opt/keycloak/data/import/triagedeck-guest-client.patch.json:ro
@@ -216,6 +218,45 @@ services:
           echo "triagedeck-audit-collector kc-admin-api scope synced"
         else
           echo "WARN: triagedeck-audit-collector or kc-admin-api scope not found" >&2
+        fi
+        # 投资助手角色（ADR-0143）：不开放自助注册，只有被授予 invest-user/invest-admin 才能使用。
+        for role in invest-user invest-admin; do
+          if ! $$kcadm get roles -r "$$KEYCLOAK_INIT_REALM" --fields name --format csv --noquotes | grep -qx "$$role"; then
+            $$kcadm create roles -r "$$KEYCLOAK_INIT_REALM" -s name="$$role" -s composite=false >/dev/null
+            echo "realm role $$role created"
+          fi
+        done
+        # 投资助手最小权限服务账号（ADR-0143）：只用于管理员在应用内创建/停用/重置 invest 用户。
+        prov_id=$$($$kcadm get clients -r "$$KEYCLOAK_INIT_REALM" -q clientId=triagedeck-invest-provisioner \
+          --fields id --format csv --noquotes | tail -n 1)
+        if [ -z "$$prov_id" ]; then
+          $$kcadm create clients -r "$$KEYCLOAK_INIT_REALM" \
+            -s clientId=triagedeck-invest-provisioner -s enabled=true -s publicClient=false \
+            -s serviceAccountsEnabled=true -s standardFlowEnabled=false -s directAccessGrantsEnabled=false \
+            -s secret="$$INVEST_PROVISIONER_SECRET" >/dev/null
+          prov_id=$$($$kcadm get clients -r "$$KEYCLOAK_INIT_REALM" -q clientId=triagedeck-invest-provisioner \
+            --fields id --format csv --noquotes | tail -n 1)
+          echo "triagedeck-invest-provisioner client created"
+        else
+          $$kcadm update "clients/$$prov_id" -r "$$KEYCLOAK_INIT_REALM" \
+            -s enabled=true -s publicClient=false -s serviceAccountsEnabled=true \
+            -s standardFlowEnabled=false -s directAccessGrantsEnabled=false \
+            -s secret="$$INVEST_PROVISIONER_SECRET" >/dev/null
+          echo "triagedeck-invest-provisioner client synced"
+        fi
+        if [ -n "$$prov_id" ]; then
+          if [ -n "$$admin_scope_id" ]; then
+            $$kcadm update "clients/$$prov_id/default-client-scopes/$$admin_scope_id" -r "$$KEYCLOAK_INIT_REALM" -n >/dev/null 2>&1 || true
+          fi
+          sa_id=$$($$kcadm get "clients/$$prov_id/service-account-user" -r "$$KEYCLOAK_INIT_REALM" \
+            --fields id --format csv --noquotes | tail -n 1 | tr -d '[:space:]')
+          if [ -n "$$sa_id" ]; then
+            for role in manage-users view-users; do
+              $$kcadm add-roles -r "$$KEYCLOAK_INIT_REALM" --uid "$$sa_id" \
+                --cclientid realm-management --rolename "$$role" >/dev/null 2>&1 || true
+            done
+            echo "triagedeck-invest-provisioner granted manage-users/view-users"
+          fi
         fi
         # 零售领域角色（ADR-0140）：已存在的 realm 也要幂等补齐；权限由 policy.csv 决定。
         for role in retail-operator retail-warehouse retail-dealer; do
@@ -397,6 +438,9 @@ services:
       KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/triagedeck/protocol/openid-connect/certs
       KC_COLLECTOR_SECRET: ${KC_COLLECTOR_SECRET:?KC_COLLECTOR_SECRET is required, see .env.example}
       KC_ADMIN_BASE_URL: ${KC_ADMIN_BASE_URL:-http://keycloak:8080}
+      APP_INVEST_URL: ${APP_INVEST_URL:-}
+      INVEST_PROVISIONER_SECRET: *invest-provisioner-secret
+      INVEST_SECRET_KEY: ${INVEST_SECRET_KEY:-}
       CASBIN_POLICY_DIR: ${CASBIN_POLICY_DIR:-}
       AI_BASE_URL: ${AI_BASE_URL:-}
       AI_API_KEY: ${AI_API_KEY:-}

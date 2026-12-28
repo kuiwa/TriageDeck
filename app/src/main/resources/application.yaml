@@ -161,6 +161,23 @@ app:
     stale-analysis-after: 15m
     # 官网「学习中心」按钮的目标；留空则官网不显示该入口
     site-url: ${APP_LEARN_URL:}
+  # 投资助手（invest.<域名>，ADR-0143）
+  invest:
+    site-url: ${APP_INVEST_URL:https://invest.kevivian.com}
+    secret-key: ${INVEST_SECRET_KEY:}
+    quote:
+      enabled: ${INVEST_QUOTE_ENABLED:true}
+      provider-order: ${INVEST_QUOTE_PROVIDERS:eastmoney,sina,tencent}
+      poll-interval: ${INVEST_QUOTE_POLL_INTERVAL:5s}
+      cache-ttl: ${INVEST_QUOTE_CACHE_TTL:30s}
+      request-timeout: ${INVEST_QUOTE_REQUEST_TIMEOUT:5s}
+      history-days: ${INVEST_HISTORY_DAYS:730}
+      minute-retention-days: ${INVEST_MINUTE_RETENTION_DAYS:30}
+    keycloak:
+      base-url: ${KC_ADMIN_BASE_URL:http://localhost:8081}
+      realm: triagedeck
+      client-id: ${INVEST_PROVISIONER_CLIENT_ID:triagedeck-invest-provisioner}
+      client-secret: ${INVEST_PROVISIONER_SECRET:}
   # 零售平台（个人学习模块，retail.<域名>）
   retail:
     site-url: ${APP_RETAIL_URL:https://retail.kevivian.com}

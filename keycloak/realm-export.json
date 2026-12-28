@@ -38,7 +38,10 @@
         "https://app.kevivian.com/callback",
         "https://retail.kevivian.com/retail/callback",
         "http://localhost:5175/callback",
-        "http://127.0.0.1:5175/callback"
+        "http://127.0.0.1:5175/callback",
+        "https://invest.kevivian.com/invest/callback",
+        "http://localhost:5176/callback",
+        "http://127.0.0.1:5176/callback"
       ],
       "webOrigins": [
         "http://localhost:5173",
@@ -52,11 +55,14 @@
         "https://app.kevivian.com",
         "https://retail.kevivian.com",
         "http://localhost:5175",
-        "http://127.0.0.1:5175"
+        "http://127.0.0.1:5175",
+        "https://invest.kevivian.com",
+        "http://localhost:5176",
+        "http://127.0.0.1:5176"
       ],
       "attributes": {
         "pkce.code.challenge.method": "S256",
-        "post.logout.redirect.uris": "http://localhost:5173/*##http://localhost:5174/*##http://localhost:8080/*##http://localhost:8082/*##http://127.0.0.1:5173/*##http://127.0.0.1:5174/*##http://127.0.0.1:8080/*##http://127.0.0.1:8082/*##https://app.kevivian.com/*##https://retail.kevivian.com/*##http://localhost:5175/*##http://127.0.0.1:5175/*"
+        "post.logout.redirect.uris": "http://localhost:5173/*##http://localhost:5174/*##http://localhost:8080/*##http://localhost:8082/*##http://127.0.0.1:5173/*##http://127.0.0.1:5174/*##http://127.0.0.1:8080/*##http://127.0.0.1:8082/*##https://app.kevivian.com/*##https://retail.kevivian.com/*##http://localhost:5175/*##http://127.0.0.1:5175/*##https://invest.kevivian.com/*##http://localhost:5176/*##http://127.0.0.1:5176/*"
       }
     },
     {
@@ -108,6 +114,29 @@
       "attributes": {
         "access.token.lifespan": "3600"
       }
+    },
+    {
+      "clientId": "triagedeck-invest-provisioner",
+      "name": "TriageDeck invest user provisioner",
+      "enabled": true,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${INVEST_PROVISIONER_SECRET}",
+      "publicClient": false,
+      "protocol": "openid-connect",
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "fullScopeAllowed": true,
+      "defaultClientScopes": [
+        "acr",
+        "basic",
+        "email",
+        "profile",
+        "roles",
+        "web-origins",
+        "kc-admin-api"
+      ]
     }
   ],
   "users": [
@@ -333,6 +362,16 @@
       {
         "name": "retail-dealer",
         "description": "经销商（retail read/store_operate）",
+        "composite": false
+      },
+      {
+        "name": "invest-user",
+        "description": "投资助手普通用户（invest.read/write）",
+        "composite": false
+      },
+      {
+        "name": "invest-admin",
+        "description": "投资助手管理员（含 manage_users）",
         "composite": false
       }
     ]

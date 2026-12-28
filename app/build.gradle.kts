@@ -32,6 +32,7 @@ dependencies {
     implementation(project(":site"))
     implementation(project(":learn"))
     implementation(project(":retail"))
+    implementation(project(":invest"))
     testImplementation(libs.spring.boot.test)
     testImplementation(libs.archunit)
 }
