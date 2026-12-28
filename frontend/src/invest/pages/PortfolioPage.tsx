@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { investApi, investErrorMessage, type HoldingView, type TradeView } from "../api";
+import { investApi, investErrorMessage, type HoldingView, type InstrumentView, type TradeView } from "../api";
 import { SymbolSearch } from "../components/SymbolSearch";
 import { fmtNum, fmtPct, fmtTime, sideLabel, toneClass } from "../util";
 
@@ -27,6 +27,9 @@ export function PortfolioPage({ onOpenSymbol }: Props) {
   });
 
   const summary = portfolio.data;
+  const totalPnlAll = (summary?.totalPnl ?? 0) + (summary?.realizedPnl ?? 0);
+  const totalPnlAllPct = summary && summary.totalCostValue > 0
+    ? (totalPnlAll / summary.totalCostValue) * 100 : 0;
   return (
     <div className="inv-page">
       <section className="inv-kpi-grid">
@@ -36,9 +39,9 @@ export function PortfolioPage({ onOpenSymbol }: Props) {
           <span className="inv-kpi-sub">持有 {(summary?.positions ?? []).length} 只</span>
         </div>
         <div className="inv-kpi-card">
-          <span className="inv-kpi-label">浮动盈亏</span>
-          <strong className={`inv-kpi-value ${toneClass(summary?.totalPnl ?? 0)}`}>{fmtNum(summary?.totalPnl)}</strong>
-          <span className={`inv-kpi-sub ${toneClass(summary?.totalPnlPct ?? 0)}`}>{fmtPct(summary?.totalPnlPct)}</span>
+          <span className="inv-kpi-label">总盈亏（含已实现）</span>
+          <strong className={`inv-kpi-value ${toneClass(totalPnlAll)}`}>{fmtNum(totalPnlAll)}</strong>
+          <span className={`inv-kpi-sub ${toneClass(totalPnlAllPct)}`}>{fmtPct(totalPnlAllPct)} · 浮动 {fmtNum(summary?.totalPnl)} / 已实现 {fmtNum(summary?.realizedPnl)}</span>
         </div>
         <div className="inv-kpi-card">
           <span className="inv-kpi-label">今日盈亏</span>
@@ -172,7 +175,9 @@ function HoldingRow({ holding, onOpenSymbol, onTrade, onMessage }: {
         <div><span>持仓</span><strong>{fmtNum(holding.quantity, 2)}</strong></div>
         <div><span>成本</span><strong>{fmtNum(holding.avgCost)}</strong></div>
         <div><span>市值</span><strong>{fmtNum(holding.marketValue)}</strong></div>
-        <div><span>浮盈亏</span><strong className={toneClass(holding.pnl)}>{fmtNum(holding.pnl)}</strong><small className={toneClass(holding.pnlPct)}>{fmtPct(holding.pnlPct)}</small></div>
+        <div><span>浮动盈亏</span><strong className={toneClass(holding.pnl)}>{fmtNum(holding.pnl)}</strong><small className={toneClass(holding.pnlPct)}>{fmtPct(holding.pnlPct)}</small></div>
+        <div><span>已实现盈亏</span><strong className={toneClass(holding.realizedPnl)}>{fmtNum(holding.realizedPnl)}</strong></div>
+        <div><span>总盈亏</span><strong className={toneClass(holding.pnl + holding.realizedPnl)}>{fmtNum(holding.pnl + holding.realizedPnl)}</strong><small className={toneClass(holding.pnl + holding.realizedPnl)}>{fmtPct(holding.costValue > 0 ? ((holding.pnl + holding.realizedPnl) / holding.costValue) * 100 : 0)}</small></div>
         <div><span>仓位</span><strong>{fmtNum(holding.weightPct, 1)}%</strong></div>
       </div>
       <div className="inv-holding-actions">
@@ -193,6 +198,55 @@ function HoldingRow({ holding, onOpenSymbol, onTrade, onMessage }: {
   );
 }
 
+interface TradeDraft {
+  symbol: string;
+  side: "BUY" | "SELL";
+  quantity: string;
+  price: string;
+  fee: string;
+  note: string;
+  tradedDate: string;
+}
+
+const TRADE_DRAFT_KEY = "invest.trade.draft.v1";
+
+function readTradeDraft(): TradeDraft | null {
+  try {
+    const raw = window.localStorage.getItem(TRADE_DRAFT_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<TradeDraft>;
+    if (!parsed || typeof parsed !== "object") return null;
+    return {
+      symbol: typeof parsed.symbol === "string" ? parsed.symbol : "",
+      side: parsed.side === "SELL" ? "SELL" : "BUY",
+      quantity: typeof parsed.quantity === "string" ? parsed.quantity : "",
+      price: typeof parsed.price === "string" ? parsed.price : "",
+      fee: typeof parsed.fee === "string" ? parsed.fee : "0",
+      note: typeof parsed.note === "string" ? parsed.note : "",
+      tradedDate: typeof parsed.tradedDate === "string" && parsed.tradedDate
+        ? parsed.tradedDate : new Date().toLocaleDateString("sv-SE"),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function saveTradeDraft(draft: TradeDraft): void {
+  try {
+    window.localStorage.setItem(TRADE_DRAFT_KEY, JSON.stringify(draft));
+  } catch {
+    // 本地存储不可用时忽略
+  }
+}
+
+function clearTradeDraft(): void {
+  try {
+    window.localStorage.removeItem(TRADE_DRAFT_KEY);
+  } catch {
+    // ignore
+  }
+}
+
 function TradeModal({ initialSymbol, initialSide, holdings, onClose, onDone }: {
   initialSymbol: string;
   initialSide: "BUY" | "SELL";
@@ -200,14 +254,52 @@ function TradeModal({ initialSymbol, initialSide, holdings, onClose, onDone }: {
   onClose: () => void;
   onDone: (message: string) => void;
 }) {
-  const [symbol, setSymbol] = useState(initialSymbol);
-  const [side, setSide] = useState<"BUY" | "SELL">(initialSide);
-  const [quantity, setQuantity] = useState("");
-  const [price, setPrice] = useState("");
-  const [fee, setFee] = useState("0");
-  const [note, setNote] = useState("");
-  const [tradedDate, setTradedDate] = useState(() => new Date().toLocaleDateString("sv-SE"));
+  const [draftRestored] = useState<TradeDraft | null>(() => {
+    const draft = readTradeDraft();
+    if (!draft) return null;
+    if (!initialSymbol) return draft;
+    if (!draft.symbol) return null;
+    return draft.symbol === initialSymbol || draft.symbol.endsWith(initialSymbol)
+      || initialSymbol.endsWith(draft.symbol) ? draft : null;
+  });
+  const [symbol, setSymbol] = useState(() => {
+    if (initialSymbol) return initialSymbol;
+    return draftRestored?.symbol ?? "";
+  });
+  const [side, setSide] = useState<"BUY" | "SELL">(() => {
+    if (initialSymbol && initialSide) return initialSide;
+    return draftRestored?.side ?? initialSide;
+  });
+  const [quantity, setQuantity] = useState(() => draftRestored?.quantity ?? "");
+  const [price, setPrice] = useState(() => draftRestored?.price ?? "");
+  const [fee, setFee] = useState(() => draftRestored?.fee ?? "0");
+  const [note, setNote] = useState(() => draftRestored?.note ?? "");
+  const [tradedDate, setTradedDate] = useState(() => draftRestored?.tradedDate
+    ?? new Date().toLocaleDateString("sv-SE"));
   const [error, setError] = useState("");
+  const hydrated = useRef(false);
+
+  useEffect(() => {
+    if (!hydrated.current) {
+      hydrated.current = true;
+      return;
+    }
+    saveTradeDraft({ symbol, side, quantity, price, fee, note, tradedDate });
+  }, [symbol, side, quantity, price, fee, note, tradedDate]);
+
+  const watchlist = useQuery({ queryKey: ["invest", "watchlist"], queryFn: () => investApi.watchlist() });
+  const localOptions: InstrumentView[] = (() => {
+    const merged = new Map<string, InstrumentView>();
+    for (const item of holdings) {
+      merged.set(item.symbol, { symbol: item.symbol, name: item.name, type: "STOCK", exchange: "" });
+    }
+    for (const item of watchlist.data ?? []) {
+      if (!merged.has(item.symbol)) {
+        merged.set(item.symbol, { symbol: item.symbol, name: item.name, type: item.type, exchange: "" });
+      }
+    }
+    return [...merged.values()];
+  })();
 
   const quote = useQuery({
     queryKey: ["invest", "quote", symbol],
@@ -217,7 +309,10 @@ function TradeModal({ initialSymbol, initialSide, holdings, onClose, onDone }: {
   const latestPrice = quote.data?.[0]?.price;
   const holding = holdings.find((item) => item.symbol === symbol.trim() || item.symbol.endsWith(symbol.trim()));
 
+  const lastSymbolRef = useRef(symbol);
   useEffect(() => {
+    if (lastSymbolRef.current === symbol) return;
+    lastSymbolRef.current = symbol;
     setPrice("");
   }, [symbol]);
 
@@ -240,7 +335,10 @@ function TradeModal({ initialSymbol, initialSide, holdings, onClose, onDone }: {
       symbol: symbol.trim(), side, quantity: Number(quantity), price: Number(price || 0),
       fee: Number(fee || 0), note, tradedAt: toTradedAt(),
     }),
-    onSuccess: (result) => onDone(`${sideLabel(result.side)} ${result.symbol} ${fmtNum(result.quantity)} 股已记录`),
+    onSuccess: (result) => {
+      clearTradeDraft();
+      onDone(`${sideLabel(result.side)} ${result.symbol} ${fmtNum(result.quantity)} 股已记录`);
+    },
     onError: (err) => setError(investErrorMessage(err)),
   });
 
@@ -265,9 +363,11 @@ function TradeModal({ initialSymbol, initialSide, holdings, onClose, onDone }: {
             <SymbolSearch
               value={symbol}
               onChange={(next) => setSymbol(next)}
-              onSelect={(item) => setSymbol(item.symbol)}
-              placeholder="输入代码或名称，如 600519 / 00700 / 贵州茅台"
+              onSelect={(item) => { setSymbol(item.symbol); setPrice(""); }}
+              placeholder="从自选选择，或输入代码/名称搜索"
               actionLabel="选择"
+              localOptions={localOptions}
+              localLabel="我的自选 / 持仓"
             />
           </label>
           <label>数量
@@ -295,9 +395,12 @@ function TradeModal({ initialSymbol, initialSide, holdings, onClose, onDone }: {
         {side === "BUY" && holding && (
           <div className="inv-quick-row"><span className="inv-muted inv-small">当前持仓 {fmtNum(holding.quantity, 2)}，本次加仓</span></div>
         )}
+        {draftRestored && (
+          <p className="inv-hint">已恢复上次未提交的交易草稿（退出时会自动暂存，提交成功后清空）。</p>
+        )}
         {error && <p className="inv-error">{error}</p>}
         <div className="inv-modal-foot">
-          <button type="button" className="inv-btn inv-btn-ghost" onClick={onClose}>取消</button>
+          <button type="button" className="inv-btn inv-btn-ghost" onClick={onClose}>取消（保留草稿）</button>
           <button type="button" className="inv-btn inv-btn-primary" disabled={trade.isPending || !symbol.trim() || !quantity}
             onClick={() => trade.mutate()}>{trade.isPending ? "提交中…" : "确认"}</button>
         </div>

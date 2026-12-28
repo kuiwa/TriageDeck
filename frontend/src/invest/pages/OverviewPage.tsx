@@ -35,6 +35,9 @@ export function OverviewPage({ onOpenSymbol, onNavigate }: Props) {
   });
 
   const summary = portfolio.data;
+  const totalPnlAll = (summary?.totalPnl ?? 0) + (summary?.realizedPnl ?? 0);
+  const totalPnlAllPct = summary && summary.totalCostValue > 0
+    ? (totalPnlAll / summary.totalCostValue) * 100 : 0;
   const recentAdvice = (advice.data ?? []).slice(0, 3);
 
   return (
@@ -46,9 +49,9 @@ export function OverviewPage({ onOpenSymbol, onNavigate }: Props) {
           <span className="inv-kpi-sub">成本 {fmtNum(summary?.totalCostValue)}</span>
         </div>
         <div className="inv-kpi-card">
-          <span className="inv-kpi-label">总浮盈</span>
-          <strong className={`inv-kpi-value ${toneClass(summary?.totalPnl ?? 0)}`}>{fmtNum(summary?.totalPnl)}</strong>
-          <span className={`inv-kpi-sub ${toneClass(summary?.totalPnlPct ?? 0)}`}>{fmtPct(summary?.totalPnlPct)}</span>
+          <span className="inv-kpi-label">总盈亏（含已实现）</span>
+          <strong className={`inv-kpi-value ${toneClass(totalPnlAll)}`}>{fmtNum(totalPnlAll)}</strong>
+          <span className={`inv-kpi-sub ${toneClass(totalPnlAllPct)}`}>{fmtPct(totalPnlAllPct)} · 浮动 {fmtNum(summary?.totalPnl)} / 已实现 {fmtNum(summary?.realizedPnl)}</span>
         </div>
         <div className="inv-kpi-card">
           <span className="inv-kpi-label">今日盈亏</span>

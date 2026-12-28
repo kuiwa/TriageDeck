@@ -11,6 +11,9 @@ interface Props {
   actionLabel?: string;
   className?: string;
   autoFocus?: boolean;
+  /** 本地候选（如已添加的自选/持仓）：聚焦时直接下拉展示，输入时按代码/名称过滤并优先展示。 */
+  localOptions?: InstrumentView[];
+  localLabel?: string;
 }
 
 /** 股票/指数搜索下拉：输入代码或中文名实时给出匹配选项，支持键盘上下选择与回车确认。 */
@@ -22,6 +25,8 @@ export function SymbolSearch({
   actionLabel = "添加",
   className = "",
   autoFocus = false,
+  localOptions = [],
+  localLabel = "自选",
 }: Props) {
   const [query, setQuery] = useState(value ?? "");
   const [debounced, setDebounced] = useState((value ?? "").trim());
@@ -58,8 +63,19 @@ export function SymbolSearch({
     staleTime: 60_000,
   });
 
-  const results = search.data ?? [];
-  const showDropdown = open && query.trim().length > 0;
+  const trimmed = query.trim();
+  const lower = trimmed.toLowerCase();
+  const localMatches = localOptions.filter((item) => !trimmed
+    || item.symbol.toLowerCase().includes(lower)
+    || item.name.toLowerCase().includes(lower));
+  const remoteResults = trimmed.length > 0 ? (search.data ?? []) : [];
+  const results: InstrumentView[] = [...localMatches];
+  for (const item of remoteResults) {
+    if (!results.some((existing) => existing.symbol === item.symbol)) {
+      results.push(item);
+    }
+  }
+  const showDropdown = open && (trimmed.length > 0 || localMatches.length > 0);
 
   const updateQuery = (next: string) => {
     setQuery(next);
@@ -76,7 +92,7 @@ export function SymbolSearch({
 
   const onKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
     if (!showDropdown) {
-      if (event.key === "ArrowDown" && query.trim()) setOpen(true);
+      if (event.key === "ArrowDown") setOpen(true);
       return;
     }
     if (event.key === "ArrowDown") {
@@ -107,19 +123,49 @@ export function SymbolSearch({
         aria-expanded={showDropdown}
         aria-autocomplete="list"
         onChange={(event) => updateQuery(event.target.value)}
-        onFocus={() => { if (query.trim()) setOpen(true); }}
+        onFocus={() => setOpen(true)}
         onKeyDown={onKeyDown}
       />
       {showDropdown && (
         <div className="inv-suggest-menu" role="listbox">
-          {search.isLoading && <div className="inv-suggest-hint">搜索中…</div>}
-          {search.isError && (
+          {localMatches.length > 0 && (
+            <div className="inv-suggest-group">{localLabel}</div>
+          )}
+          {localMatches.map((item, index) => (
+            <button
+              key={`local-${item.symbol}`}
+              type="button"
+              role="option"
+              aria-selected={index === activeIndex}
+              className={`inv-suggest-item${index === activeIndex ? " active" : ""}`}
+              onMouseEnter={() => setActiveIndex(index)}
+              onClick={() => choose(item)}
+            >
+              <span className="inv-suggest-main">
+                <strong>{item.name}</strong>
+                <span className="inv-symbol">{item.symbol}</span>
+              </span>
+              <span className="inv-suggest-meta">
+                <span className="inv-tag">{instrumentTypeLabel(item.type, item.name, item.symbol)}</span>
+                <span className="inv-suggest-action">{actionLabel}</span>
+              </span>
+            </button>
+          ))}
+          {trimmed.length > 0 && localMatches.length === 0 && search.isLoading && (
+            <div className="inv-suggest-hint">搜索中…</div>
+          )}
+          {trimmed.length > 0 && search.isError && (
             <div className="inv-suggest-hint inv-error-text">{investErrorMessage(search.error)}</div>
           )}
-          {!search.isLoading && !search.isError && results.length === 0 && (
+          {trimmed.length > 0 && localMatches.length === 0 && !search.isLoading && !search.isError && results.length === 0 && (
             <div className="inv-suggest-hint">未找到匹配的股票或指数</div>
           )}
-          {results.map((item, index) => (
+          {trimmed.length > 0 && localMatches.length > 0 && remoteResults.some((item) => !localMatches.some((local) => local.symbol === item.symbol)) && (
+            <div className="inv-suggest-group">搜索匹配</div>
+          )}
+          {remoteResults.filter((item) => !localMatches.some((local) => local.symbol === item.symbol)).map((item, offset) => {
+            const index = localMatches.length + offset;
+            return (
             <button
               key={item.symbol}
               type="button"
@@ -138,7 +184,8 @@ export function SymbolSearch({
                 <span className="inv-suggest-action">{actionLabel}</span>
               </span>
             </button>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>
