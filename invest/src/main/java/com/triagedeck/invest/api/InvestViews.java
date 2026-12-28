@@ -72,7 +72,8 @@ public final class InvestViews {
 
     public record AdviceView(UUID id, String symbol, String triggerType, UUID triggerRuleId,
                              BigDecimal triggerPrice, String quoteSnapshot, String ruleSnapshot,
-                             UUID promptVersionId, UUID iterationId, String action, BigDecimal confidence,
+                             UUID promptVersionId, String promptVersionName, String systemPrompt,
+                             String userTemplate, UUID iterationId, String action, BigDecimal confidence,
                              String summary, List<String> reasons, List<String> risks, String model,
                              String evalStatus, String humanLabel, String feedbackNote, Instant createdAt,
                              List<EvalView> evals, boolean pending) {

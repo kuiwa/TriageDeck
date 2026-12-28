@@ -166,6 +166,9 @@ export interface AdviceView {
   quoteSnapshot: string;
   ruleSnapshot: string;
   promptVersionId: string | null;
+  promptVersionName: string;
+  systemPrompt: string;
+  userTemplate: string;
   iterationId: string | null;
   action: string;
   confidence: number;

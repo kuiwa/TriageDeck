@@ -76,14 +76,16 @@ public class AdviceService {
     public List<InvestViews.AdviceView> list(String ownerId, String symbol, int limit) {
         String normalized = symbol == null || symbol.isBlank() ? null : Symbols.normalize(symbol);
         return adviceRepository.listAdvice(ownerId, normalized, Math.min(Math.max(limit, 1), 200)).stream()
-                .map(a -> AdviceViews.of(a, adviceRepository.listEvals(a.id()), objectMapper)).toList();
+                .map(a -> AdviceViews.of(a, adviceRepository.listEvals(a.id()), objectMapper,
+                        settingsRepository.findPromptById(a.promptVersionId()))).toList();
     }
 
     @Transactional(readOnly = true)
     public InvestViews.AdviceView detail(String ownerId, UUID id) {
         InvestRecords.Advice advice = adviceRepository.findAdvice(ownerId, id)
                 .orElseThrow(() -> InvestException.notFound("建议不存在"));
-        return AdviceViews.of(advice, adviceRepository.listEvals(id), objectMapper);
+        return AdviceViews.of(advice, adviceRepository.listEvals(id), objectMapper,
+                settingsRepository.findPromptById(advice.promptVersionId()));
     }
 
     public InvestViews.AdviceView analyzeManually(String ownerId, InvestRequests.AnalyzeRequest request) {
@@ -155,7 +157,8 @@ public class AdviceService {
                     : "\n理由: " + String.join("；", parsed.reasons()));
             notificationService.dispatchAdvice(ownerId, advice.id(), title, body);
         }
-        return AdviceViews.of(advice, List.of(), objectMapper);
+        return AdviceViews.of(advice, List.of(), objectMapper,
+                settingsRepository.findPromptById(advice.promptVersionId()));
     }
 
     @Transactional

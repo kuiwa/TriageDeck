@@ -541,3 +541,15 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
 .inv-sort-chip:hover { border-color: #93c5fd; color: var(--inv-primary); }
 .inv-sort-chip.active { background: #eff6ff; border-color: #93c5fd; color: var(--inv-primary); font-weight: 700; }
 .inv-sort-dir { font-size: 11px; }
+
+/* advice prompt detail */
+.inv-prompt-detail {
+  margin: 10px 0; border: 1px solid var(--inv-border); border-radius: 12px;
+  padding: 8px 12px; background: var(--inv-surface-soft);
+}
+.inv-prompt-detail summary {
+  cursor: pointer; font-size: 12px; font-weight: 700; color: var(--inv-primary);
+  outline: none;
+}
+.inv-prompt-detail h4 { margin: 10px 0 4px; }
+.inv-prompt-detail .inv-pre { margin-bottom: 6px; }

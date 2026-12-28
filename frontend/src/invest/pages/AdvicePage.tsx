@@ -79,6 +79,7 @@ function AdviceCard({ advice, onMessage }: { advice: AdviceView; onMessage: (mes
           <span className={`inv-action inv-action-${advice.action.toLowerCase()}`}>{actionLabel(advice.action)}</span>
           <strong>{advice.symbol}</strong>
           <span className="inv-tag">{advice.triggerType === "RULE" ? "规则触发" : advice.triggerType === "DAILY" ? "每日总结" : "手动分析"}</span>
+          {advice.promptVersionName && <span className="inv-tag inv-tag-accent">提示词 {advice.promptVersionName}</span>}
           <span className="inv-muted inv-small">{fmtTime(advice.createdAt)} · 触发价 {fmtNum(advice.triggerPrice)}</span>
         </div>
         <div className="inv-advice-meta">
@@ -111,6 +112,25 @@ function AdviceCard({ advice, onMessage }: { advice: AdviceView; onMessage: (mes
             </div>
           ))}
         </div>
+      )}
+      {(advice.systemPrompt || advice.userTemplate) && (
+        <details className="inv-prompt-detail">
+          <summary>
+            查看 AI 提示词{advice.promptVersionName ? `（${advice.promptVersionName}）` : ""}
+          </summary>
+          {advice.systemPrompt && (
+            <>
+              <h4>System 提示词</h4>
+              <pre className="inv-pre">{advice.systemPrompt}</pre>
+            </>
+          )}
+          {advice.userTemplate && (
+            <>
+              <h4>User 模板</h4>
+              <pre className="inv-pre">{advice.userTemplate}</pre>
+            </>
+          )}
+        </details>
       )}
       <div className="inv-feedback-row">
         <input className="inv-input inv-grow" placeholder="人工复盘备注（可选）" value={note} onChange={(e) => setNote(e.target.value)} />

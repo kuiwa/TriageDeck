@@ -231,7 +231,8 @@ public class IterationService {
         List<InvestRecords.Advice> advices = adviceRepository.listAdviceInRange(ownerId,
                 iteration.scopeFrom(), iteration.scopeTo());
         List<InvestViews.AdviceView> samples = advices.stream()
-                .map(a -> AdviceViews.of(a, adviceRepository.listEvals(a.id()), objectMapper)).toList();
+                .map(a -> AdviceViews.of(a, adviceRepository.listEvals(a.id()), objectMapper,
+                        settingsRepository.findPromptById(a.promptVersionId()))).toList();
         InvestViews.AnalyticsView byAction = analyticsService.performance(ownerId, "action",
                 iteration.scopeFrom(), iteration.scopeTo());
         InvestViews.AnalyticsView byPrompt = analyticsService.performance(ownerId, "promptVersion",
