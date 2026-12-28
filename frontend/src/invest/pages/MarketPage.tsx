@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { investApi, investErrorMessage } from "../api";
 import { KLineChart, type ChartMarker } from "../components/KLineChart";
+import { SymbolSearch } from "../components/SymbolSearch";
 import { actionLabel, fmtNum, fmtPct, fmtTime, sideLabel, toneClass } from "../util";
 
 interface Props {
@@ -68,8 +69,13 @@ export function MarketPage({ symbol, onSelectSymbol }: Props) {
       <section className="inv-card">
         <div className="inv-card-head inv-market-head">
           <div className="inv-symbol-search">
-            <input className="inv-input" value={input} onChange={(event) => setInput(event.target.value)}
-              placeholder="输入代码，如 sh000001 / 600519" />
+            <SymbolSearch
+              value={input}
+              onChange={setInput}
+              onSelect={(item) => { setInput(item.symbol); onSelectSymbol(item.symbol); }}
+              placeholder="输入代码或名称，如 sh000001 / 600519 / 人工智能ETF"
+              actionLabel="查看"
+            />
             <button type="button" className="inv-btn inv-btn-primary" onClick={() => onSelectSymbol(input.trim())}>查看</button>
           </div>
           <div className="inv-segment inv-segment-sm">

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { investApi, investErrorMessage, type InstrumentView } from "../api";
+import { instrumentTypeLabel } from "../util";
 
 interface Props {
   onSelect: (instrument: InstrumentView) => void;
@@ -133,7 +134,7 @@ export function SymbolSearch({
                 <span className="inv-symbol">{item.symbol}</span>
               </span>
               <span className="inv-suggest-meta">
-                <span className="inv-tag">{item.type === "INDEX" ? "指数" : "个股"}</span>
+                <span className="inv-tag">{instrumentTypeLabel(item.type, item.name)}</span>
                 <span className="inv-suggest-action">{actionLabel}</span>
               </span>
             </button>

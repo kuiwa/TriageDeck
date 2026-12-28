@@ -69,6 +69,11 @@ export function actionLabel(action: string): string {
   }
 }
 
+export function instrumentTypeLabel(type: string, name: string): string {
+  if (type === "INDEX") return "指数";
+  return name.toUpperCase().includes("ETF") ? "ETF" : "个股";
+}
+
 export function ruleLabel(ruleType: string): string {
   switch (ruleType) {
     case "DAILY_CHANGE_PCT": return "日涨跌幅 ±%";

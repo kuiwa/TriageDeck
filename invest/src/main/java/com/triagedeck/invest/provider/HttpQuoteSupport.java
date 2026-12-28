@@ -29,6 +29,11 @@ abstract class HttpQuoteSupport {
         return restTemplate.getForObject(url, String.class);
     }
 
+    /** 传入已编码好的 URI，避免 RestTemplate 对 % 二次编码。 */
+    protected String getUtf8(java.net.URI uri) {
+        return restTemplate.getForObject(uri, String.class);
+    }
+
     protected byte[] getBytes(String url, String referer) {
         HttpHeaders headers = new HttpHeaders();
         if (referer != null) {

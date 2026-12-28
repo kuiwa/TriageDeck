@@ -47,5 +47,11 @@ class EastmoneyQuoteAdapterTest {
                 "{\"Code\":\"000001\",\"Name\":\"华夏成长\",\"QuoteID\":\"0.000001\","
                         + "\"SecurityTypeName\":\"基金\",\"Classify\":\"Fund\"}"));
         assertThat(fund).isNull();
+
+        Instrument szEtf = adapter.parseSearchItem(objectMapper.readTree(
+                "{\"Code\":\"159819\",\"Name\":\"人工智能ETF易方达\",\"QuoteID\":\"0.159819\","
+                        + "\"SecurityTypeName\":\"基金\",\"Classify\":\"Fund\"}"));
+        assertThat(szEtf).isNotNull();
+        assertThat(szEtf.symbol()).isEqualTo("sz159819");
     }
 }

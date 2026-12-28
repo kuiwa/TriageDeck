@@ -27,13 +27,16 @@ public class EastmoneyQuoteAdapter extends HttpQuoteSupport implements QuoteProv
     private static final String QUOTE_URL =
             "https://push2.eastmoney.com/api/qt/ulist.np/get?fltt=2&fields=f12,f13,f14,f2,f3,f4,f5,f6,f15,f16,f17,f18,f124&secids=%s";
     private static final String SEARCH_URL =
-            "https://searchapi.eastmoney.com/api/suggest/get?input=%s&type=14&token=D43BF722C8E33BDC906FB84D85E326E8&count=10";
+            "https://searchapi.eastmoney.com/api/suggest/get?input=%s&type=14&token=D43BF722C8E33BDC906FB84D85E326E8&count=50";
+    private static final String FUND_LIST_URL = "https://fund.eastmoney.com/js/fundcode_search.js";
     private static final String KLINE_URL =
             "https://push2his.eastmoney.com/api/qt/stock/kline/get?secid=%s&klt=%d&fqt=%d&beg=%s&end=%s&lmt=%d&fields1=f1,f2,f3,f4,f5,f6&fields2=f51,f52,f53,f54,f55,f56,f57,f58";
     private static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
     private static final DateTimeFormatter MINUTE_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
 
     private final ObjectMapper objectMapper;
+    private volatile List<Instrument> etfCatalog = List.of();
+    private volatile long etfCatalogAt = 0L;
 
     public EastmoneyQuoteAdapter(ObjectMapper objectMapper, InvestProperties properties) {
         super(properties.getQuote().getRequestTimeout());
@@ -52,19 +55,8 @@ public class EastmoneyQuoteAdapter extends HttpQuoteSupport implements QuoteProv
             return result;
         }
         String trimmed = keyword.trim();
-        if (trimmed.matches("(sh|sz|bj)?\\d{6}")) {
-            try {
-                String symbol = Symbols.normalize(trimmed);
-                if (result.stream().noneMatch(i -> i.symbol().equals(symbol))) {
-                    result.add(0, new Instrument(symbol, InstrumentCatalog.nameOf(symbol),
-                            InstrumentCatalog.typeOf(symbol), symbol.substring(0, 2).toUpperCase()));
-                }
-            } catch (IllegalArgumentException ignored) {
-                // 非法代码忽略
-            }
-        }
         try {
-            String json = getUtf8(String.format(SEARCH_URL, encodeQuery(trimmed)));
+            String json = getUtf8(java.net.URI.create(String.format(SEARCH_URL, encodeQuery(trimmed))));
             JsonNode root = objectMapper.readTree(json);
             JsonNode data = root.path("QuotationCodeTable").path("Data");
             if (data.isArray()) {
@@ -81,10 +73,73 @@ public class EastmoneyQuoteAdapter extends HttpQuoteSupport implements QuoteProv
         } catch (Exception ignored) {
             // 搜索失败时回退内置目录与直接代码
         }
-        return result.size() > 20 ? result.subList(0, 20) : result;
+        if (trimmed.toUpperCase().contains("ETF")) {
+            String needle = trimmed.toUpperCase();
+            for (Instrument item : etfCatalog()) {
+                if ((item.name().toUpperCase().contains(needle) || item.symbol().contains(trimmed.toLowerCase()))
+                        && result.stream().noneMatch(existing -> existing.symbol().equals(item.symbol()))) {
+                    result.add(item);
+                }
+            }
+        }
+        if (trimmed.matches("(sh|sz|bj)?\\d{6}")) {
+            try {
+                String symbol = Symbols.normalize(trimmed);
+                if (result.stream().noneMatch(i -> i.symbol().equals(symbol))) {
+                    result.add(0, new Instrument(symbol, InstrumentCatalog.nameOf(symbol),
+                            InstrumentCatalog.typeOf(symbol), symbol.substring(0, 2).toUpperCase()));
+                }
+            } catch (IllegalArgumentException ignored) {
+                // 非法代码忽略
+            }
+        }
+        return result.size() > 50 ? result.subList(0, 50) : result;
     }
 
-    /** 解析东方财富 suggest 条目：仅保留 A 股、指数与 ETF，剔除新三板等非目标品种。 */
+    /** 全量 A 股 ETF 目录（东方财富基金代码表），缓存 12 小时；用于输入“ETF/主题ETF”时补全 suggest 漏掉的 A 股 ETF。 */
+    private List<Instrument> etfCatalog() {
+        long now = System.currentTimeMillis();
+        if (!etfCatalog.isEmpty() && now - etfCatalogAt < 12L * 3600 * 1000) {
+            return etfCatalog;
+        }
+        try {
+            String js = getUtf8(java.net.URI.create(FUND_LIST_URL));
+            int start = js.indexOf('[');
+            int end = js.lastIndexOf(']');
+            if (start < 0 || end <= start) {
+                return etfCatalog;
+            }
+            JsonNode rows = objectMapper.readTree(js.substring(start, end + 1));
+            List<Instrument> loaded = new ArrayList<>();
+            if (rows.isArray()) {
+                for (JsonNode row : rows) {
+                    if (!row.isArray() || row.size() < 3) {
+                        continue;
+                    }
+                    String code = row.get(0).asText("");
+                    String name = row.get(2).asText("");
+                    if (!code.matches("\\d{6}") || name.isBlank()) {
+                        continue;
+                    }
+                    boolean exchangeTraded = code.startsWith("5") || code.startsWith("159");
+                    if (!exchangeTraded || !name.toUpperCase().contains("ETF") || name.contains("联接")) {
+                        continue;
+                    }
+                    String exchange = code.startsWith("5") ? "sh" : "sz";
+                    loaded.add(new Instrument(exchange + code, name, "STOCK", exchange.toUpperCase()));
+                }
+            }
+            if (!loaded.isEmpty()) {
+                etfCatalog = List.copyOf(loaded);
+                etfCatalogAt = now;
+            }
+        } catch (Exception ignored) {
+            // 目录拉取失败不影响 suggest 搜索
+        }
+        return etfCatalog;
+    }
+
+    /** 解析东方财富 suggest 条目：仅保留 A 股、指数与 ETF（含所有场内基金），剔除新三板等非目标品种。 */
     Instrument parseSearchItem(JsonNode node) {
         String code = node.path("Code").asText("");
         String quoteId = node.path("QuoteID").asText("");
@@ -99,7 +154,9 @@ public class EastmoneyQuoteAdapter extends HttpQuoteSupport implements QuoteProv
                 : (code.startsWith("4") || code.startsWith("8") ? "bj" : "sz");
         boolean index = "Index".equalsIgnoreCase(classify) || securityType.contains("指数");
         boolean stock = "AStock".equalsIgnoreCase(classify) || securityType.endsWith("A");
-        boolean etf = "Fund".equalsIgnoreCase(classify) && name.toUpperCase().contains("ETF");
+        boolean exchangeFund = code.startsWith("5") || code.startsWith("15")
+                || code.startsWith("16") || code.startsWith("18");
+        boolean etf = "Fund".equalsIgnoreCase(classify) && exchangeFund;
         if (!index && !stock && !etf) {
             return null;
         }
@@ -116,7 +173,7 @@ public class EastmoneyQuoteAdapter extends HttpQuoteSupport implements QuoteProv
         List<String> normalized = symbols.stream().map(Symbols::normalize).distinct().toList();
         String secids = String.join(",", normalized.stream().map(Symbols::secid).toList());
         try {
-            String json = getUtf8(String.format(QUOTE_URL, encodeQuery(secids)));
+            String json = getUtf8(java.net.URI.create(String.format(QUOTE_URL, secids)));
             JsonNode root = objectMapper.readTree(json);
             JsonNode diff = root.path("data").path("diff");
             List<Quote> quotes = new ArrayList<>();
@@ -187,7 +244,7 @@ public class EastmoneyQuoteAdapter extends HttpQuoteSupport implements QuoteProv
                 "0", "20500101", 320);
         List<InvestRecords.MinuteBar> bars = new ArrayList<>();
         try {
-            String json = getUtf8(url);
+            String json = getUtf8(java.net.URI.create(url));
             JsonNode root = objectMapper.readTree(json);
             JsonNode klines = root.path("data").path("klines");
             if (!klines.isArray()) {
