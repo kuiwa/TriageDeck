@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { investApi, investErrorMessage, type AiSettingView, type PromptVersionView, type RuleView } from "../api";
 import { fmtTime, ruleLabel } from "../util";
+import { SymbolSearch } from "../components/SymbolSearch";
 
 const RULE_TYPES = ["DAILY_CHANGE_PCT", "PRICE_ABOVE", "PRICE_BELOW", "PROFIT_PCT_ABOVE", "PROFIT_PCT_BELOW"];
 
@@ -40,7 +41,13 @@ function RulesSection() {
         <div><h2>触发规则</h2><p className="inv-muted inv-small">规则命中且通过冷却后才触发 LLM 建议或通知</p></div>
       </div>
       <div className="inv-form-row">
-        <input className="inv-input" placeholder="代码，如 600519" value={symbol} onChange={(e) => setSymbol(e.target.value)} />
+        <SymbolSearch
+          value={symbol}
+          onChange={(next) => setSymbol(next)}
+          onSelect={(item) => setSymbol(item.symbol)}
+          placeholder="代码或名称，如 600519 / 贵州茅台"
+          actionLabel="选择"
+        />
         <select className="inv-select" value={ruleType} onChange={(e) => setRuleType(e.target.value)}>
           {RULE_TYPES.map((type) => <option key={type} value={type}>{ruleLabel(type)}</option>)}
         </select>

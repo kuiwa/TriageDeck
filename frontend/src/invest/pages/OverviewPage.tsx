@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { investApi, investErrorMessage } from "../api";
 import type { TabKey } from "../InvestApp";
+import { SymbolSearch } from "../components/SymbolSearch";
 import { actionLabel, fmtNum, fmtPct, fmtTime, toneClass } from "../util";
 
 interface Props {
@@ -11,18 +12,11 @@ interface Props {
 
 export function OverviewPage({ onOpenSymbol, onNavigate }: Props) {
   const queryClient = useQueryClient();
-  const [keyword, setKeyword] = useState("");
-  const [searchTerm, setSearchTerm] = useState("");
   const [message, setMessage] = useState("");
 
   const portfolio = useQuery({ queryKey: ["invest", "portfolio"], queryFn: () => investApi.portfolio(), refetchInterval: 15000 });
   const watchlist = useQuery({ queryKey: ["invest", "watchlist"], queryFn: () => investApi.watchlist(), refetchInterval: 15000 });
   const advice = useQuery({ queryKey: ["invest", "advice", "recent"], queryFn: () => investApi.advice(), refetchInterval: 30000 });
-  const search = useQuery({
-    queryKey: ["invest", "search", searchTerm],
-    queryFn: () => investApi.searchInstruments(searchTerm),
-    enabled: searchTerm.trim().length > 0,
-  });
 
   const invalidate = () => {
     void queryClient.invalidateQueries({ queryKey: ["invest", "watchlist"] });
@@ -31,7 +25,7 @@ export function OverviewPage({ onOpenSymbol, onNavigate }: Props) {
   const addWatch = useMutation({
     mutationFn: (payload: { symbol: string; name?: string; type?: string }) =>
       investApi.addWatch(payload.symbol, payload.name, payload.type),
-    onSuccess: () => { setMessage("已添加到自选"); setSearchTerm(""); invalidate(); },
+    onSuccess: () => { setMessage("已添加到自选"); invalidate(); },
     onError: (err) => setMessage(investErrorMessage(err)),
   });
   const removeWatch = useMutation({
@@ -74,40 +68,13 @@ export function OverviewPage({ onOpenSymbol, onNavigate }: Props) {
             <h2>自选行情</h2>
             <p className="inv-muted inv-small">实时行情可能延迟，仅作参考</p>
           </div>
-          <div className="inv-search-row">
-            <input
-              className="inv-input"
-              placeholder="搜索股票代码/名称，如 600519 或 沪深300"
-              value={keyword}
-              onChange={(event) => setKeyword(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") setSearchTerm(keyword.trim());
-              }}
-            />
-            <button type="button" className="inv-btn inv-btn-primary" onClick={() => setSearchTerm(keyword.trim())}>搜索</button>
-          </div>
+          <SymbolSearch
+            className="inv-search-row"
+            actionLabel="+ 添加自选"
+            onSelect={(item) => addWatch.mutate({ symbol: item.symbol, name: item.name, type: item.type })}
+          />
         </div>
 
-        {searchTerm && (
-          <div className="inv-search-results">
-            {search.isLoading && <span className="inv-muted">搜索中…</span>}
-            {search.isError && <span className="inv-error">{investErrorMessage(search.error)}</span>}
-            {(search.data ?? []).map((item) => (
-              <button
-                key={item.symbol}
-                type="button"
-                className="inv-result-chip"
-                onClick={() => addWatch.mutate({ symbol: item.symbol, name: item.name, type: item.type })}
-              >
-                <strong>{item.name}</strong>
-                <span>{item.symbol} · {item.type === "INDEX" ? "指数" : "个股"} +</span>
-              </button>
-            ))}
-            {!search.isLoading && (search.data ?? []).length === 0 && (
-              <span className="inv-muted">未找到匹配标的</span>
-            )}
-          </div>
-        )}
         {message && <p className="inv-hint">{message}</p>}
 
         <div className="inv-watch-grid">

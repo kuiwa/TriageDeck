@@ -69,24 +69,12 @@ public class EastmoneyQuoteAdapter extends HttpQuoteSupport implements QuoteProv
             JsonNode data = root.path("QuotationCodeTable").path("Data");
             if (data.isArray()) {
                 for (JsonNode node : data) {
-                    String code = node.path("Code").asText("");
-                    String quoteId = node.path("QuoteID").asText("");
-                    String name = node.path("Name").asText("");
-                    String kind = node.path("SecurityTypeName").asText("");
-                    if (!code.matches("\\d{6}") || !quoteId.contains(".")) {
+                    Instrument item = parseSearchItem(node);
+                    if (item == null) {
                         continue;
                     }
-                    String market = quoteId.substring(0, quoteId.indexOf('.'));
-                    String exchange = "1".equals(market) ? "sh"
-                            : (code.startsWith("4") || code.startsWith("8") ? "bj" : "sz");
-                    String symbol = exchange + code;
-                    String type = kind.contains("指数") ? "INDEX" : "STOCK";
-                    if (!kind.contains("股票") && !kind.contains("指数") && !kind.contains("ETF")) {
-                        continue;
-                    }
-                    if (result.stream().noneMatch(i -> i.symbol().equals(symbol))) {
-                        result.add(new Instrument(symbol, name.isEmpty() ? symbol : name, type,
-                                exchange.toUpperCase()));
+                    if (result.stream().noneMatch(i -> i.symbol().equals(item.symbol()))) {
+                        result.add(item);
                     }
                 }
             }
@@ -94,6 +82,30 @@ public class EastmoneyQuoteAdapter extends HttpQuoteSupport implements QuoteProv
             // 搜索失败时回退内置目录与直接代码
         }
         return result.size() > 20 ? result.subList(0, 20) : result;
+    }
+
+    /** 解析东方财富 suggest 条目：仅保留 A 股、指数与 ETF，剔除新三板等非目标品种。 */
+    Instrument parseSearchItem(JsonNode node) {
+        String code = node.path("Code").asText("");
+        String quoteId = node.path("QuoteID").asText("");
+        String name = node.path("Name").asText("");
+        String securityType = node.path("SecurityTypeName").asText("");
+        String classify = node.path("Classify").asText("");
+        if (!code.matches("\\d{6}") || !quoteId.contains(".")) {
+            return null;
+        }
+        String market = quoteId.substring(0, quoteId.indexOf('.'));
+        String exchange = "1".equals(market) ? "sh"
+                : (code.startsWith("4") || code.startsWith("8") ? "bj" : "sz");
+        boolean index = "Index".equalsIgnoreCase(classify) || securityType.contains("指数");
+        boolean stock = "AStock".equalsIgnoreCase(classify) || securityType.endsWith("A");
+        boolean etf = "Fund".equalsIgnoreCase(classify) && name.toUpperCase().contains("ETF");
+        if (!index && !stock && !etf) {
+            return null;
+        }
+        String symbol = exchange + code;
+        String type = index ? "INDEX" : "STOCK";
+        return new Instrument(symbol, name.isEmpty() ? symbol : name, type, exchange.toUpperCase());
     }
 
     @Override

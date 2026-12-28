@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { investApi, investErrorMessage, type HoldingView, type TradeView } from "../api";
+import { SymbolSearch } from "../components/SymbolSearch";
 import { fmtNum, fmtPct, fmtTime, sideLabel, toneClass } from "../util";
 
 interface Props {
@@ -205,6 +206,7 @@ function TradeModal({ initialSymbol, initialSide, holdings, onClose, onDone }: {
   const [price, setPrice] = useState("");
   const [fee, setFee] = useState("0");
   const [note, setNote] = useState("");
+  const [tradedDate, setTradedDate] = useState(() => new Date().toLocaleDateString("sv-SE"));
   const [error, setError] = useState("");
 
   const quote = useQuery({
@@ -223,10 +225,20 @@ function TradeModal({ initialSymbol, initialSide, holdings, onClose, onDone }: {
     if (latestPrice && !price) setPrice(String(latestPrice));
   }, [latestPrice, price]);
 
+  const toTradedAt = (): string | undefined => {
+    if (!tradedDate) return undefined;
+    const today = new Date().toLocaleDateString("sv-SE");
+    const time = tradedDate === today
+      ? new Date().toTimeString().slice(0, 8)
+      : "15:00:00";
+    const parsed = new Date(`${tradedDate}T${time}`);
+    return Number.isNaN(parsed.getTime()) ? undefined : parsed.toISOString();
+  };
+
   const trade = useMutation({
     mutationFn: () => investApi.addTrade({
       symbol: symbol.trim(), side, quantity: Number(quantity), price: Number(price || 0),
-      fee: Number(fee || 0), note,
+      fee: Number(fee || 0), note, tradedAt: toTradedAt(),
     }),
     onSuccess: (result) => onDone(`${sideLabel(result.side)} ${result.symbol} ${fmtNum(result.quantity)} 股已记录`),
     onError: (err) => setError(investErrorMessage(err)),
@@ -249,13 +261,25 @@ function TradeModal({ initialSymbol, initialSide, holdings, onClose, onDone }: {
           <button type="button" className={side === "SELL" ? "active sell" : ""} onClick={() => setSide("SELL")}>卖出</button>
         </div>
         <div className="inv-form-grid">
-          <label>股票代码<input className="inv-input" value={symbol} placeholder="如 600519 / sh600519" onChange={(event) => setSymbol(event.target.value)} /></label>
+          <label>股票代码
+            <SymbolSearch
+              value={symbol}
+              onChange={(next) => setSymbol(next)}
+              onSelect={(item) => setSymbol(item.symbol)}
+              placeholder="输入代码或名称，如 600519 / 贵州茅台"
+              actionLabel="选择"
+            />
+          </label>
           <label>数量
             <input className="inv-input" type="number" min="0" value={quantity} onChange={(event) => setQuantity(event.target.value)} />
           </label>
           <label>成交价
             <input className="inv-input" type="number" min="0" step="0.01" value={price} onChange={(event) => setPrice(event.target.value)} />
             {latestPrice && <small className="inv-muted">现价 {fmtNum(latestPrice)}</small>}
+          </label>
+          <label>{side === "SELL" ? "卖出" : "买入"}日期
+            <input className="inv-input" type="date" value={tradedDate} max={new Date().toLocaleDateString("sv-SE")}
+              onChange={(event) => setTradedDate(event.target.value)} />
           </label>
           <label>手续费<input className="inv-input" type="number" min="0" step="0.01" value={fee} onChange={(event) => setFee(event.target.value)} /></label>
           <label className="inv-span-2">备注<input className="inv-input" value={note} onChange={(event) => setNote(event.target.value)} /></label>
