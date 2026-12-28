@@ -13,6 +13,7 @@ import {
 import {
   learnApi,
   learnErrorMessage,
+  preloadExamDocumentAssets,
   currentToken,
   type Annotation,
   type Child,
@@ -1763,6 +1764,9 @@ function TasksPanel(props: {
         props.onError("没有可打印的整理结果内容");
         return;
       }
+      // 打印根是新挂载的树，先等所有任务配图的 objectURL 进入缓存，
+      // 否则 flushSync 后同步 window.print() 时只剩「图片加载中…」占位（ADR-0135 约束同步触发）。
+      await Promise.all(docs.map(doc => preloadExamDocumentAssets(doc.taskId, doc.document)));
       beginStagePrint();
       flushSync(() => {
         setReportPrint({ kind: "wrong", report, docs });
@@ -2498,6 +2502,7 @@ function TasksPanel(props: {
                     document={doc.document}
                     initialMode="wrong"
                     showModeSwitch={false}
+                    eagerImages
                     onError={props.onError}
                   />
                 </div>
