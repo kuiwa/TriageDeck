@@ -69,8 +69,9 @@ export function actionLabel(action: string): string {
   }
 }
 
-export function instrumentTypeLabel(type: string, name: string): string {
+export function instrumentTypeLabel(type: string, name: string, symbol = ""): string {
   if (type === "INDEX") return "指数";
+  if (symbol.toLowerCase().startsWith("hk")) return "港股";
   return name.toUpperCase().includes("ETF") ? "ETF" : "个股";
 }
 

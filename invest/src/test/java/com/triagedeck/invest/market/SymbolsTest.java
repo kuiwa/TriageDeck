@@ -15,6 +15,10 @@ class SymbolsTest {
         assertThat(Symbols.normalize("SH600519")).isEqualTo("sh600519");
         assertThat(Symbols.secid("600519")).isEqualTo("1.600519");
         assertThat(Symbols.secid("000001")).isEqualTo("0.000001");
+        assertThat(Symbols.normalize("hk00700")).isEqualTo("hk00700");
+        assertThat(Symbols.normalize("00700")).isEqualTo("hk00700");
+        assertThat(Symbols.normalize("700")).isEqualTo("hk00700");
+        assertThat(Symbols.secid("00700")).isEqualTo("116.00700");
     }
 
     @Test

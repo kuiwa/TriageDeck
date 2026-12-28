@@ -73,7 +73,7 @@ export function MarketPage({ symbol, onSelectSymbol }: Props) {
               value={input}
               onChange={setInput}
               onSelect={(item) => { setInput(item.symbol); onSelectSymbol(item.symbol); }}
-              placeholder="输入代码或名称，如 sh000001 / 600519 / 人工智能ETF"
+              placeholder="输入代码或名称，如 sh000001 / 600519 / 00700 / 人工智能ETF"
               actionLabel="查看"
             />
             <button type="button" className="inv-btn inv-btn-primary" onClick={() => onSelectSymbol(input.trim())}>查看</button>

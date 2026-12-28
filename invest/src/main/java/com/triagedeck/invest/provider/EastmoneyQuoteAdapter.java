@@ -82,7 +82,7 @@ public class EastmoneyQuoteAdapter extends HttpQuoteSupport implements QuoteProv
                 }
             }
         }
-        if (trimmed.matches("(sh|sz|bj)?\\d{6}")) {
+        if (trimmed.matches("(sh|sz|bj)?\\d{6}") || trimmed.matches("(hk)?\\d{5}") || trimmed.matches("\\d{1,4}")) {
             try {
                 String symbol = Symbols.normalize(trimmed);
                 if (result.stream().noneMatch(i -> i.symbol().equals(symbol))) {
@@ -147,10 +147,20 @@ public class EastmoneyQuoteAdapter extends HttpQuoteSupport implements QuoteProv
         String name = node.path("Name").asText("");
         String securityType = node.path("SecurityTypeName").asText("");
         String classify = node.path("Classify").asText("");
-        if (!code.matches("\\d{6}") || !quoteId.contains(".")) {
+        if (!quoteId.contains(".") || !(code.matches("\\d{6}") || code.matches("\\d{5}"))) {
             return null;
         }
         String market = quoteId.substring(0, quoteId.indexOf('.'));
+        boolean hk = "116".equals(market) || "128".equals(market) || "HK".equalsIgnoreCase(classify);
+        if (hk && code.matches("\\d{5}")) {
+            if (isWarrant(name)) {
+                return null;
+            }
+            return new Instrument("hk" + code, name.isEmpty() ? "hk" + code : name, "STOCK", "HK");
+        }
+        if (code.matches("\\d{6}") == false) {
+            return null;
+        }
         String exchange = "1".equals(market) ? "sh"
                 : (code.startsWith("4") || code.startsWith("8") ? "bj" : "sz");
         boolean index = "Index".equalsIgnoreCase(classify) || securityType.contains("指数");
@@ -164,6 +174,14 @@ public class EastmoneyQuoteAdapter extends HttpQuoteSupport implements QuoteProv
         String symbol = exchange + code;
         String type = index ? "INDEX" : "STOCK";
         return new Instrument(symbol, name.isEmpty() ? symbol : name, type, exchange.toUpperCase());
+    }
+
+    private static boolean isWarrant(String name) {
+        if (name == null) {
+            return false;
+        }
+        return name.contains("购") || name.contains("沽") || name.contains("牛") || name.contains("熊")
+                || name.contains("证") || name.contains("轮") || name.contains("界内");
     }
 
     @Override
@@ -202,16 +220,20 @@ public class EastmoneyQuoteAdapter extends HttpQuoteSupport implements QuoteProv
     private Quote parseQuote(JsonNode node, List<String> requested) {
         String code = node.path("f12").asText("");
         String market = node.path("f13").asText("");
-        if (!code.matches("\\d{6}")) {
+        boolean hk = "116".equals(market) || "128".equals(market);
+        if (!code.matches("\\d{6}") && !(hk && code.matches("\\d{5}"))) {
             return null;
         }
-        String exchange = "1".equals(market) ? "sh"
-                : (code.startsWith("4") || code.startsWith("8") ? "bj" : "sz");
+        String exchange = hk ? "hk"
+                : ("1".equals(market) ? "sh" : (code.startsWith("4") || code.startsWith("8") ? "bj" : "sz"));
         String symbol = exchange + code;
         if (!requested.contains(symbol)) {
             return null;
         }
         BigDecimal price = decimal(node, "f2");
+        if (hk && price.signum() <= 0) {
+            return null;
+        }
         BigDecimal prevClose = decimal(node, "f18");
         BigDecimal change = decimal(node, "f4");
         BigDecimal changePct = decimal(node, "f3");

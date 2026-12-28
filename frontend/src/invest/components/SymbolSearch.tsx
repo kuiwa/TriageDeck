@@ -16,7 +16,7 @@ interface Props {
 /** 股票/指数搜索下拉：输入代码或中文名实时给出匹配选项，支持键盘上下选择与回车确认。 */
 export function SymbolSearch({
   onSelect,
-  placeholder = "输入代码或名称，如 600519 / 贵州茅台 / 沪深300",
+  placeholder = "输入代码或名称，如 600519 / 贵州茅台 / 00700 / 沪深300",
   value,
   onChange,
   actionLabel = "添加",
@@ -134,7 +134,7 @@ export function SymbolSearch({
                 <span className="inv-symbol">{item.symbol}</span>
               </span>
               <span className="inv-suggest-meta">
-                <span className="inv-tag">{instrumentTypeLabel(item.type, item.name)}</span>
+                <span className="inv-tag">{instrumentTypeLabel(item.type, item.name, item.symbol)}</span>
                 <span className="inv-suggest-action">{actionLabel}</span>
               </span>
             </button>

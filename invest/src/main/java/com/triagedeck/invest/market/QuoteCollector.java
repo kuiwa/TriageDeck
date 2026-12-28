@@ -127,7 +127,9 @@ public class QuoteCollector {
             }
             try {
                 for (Quote quote : provider.batchQuotes(remaining)) {
-                    merged.putIfAbsent(quote.symbol(), quote);
+                    if (quote.price() != null && quote.price().signum() > 0) {
+                        merged.putIfAbsent(quote.symbol(), quote);
+                    }
                 }
             } catch (Exception exception) {
                 log.warn("action=invest_quote_failed provider={} count={} error={}",

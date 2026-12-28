@@ -37,6 +37,22 @@ class EastmoneyQuoteAdapterTest {
     }
 
     @Test
+    void should_parse_hk_stock_and_reject_warrants() throws Exception {
+        Instrument stock = adapter.parseSearchItem(objectMapper.readTree(
+                "{\"Code\":\"00700\",\"Name\":\"腾讯控股\",\"QuoteID\":\"116.00700\","
+                        + "\"SecurityTypeName\":\"港股\",\"Classify\":\"HK\"}"));
+        assertThat(stock).isNotNull();
+        assertThat(stock.symbol()).isEqualTo("hk00700");
+        assertThat(stock.exchange()).isEqualTo("HK");
+        assertThat(stock.type()).isEqualTo("STOCK");
+
+        Instrument warrant = adapter.parseSearchItem(objectMapper.readTree(
+                "{\"Code\":\"13005\",\"Name\":\"腾讯法兴七三购A\",\"QuoteID\":\"116.13005\","
+                        + "\"SecurityTypeName\":\"港股\",\"Classify\":\"HK\"}"));
+        assertThat(warrant).isNull();
+    }
+
+    @Test
     void should_reject_neeq_and_non_etf_fund() throws Exception {
         Instrument neeq = adapter.parseSearchItem(objectMapper.readTree(
                 "{\"Code\":\"835688\",\"Name\":\"平安环保\",\"QuoteID\":\"0.835688\","

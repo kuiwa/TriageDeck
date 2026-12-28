@@ -21,6 +21,9 @@ public final class Symbols {
         if (value.matches("(sh|sz|bj)\\d{6}")) {
             exchange = value.substring(0, 2);
             code = value.substring(2);
+        } else if (value.matches("hk\\d{5}")) {
+            exchange = "hk";
+            code = value.substring(2);
         } else if (value.matches("\\d{6}")) {
             code = value;
             if (code.startsWith("6") || code.startsWith("9")) {
@@ -30,6 +33,10 @@ public final class Symbols {
             } else {
                 exchange = "sz";
             }
+        } else if (value.matches("\\d{1,5}")) {
+            // 5 位以内纯数字默认视为港股代码（如 700 / 00700 → hk00700）
+            exchange = "hk";
+            code = String.format("%05d", Integer.parseInt(value));
         } else {
             throw new IllegalArgumentException("股票代码格式非法: " + raw);
         }
@@ -44,9 +51,12 @@ public final class Symbols {
         return normalize(symbol).substring(2);
     }
 
-    /** 东方财富 secid：沪市 1.，深市/北交所 0.。 */
+    /** 东方财富 secid：沪市 1.，深市/北交所 0.，港股 116.。 */
     public static String secid(String symbol) {
         String normalized = normalize(symbol);
+        if (normalized.startsWith("hk")) {
+            return "116." + normalized.substring(2);
+        }
         String market = normalized.startsWith("sh") ? "1" : "0";
         return market + "." + normalized.substring(2);
     }

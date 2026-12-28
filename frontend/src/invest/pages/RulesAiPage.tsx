@@ -45,7 +45,7 @@ function RulesSection() {
           value={symbol}
           onChange={(next) => setSymbol(next)}
           onSelect={(item) => setSymbol(item.symbol)}
-          placeholder="代码或名称，如 600519 / 贵州茅台"
+          placeholder="代码或名称，如 600519 / 00700 / 贵州茅台"
           actionLabel="选择"
         />
         <select className="inv-select" value={ruleType} onChange={(e) => setRuleType(e.target.value)}>
