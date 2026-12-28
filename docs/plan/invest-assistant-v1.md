@@ -17,7 +17,7 @@
 |---|---|
 | ADR-0143 与契约/LLD | 已完成 |
 | V30 迁移（14 张表） | 已完成 |
-| 后端模块与接口 | 已完成（待集成测试验证） |
+| 后端模块与接口 | 已完成（含港股搜索/行情/日K，已线上验证） |
 | 前端子域与图表 | 已完成（需真机/浏览器验收视觉效果） |
 | 部署/Keycloak/nginx/脚本 | 已完成（Keycloak 角色/客户端、SSL 证书、nginx invest 子域已就绪）；账号脚本支持自动读取 .env、grant-role/list |
 | 测试与本地管线 | 已通过 local-pipeline-test、GitHub CI/CD，服务器部署与 invest 子域验证通过 |
