@@ -39,13 +39,22 @@ public class RuntimeConfigController {
     private final String learnUrl;
     private final String retailUrl;
     private final String investUrl;
+    private final String buildVersion;
 
-    /** 兼容旧调用方的构造器（未传 investUrl 时不下发）。 */
+    /** 兼容旧调用方的构造器（未传 investUrl / buildVersion 时不下发）。 */
     public RuntimeConfigController(String keycloakIssuerUri, boolean guestEnabled, String guestClientId,
                                    String guestUsername, String guestPassword, String homeUrl,
                                    String learnUrl, String retailUrl) {
         this(keycloakIssuerUri, guestEnabled, guestClientId, guestUsername, guestPassword, homeUrl,
-                learnUrl, retailUrl, "");
+                learnUrl, retailUrl, "", "");
+    }
+
+    /** 兼容仅传 investUrl 的调用方。 */
+    public RuntimeConfigController(String keycloakIssuerUri, boolean guestEnabled, String guestClientId,
+                                   String guestUsername, String guestPassword, String homeUrl,
+                                   String learnUrl, String retailUrl, String investUrl) {
+        this(keycloakIssuerUri, guestEnabled, guestClientId, guestUsername, guestPassword, homeUrl,
+                learnUrl, retailUrl, investUrl, "");
     }
 
     @Autowired
@@ -58,7 +67,8 @@ public class RuntimeConfigController {
             @Value("${app.home-url:}") String homeUrl,
             @Value("${app.learn.site-url:}") String learnUrl,
             @Value("${app.retail.site-url:}") String retailUrl,
-            @Value("${app.invest.site-url:}") String investUrl) {
+            @Value("${app.invest.site-url:}") String investUrl,
+            @Value("${app.build-version:}") String buildVersion) {
         this.keycloakIssuerUri = stripTrailingSlash(keycloakIssuerUri);
         this.guestEnabled = guestEnabled;
         this.guestClientId = guestClientId;
@@ -68,6 +78,7 @@ public class RuntimeConfigController {
         this.learnUrl = learnUrl == null ? "" : stripTrailingSlash(learnUrl.strip());
         this.retailUrl = retailUrl == null ? "" : stripTrailingSlash(retailUrl.strip());
         this.investUrl = investUrl == null ? "" : stripTrailingSlash(investUrl.strip());
+        this.buildVersion = buildVersion == null ? "" : buildVersion.strip();
     }
 
     @GetMapping(value = "/runtime-config.js", produces = "application/javascript;charset=UTF-8")
@@ -85,6 +96,9 @@ public class RuntimeConfigController {
         }
         if (!investUrl.isEmpty()) {
             body.append(",\"investUrl\":").append(quote(investUrl));
+        }
+        if (!buildVersion.isEmpty()) {
+            body.append(",\"buildVersion\":").append(quote(buildVersion));
         }
         if (guestAvailable()) {
             body.append(",\"guest\":{")

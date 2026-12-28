@@ -79,6 +79,8 @@ management:
 
 app:
   business-zone: Asia/Shanghai
+  # 部署版本号（由部署环境注入镜像 tag / commit SHA），经 /runtime-config.js 下发前端用于确认是否部署成功
+  build-version: ${APP_BUILD_VERSION:dev}
   # 官网首页地址，经 /runtime-config.js 下发给控制台的「返回首页」按钮。
   # 留空时前端回退到同源 /landing/index.html（本地栈、IP 直连都可用）；
   # 服务器默认由 compose.server.yml 注入 https://kevivian.com。

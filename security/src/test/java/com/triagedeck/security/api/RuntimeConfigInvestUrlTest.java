@@ -17,4 +17,14 @@ class RuntimeConfigInvestUrlTest {
                 "p", "", "", "", "").runtimeConfig().getBody();
         assertThat(without).doesNotContain("investUrl");
     }
+
+    @Test
+    void should_expose_build_version_when_configured() {
+        String body = new RuntimeConfigController(ISSUER, false, "triagedeck-guest", "guest",
+                "p", "", "", "", "", "075f4bc").runtimeConfig().getBody();
+        assertThat(body).contains("\"buildVersion\":\"075f4bc\"");
+        String without = new RuntimeConfigController(ISSUER, false, "triagedeck-guest", "guest",
+                "p", "", "", "").runtimeConfig().getBody();
+        assertThat(without).doesNotContain("buildVersion");
+    }
 }

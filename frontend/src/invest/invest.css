@@ -575,3 +575,10 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
   .inv-term-views { grid-template-columns: 1fr; }
   .inv-sync-btn { top: auto; bottom: 6px; }
 }
+
+.inv-build-version {
+  font-size: 11px; color: var(--inv-muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  background: #f1f5f9; border: 1px solid var(--inv-border); border-radius: 999px; padding: 2px 8px;
+  margin: 0 auto 0 0; white-space: nowrap;
+}
+.inv-auth-card .inv-build-version { margin: 12px auto 0; display: inline-block; }

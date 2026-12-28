@@ -13,6 +13,8 @@ interface RuntimeConfig {
   /** 零售平台地址（`APP_RETAIL_URL`）；个人学习模块。 */
   retailUrl?: string;
   investUrl?: string;
+  /** 当前部署版本号（镜像 tag / commit SHA），用于确认部署是否生效。 */
+  buildVersion?: string;
   guest?: GuestCredentials;
 }
 
@@ -81,6 +83,11 @@ export function investEntryHref(): string {
   const runtime = window.__TD_CONFIG__?.investUrl;
   if (runtime) return `${runtime.replace(/\/+$/, "")}/`;
   return import.meta.env.DEV ? "/invest/index.html" : "";
+}
+
+/** 当前部署版本号；本地 dev 未注入时返回 "dev"。 */
+export function buildVersion(): string {
+  return (window.__TD_CONFIG__?.buildVersion || "dev").trim();
 }
 
 export function guestCredentials(): GuestCredentials | null {

@@ -9,6 +9,7 @@ import {
   signoutInvest,
 } from "./userManager";
 import { investApi, investErrorMessage, streamNotifications } from "./api";
+import { buildVersion } from "../auth/runtimeConfig";
 import { OverviewPage } from "./pages/OverviewPage";
 import { PortfolioPage } from "./pages/PortfolioPage";
 import { MarketPage } from "./pages/MarketPage";
@@ -91,6 +92,7 @@ export function InvestApp() {
             登录
           </button>
           <p className="inv-auth-hint">账号由管理员创建，不开放自助注册。登录后需具备 invest 权限。</p>
+          <p className="inv-build-version" title="与最新提交 SHA 对比可确认部署是否生效">版本 {buildVersion()}</p>
         </div>
       </div>
     );
@@ -204,6 +206,7 @@ function InvestWorkspace({ user }: { user: User }) {
           </div>
         </div>
         <div className="inv-disclaimer-chip" title={DISCLAIMER}>AI 辅助分析 · 不构成投资建议</div>
+        <span className="inv-build-version" title="与最新提交 SHA 对比可确认部署是否生效">版本 {buildVersion()}</span>
         <button type="button" className="inv-btn inv-btn-ghost" onClick={() => void signoutInvest()}>退出</button>
       </header>
 
