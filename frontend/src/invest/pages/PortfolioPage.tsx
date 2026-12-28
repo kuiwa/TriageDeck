@@ -8,15 +8,101 @@ interface Props {
   onOpenSymbol: (symbol: string) => void;
 }
 
+type SortKey =
+  | "default"
+  | "name"
+  | "price"
+  | "quantity"
+  | "avgCost"
+  | "marketValue"
+  | "pnl"
+  | "pnlPct"
+  | "realizedPnl"
+  | "totalPnl"
+  | "totalPnlPct"
+  | "dayPnl"
+  | "weightPct";
+
+const SORT_OPTIONS: { key: SortKey; label: string; numeric: boolean }[] = [
+  { key: "default", label: "默认", numeric: false },
+  { key: "name", label: "名称", numeric: false },
+  { key: "price", label: "现价", numeric: true },
+  { key: "quantity", label: "持仓", numeric: true },
+  { key: "avgCost", label: "成本", numeric: true },
+  { key: "marketValue", label: "市值", numeric: true },
+  { key: "pnl", label: "浮动盈亏", numeric: true },
+  { key: "pnlPct", label: "浮动盈亏%", numeric: true },
+  { key: "realizedPnl", label: "已实现", numeric: true },
+  { key: "totalPnl", label: "总盈亏", numeric: true },
+  { key: "totalPnlPct", label: "总盈亏%", numeric: true },
+  { key: "dayPnl", label: "今日盈亏", numeric: true },
+  { key: "weightPct", label: "仓位", numeric: true },
+];
+
+function totalPnlOf(holding: HoldingView): number {
+  return holding.pnl + holding.realizedPnl;
+}
+
+function totalPnlPctOf(holding: HoldingView): number {
+  return holding.costValue > 0 ? (totalPnlOf(holding) / holding.costValue) * 100 : 0;
+}
+
+function sortKeyValue(holding: HoldingView, key: SortKey): number | string {
+  switch (key) {
+    case "name": return holding.name;
+    case "price": return holding.price;
+    case "quantity": return holding.quantity;
+    case "avgCost": return holding.avgCost;
+    case "marketValue": return holding.marketValue;
+    case "pnl": return holding.pnl;
+    case "pnlPct": return holding.pnlPct;
+    case "realizedPnl": return holding.realizedPnl;
+    case "totalPnl": return totalPnlOf(holding);
+    case "totalPnlPct": return totalPnlPctOf(holding);
+    case "dayPnl": return holding.dayPnl;
+    case "weightPct": return holding.weightPct;
+    default: return 0;
+  }
+}
+
 export function PortfolioPage({ onOpenSymbol }: Props) {
   const queryClient = useQueryClient();
   const [message, setMessage] = useState("");
   const [tradeModal, setTradeModal] = useState<{ symbol: string; side: "BUY" | "SELL" } | null>(null);
   const [dividendModal, setDividendModal] = useState<{ symbol: string; name: string; quantity: number } | null>(null);
+  const [sortKey, setSortKey] = useState<SortKey>("default");
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
 
   const portfolio = useQuery({ queryKey: ["invest", "portfolio"], queryFn: () => investApi.portfolio(), refetchInterval: 15000 });
 
   const summary = portfolio.data;
+  const sortedPositions = (() => {
+    const list = [...(summary?.positions ?? [])];
+    if (sortKey === "default") return list;
+    const option = SORT_OPTIONS.find((item) => item.key === sortKey);
+    const direction = sortDir === "asc" ? 1 : -1;
+    return list.sort((left, right) => {
+      if (option && option.numeric) {
+        return ((sortKeyValue(left, sortKey) as number) - (sortKeyValue(right, sortKey) as number)) * direction;
+      }
+      return String(sortKeyValue(left, sortKey)).localeCompare(String(sortKeyValue(right, sortKey)), "zh-CN") * direction;
+    });
+  })();
+  const changeSort = (key: SortKey) => {
+    if (key === "default") {
+      setSortKey("default");
+      setSortDir("desc");
+      return;
+    }
+    if (sortKey === key) {
+      setSortDir((dir) => (dir === "asc" ? "desc" : "asc"));
+    } else {
+      const option = SORT_OPTIONS.find((item) => item.key === key);
+      setSortKey(key);
+      setSortDir(option && !option.numeric ? "asc" : "desc");
+    }
+  };
+
   const totalPnlAll = (summary?.totalPnl ?? 0) + (summary?.realizedPnl ?? 0);
   const totalPnlAllPct = summary && summary.totalCostValue > 0
     ? (totalPnlAll / summary.totalCostValue) * 100 : 0;
@@ -50,11 +136,30 @@ export function PortfolioPage({ onOpenSymbol }: Props) {
 
       <section className="inv-card">
         <div className="inv-card-head">
-          <div><h2>当前持仓</h2><p className="inv-muted inv-small">可直接修改数量（生成 ADJUST 流水），或买卖记录新流水</p></div>
+          <div><h2>当前持仓</h2><p className="inv-muted inv-small">按任意列排序；点击“交易流水”展开该标的流水记录</p></div>
         </div>
+        {(summary?.positions ?? []).length > 1 && (
+          <div className="inv-sort-bar" role="group" aria-label="持仓排序">
+            <span className="inv-muted inv-small">排序</span>
+            {SORT_OPTIONS.map((option) => (
+              <button
+                key={option.key}
+                type="button"
+                className={`inv-sort-chip${sortKey === option.key ? " active" : ""}`}
+                title={option.numeric ? "点击切换升序/降序" : "点击切换名称顺序"}
+                onClick={() => changeSort(option.key)}
+              >
+                {option.label}
+                {sortKey === option.key && option.key !== "default" && (
+                  <span className="inv-sort-dir">{sortDir === "asc" ? "↑" : "↓"}</span>
+                )}
+              </button>
+            ))}
+          </div>
+        )}
         {(summary?.positions ?? []).length === 0 && <div className="inv-empty">暂无持仓，点击右上“添加交易”记录第一笔买入。</div>}
         <div className="inv-holdings">
-          {(summary?.positions ?? []).map((holding) => (
+          {sortedPositions.map((holding) => (
             <HoldingRow
               key={holding.symbol}
               holding={holding}
